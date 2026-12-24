@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import json
+import re
+from contextlib import AbstractAsyncContextManager
+from typing import Final, Protocol
+
+import aiohttp
+
+from .capabilities import MAX_CAPS_BYTES
+from .const import LOG_TIMEOUT_SECONDS, PUSH_TIMEOUT_SECONDS
+
+PUSH_TIMEOUT: Final = aiohttp.ClientTimeout(total=PUSH_TIMEOUT_SECONDS)
+LOG_TIMEOUT: Final = aiohttp.ClientTimeout(total=LOG_TIMEOUT_SECONDS)
+CAPS_TIMEOUT: Final = aiohttp.ClientTimeout(total=PUSH_TIMEOUT_SECONDS)
+AUTH_STATUSES: Final = frozenset({401, 403})
+
+
+class PanelResponse(Protocol):
+    @property
+    def status(self) -> int: ...
+    async def text(self) -> str: ...
+
+
+class PanelSession(Protocol):
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        allow_redirects: bool,
+        data: str | bytes | None,
+        timeout: aiohttp.ClientTimeout,
+    ) -> AbstractAsyncContextManager[PanelResponse]: ...
+
+
+class PanelError(Exception):
+    pass
+
+
+class PanelConnectionError(PanelError):
+    pass
+
+
+class PanelAuthError(PanelError):
+    pass
+
+
+class PanelResponseError(PanelError):
+    pass
+
+
+class PanelDebugDisabledError(PanelError):
+    pass
+
+
+class PanelClient:
+    def __init__(
+        self,
+        session: PanelSession,
+        host: str,
+        port: int,
+        api_key: str,
+    ) -> None:
+        self._session = session
+        self._host = host
+        self._port = port
+        self._headers = {"X-Panel-Key": api_key}
+
+    @property
+    def host_port(self) -> str:
+        return f"{self._host}:{self._port}"
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host_port}"
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        request_timeout: aiohttp.ClientTimeout,
+        *,
+        data: str | bytes | None = None,
+        content_type: str | None = None,
+    ) -> tuple[int, str]:
+        headers = dict(self._headers)
+        if content_type:
+            headers["Content-Type"] = content_type
+        try:
+            async with self._session.request(
+                method,
+                f"{self.base_url}{path}",
+                headers=headers,
+                allow_redirects=False,
+                data=data,
+                timeout=request_timeout,
+            ) as response:
+                return response.status, await response.text()
+        except (aiohttp.ClientError, TimeoutError, OSError) as err:
+            raise PanelConnectionError(type(err).__name__) from None
+
+    async def async_validate(self) -> None:
+        status, _ = await self._request("GET", "/logs?level=error", LOG_TIMEOUT)
+        if status == 200:
+            return
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        raise PanelResponseError(f"HTTP {status}")
+
+    async def async_push(self, path: str) -> None:
+        await self._post_no_content(path)
+
+    async def async_react(self, path: str) -> None:
+        await self._post_no_content(path)
+
+    async def async_visitor(self, token: bytes) -> None:
+        if token and not re.fullmatch(rb"[0-9a-f]{64}", token):
+            raise PanelResponseError("invalid_visitor_token")
+        await self._post_no_content("/v2/visitor", token)
+
+    async def _post_no_content(self, path: str, data: bytes | None = None) -> None:
+        status, _ = await self._request(
+            "POST",
+            path,
+            PUSH_TIMEOUT,
+            data=data,
+            content_type="application/octet-stream" if data is not None else None,
+        )
+        if status == 204:
+            return
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        raise PanelResponseError(f"HTTP {status}")
+
+    async def async_get_caps(self) -> dict[str, object]:
+        status, body = await self._request("GET", "/v2/caps", CAPS_TIMEOUT)
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        if status != 200:
+            raise PanelResponseError(f"HTTP {status}")
+        if len(body.encode("utf-8")) > MAX_CAPS_BYTES:
+            raise PanelResponseError("caps_too_large")
+        try:
+            parsed = json.loads(body)
+        except ValueError as err:
+            raise PanelResponseError("invalid_caps_json") from err
+        if not isinstance(parsed, dict):
+            raise PanelResponseError("invalid_caps")
+        return parsed
+
+    async def async_post_state(self, payload: str) -> tuple[int, str]:
+        if len(payload.encode("utf-8")) > 1024:
+            raise PanelResponseError("state_payload_too_large")
+        return await self._request(
+            "POST",
+            "/v2/state",
+            PUSH_TIMEOUT,
+            data=payload,
+            content_type="text/plain",
+        )
+
+    async def async_react_v2(self, path: str) -> tuple[int, str]:
+        return await self._request("POST", path, PUSH_TIMEOUT)
+
+    async def async_fetch_debug(self, section: str = "all") -> dict[str, object]:
+        allowed = ("identity", "runtime", "display", "reactions", "network", "all")
+        if section not in allowed:
+            raise PanelResponseError("invalid_debug_section")
+        path = "/debug" if section == "all" else f"/debug?section={section}"
+        status, body = await self._request("GET", path, LOG_TIMEOUT)
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        if status in (404, 501):
+            raise PanelDebugDisabledError(f"HTTP {status}")
+        if status != 200:
+            raise PanelResponseError(f"HTTP {status}")
+        if len(body.encode("utf-8")) > MAX_CAPS_BYTES:
+            raise PanelResponseError("debug_too_large")
+        try:
+            parsed = json.loads(body)
+        except ValueError as err:
+            raise PanelResponseError("invalid_debug_json") from err
+        if not isinstance(parsed, dict):
+            raise PanelResponseError("invalid_debug")
+        if parsed.get("enabled") is False or parsed.get("disabled") is True:
+            raise PanelDebugDisabledError("debug_disabled")
+        return parsed
+
+    async def async_fetch_logs(self, level: str) -> str:
+        status, body = await self._request("GET", f"/logs?level={level}", LOG_TIMEOUT)
+        if status == 200:
+            return body
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        raise PanelResponseError(f"HTTP {status}")

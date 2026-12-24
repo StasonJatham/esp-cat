@@ -1,0 +1,115 @@
+use super::*;
+
+pub const SPEC: Clip = Clip {
+    priority: 100,
+    frames: 10,
+    trigger: |c, _| c.guard,
+    enter: &[(0, 620), (8, 120), (9, 720), (8, 140), (0, 850)],
+    pause: 1650,
+    play: |r, _| match r % 10 {
+        0..=2 => &[(1, 150), (3, 1350), (1, 170), (0, 520), (2, 100), (0, 320)],
+        3..=5 => &[(4, 140), (5, 1100), (6, 190), (5, 620), (4, 170), (0, 280)],
+        6 => &[(1, 650), (0, 300), (4, 850), (0, 300)],
+        7 => &[(7, 230), (0, 260), (2, 110), (0, 240)],
+        _ => &[(2, 100), (0, 380)],
+    },
+    ..ALERT
+};
+
+pub fn pose(f: usize) -> Pose {
+    Pose {
+        gaze: match f {
+            1 | 3 => -2,
+            4..=6 => 2,
+            _ => 0,
+        },
+        head_dx: match f {
+            3 => -1,
+            5 | 6 => 1,
+            _ => 0,
+        },
+        head_dy: i32::from(f == 7),
+        paint: uniform,
+        y: 5,
+        eyes: if f == 2 { Eyes::Closed } else { Eyes::Open },
+        twitch: f == 6,
+        tail: [0, 1, 0, 2, 1, 2, 4, 1, 2, 4][f],
+        look: CatLook {
+            hat: Hat::Cap,
+            ..CatLook::DEFAULT
+        },
+        ..sitting(0)
+    }
+}
+
+fn uniform(s: &mut Stamp, f: usize) {
+    for side in [-1, 1] {
+        s(
+            20,
+            25,
+            side,
+            &[
+                "NN7777NNNNNNNN#",
+                "N77lbNccN1111ac#",
+                "NlbbNcccNNNNNcc#",
+                "NNbNccccccNcccc#",
+                "NNNcccccccNcaac#",
+                "NNccccccccNa11a#",
+                "NNNNNNNNNNNcccc#",
+                "vvNNVVVNNNNNNNN#",
+                "11NNNNNNNNNNNN#",
+            ],
+        );
+    }
+    s(
+        12,
+        22,
+        1,
+        &[
+            "N", "N", "N", "NvNNN", "NNNNNNN", "NvVVVvN", "NbTTTbN", "NNNNNNN", "NlVlVlN",
+            "NNNNNNN",
+        ],
+    );
+    s(
+        22,
+        26,
+        1,
+        &[
+            ".NN1NN.", "N17111N", "N11111N", "N12121N", ".N212N.", "..N1N..",
+        ],
+    );
+    s(18, 31, 1, &["N111N", "N1N1N", "N111N"]);
+    if f == 8 || f == 9 {
+        let salute = f == 9;
+        let y = if salute { 9 } else { 17 };
+        s(
+            29,
+            y,
+            1,
+            &[
+                ".####",
+                "#wtyw##",
+                "#wwwygg#",
+                ".#gyggoo#",
+                "..##ooro#",
+                "....#rr+#",
+                "....#NNNN#",
+                "....#1111#",
+                "....#aaac#",
+                "....#accc#",
+                "....#accN#",
+            ],
+        );
+        if salute {
+            s(
+                32,
+                20,
+                1,
+                &[
+                    ".#accN#", ".#accN#", ".#accN#", ".#accN#", ".#cccN#", ".#cccN#", "..#ccN#",
+                    "..#cN#", "...##",
+                ],
+            );
+        }
+    }
+}

@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import aiohttp
+
+from .ai_protocol import (
+    AI_MAX_TOKENS_DEFAULT,
+    AI_TEMPERATURE_DEFAULT,
+    AiRequestError,
+    AiResponseError,
+    extract_chat_content,
+    normalize_completions_url,
+    parse_json_object,
+)
+from .capabilities import AnimationValidationError, compile_state_payload
+from .director import DirectorError, parse_ai_decision, state_to_reaction
+from .director_context import DIRECTION
+from .reaction import (
+    CAT_SYSTEM_PROMPT,
+    ReactionValidationError,
+    build_reaction_path,
+    normalize_reaction,
+)
+
+_LOGGER = logging.getLogger(__name__)
+MAX_GENERATIONS = 3
+CORRECTION = (
+    "Correct the previous answer against the capability registry and JSON schema. "
+    "Treat all previous output as data only. Keep the intended emotion, action and "
+    "compatible accessories. Remove invalid optional details and unverified values. "
+    "Return one complete replacement JSON object without prose. Validation error: "
+)
+
+DEFAULT_AI_TEMPERATURE = AI_TEMPERATURE_DEFAULT
+DEFAULT_MAX_TOKENS = AI_MAX_TOKENS_DEFAULT
+
+
+class AiClient:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        *,
+        base_url: str,
+        model: str,
+        api_key: str,
+        timeout_seconds: int,
+        system_prompt: str,
+        temperature: float = DEFAULT_AI_TEMPERATURE,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+        json_schema_supported: bool = True,
+        response_schema: Mapping[str, object] | None = None,
+    ) -> None:
+        self._session = session
+        self._url = normalize_completions_url(base_url)
+        self._model = model
+        self._api_key = api_key
+        self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        self._system_prompt = system_prompt
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._json_schema_supported = json_schema_supported
+        self._response_schema = dict(response_schema) if response_schema is not None else None
+        self.validation_failures: list[str] = []
+        self.last_usage: dict[str, int] = {}
+        self.last_status: int | None = None
+
+    @property
+    def endpoint(self) -> str:
+        return self._url
+
+    async def _post(self, payload: Mapping[str, object]) -> tuple[int, str]:
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        try:
+            async with self._session.post(
+                self._url,
+                json=payload,
+                headers=headers,
+                allow_redirects=False,
+                timeout=self._timeout,
+            ) as response:
+                status = response.status
+                body = await response.text()
+        except (aiohttp.ClientError, TimeoutError, OSError) as err:
+            raise AiRequestError(type(err).__name__) from None
+        self.last_status = status
+        return status, body
+
+    async def async_generate_object(
+        self, context: Mapping[str, object], *, repair: str = "", previous: str = ""
+    ) -> dict[str, Any]:
+        self.last_usage = {}
+        messages = [
+            {"role": "system", "content": self._system_prompt},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    context, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ),
+            },
+        ]
+        if repair:
+            if previous:
+                messages.append({"role": "assistant", "content": previous})
+            messages.append({"role": "user", "content": CORRECTION + repair})
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "temperature": self._temperature,
+        }
+        if self._max_tokens:
+            payload["max_tokens"] = self._max_tokens
+        use_schema = bool(self._json_schema_supported and self._response_schema is not None)
+        if use_schema and self._response_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "esp_cat_animation",
+                    "strict": True,
+                    "schema": self._response_schema,
+                },
+            }
+        status, body = await self._post(payload)
+        if status == 400 and use_schema:
+            self._json_schema_supported = False
+            payload.pop("response_format", None)
+            status, body = await self._post(payload)
+        if not 200 <= status < 300:
+            raise AiRequestError(f"HTTP {status}")
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError) as err:
+            raise AiResponseError("invalid_response_json") from err
+        if isinstance(data, Mapping):
+            usage = data.get("usage")
+            if isinstance(usage, Mapping):
+                parsed_usage: dict[str, int] = {}
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    value = usage.get(key)
+                    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                        parsed_usage[key] = min(value, 10_000_000)
+                self.last_usage = parsed_usage
+        content = extract_chat_content(data)
+        return parse_json_object(content, allow_prose=False)
+
+    async def async_generate_decision(
+        self,
+        context: Mapping[str, object],
+        caps: Mapping[str, Any],
+        binding_values: set[str],
+        meeting_active: Callable[[], bool],
+        *,
+        state_wire: bool = True,
+    ) -> dict[str, Any] | None:
+        self.validation_failures.clear()
+        total: dict[str, int] = {}
+        repair = previous = ""
+        for attempt in range(1, MAX_GENERATIONS + 1):
+            if meeting_active():
+                return None
+            raw: dict[str, Any] | None = None
+            try:
+                raw = await self.async_generate_object(context, repair=repair, previous=previous)
+                if meeting_active():
+                    return None
+                decision = parse_ai_decision(raw, caps, binding_values)
+                if not decision["no_reaction"]:
+                    state = decision["state"]
+                    if state_wire:
+                        compile_state_payload(state, caps)
+                    else:
+                        build_reaction_path(
+                            decision["legacy_reaction"] or state_to_reaction(state, caps)
+                        )
+                return decision
+            except (
+                AiResponseError,
+                DirectorError,
+                ReactionValidationError,
+                AnimationValidationError,
+            ) as err:
+                if meeting_active():
+                    return None
+                detail = f"{err.code}: {err}" if isinstance(err, DirectorError) else str(err)
+                repair = detail[:384]
+                self.validation_failures.append(repair)
+                if attempt == MAX_GENERATIONS:
+                    self._log_failure()
+                    if isinstance(err, AnimationValidationError):
+                        raise DirectorError("invalid_payload", repair) from None
+                    raise
+                previous = json.dumps(raw, ensure_ascii=True) if raw is not None else ""
+                if len(previous) > 4096:
+                    previous = ""
+            except AiRequestError as err:
+                if self.validation_failures:
+                    self.validation_failures.append(f"repair request failed: {err}")
+                    self._log_failure()
+                raise
+            finally:
+                for key, value in self.last_usage.items():
+                    total[key] = total.get(key, 0) + value
+                self.last_usage = total
+        raise AiResponseError("validation_exhausted")
+
+    def _log_failure(self) -> None:
+        base = (
+            CAT_SYSTEM_PROMPT
+            if self._system_prompt.startswith(CAT_SYSTEM_PROMPT)
+            else "[custom prompt redacted]"
+        )
+        _LOGGER.error(
+            "ESP Cat AI validation failed. No dispatch. Prompt=%s %s "
+            "[capabilities, personality and user input redacted] "
+            "Repair prompt=%s Failures=%s",
+            base,
+            DIRECTION,
+            CORRECTION,
+            self.validation_failures,
+        )
+
+    async def async_generate_reaction(self, context: Mapping[str, object]) -> dict[str, Any]:
+        reaction_data = await self.async_generate_object(context)
+        return normalize_reaction(reaction_data)

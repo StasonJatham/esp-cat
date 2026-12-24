@@ -1,0 +1,411 @@
+mod schema;
+pub use schema::*;
+mod catalog;
+pub use catalog::{ALL, Id};
+pub mod art;
+pub mod reaction;
+use crate::animation::{Composition, V2_ANIMATIONS, V2ActiveView, V2Outcome, V2Reason, V2State};
+pub use reaction::{Action, ActiveReaction, Emotion, Expression, Reaction};
+fn base(c: Context, f: Feelings) -> Id {
+    if c.meeting {
+        return Id::Meeting;
+    }
+    if !c.online {
+        return Id::Disconnected;
+    }
+    ALL.iter()
+        .copied()
+        .filter(|&id| {
+            let a = id.spec();
+            id != Id::Meeting && a.mode == Mode::Base && (a.trigger)(c, f)
+        })
+        .max_by_key(|id| id.spec().priority)
+        .unwrap_or(Id::Work)
+}
+pub struct Engine {
+    pub due: u64,
+    pub frame: Frame,
+    pub feelings: Feelings,
+    pub reaction: Option<ActiveReaction>,
+    pub v2: Option<V2ActiveView>,
+    context: Context,
+    base: Id,
+    steps: Steps,
+    minute_at: u64,
+    next_bonus: u64,
+    bonus_until: u64,
+    bonus_seconds: u16,
+    ready: [u64; ALL.len()],
+}
+impl Engine {
+    pub fn new(c: Context, now: u64) -> Self {
+        let mut feelings = Feelings::default();
+        feelings.update(c, 0);
+        let id = base(c, feelings);
+        let mut e = Self {
+            due: now,
+            frame: id.rest(),
+            base: id,
+            feelings,
+            steps: &[],
+            minute_at: now,
+            next_bonus: now + 20000,
+            bonus_until: 0,
+            bonus_seconds: 60,
+            ready: [0; ALL.len()],
+            reaction: None,
+            v2: None,
+            context: c,
+        };
+        e.enter(id, now);
+        e
+    }
+    pub fn set_bonus_seconds(&mut self, seconds: u16) {
+        self.bonus_seconds = seconds.clamp(1, 900);
+    }
+
+    fn enter(&mut self, id: Id, now: u64) {
+        self.base = id;
+        self.frame = id.rest();
+        self.steps = id.spec().enter;
+        self.due = now + 1100;
+        self.next_bonus = now + 20000;
+        self.reaction = None;
+        self.v2 = None;
+        if !self.steps.is_empty() {
+            self.step(now);
+        }
+    }
+    fn step(&mut self, now: u64) {
+        let (index, delay) = self.steps[0];
+        self.steps = &self.steps[1..];
+        self.frame.index = index;
+        self.due = now + delay as u64;
+    }
+    fn start(&mut self, id: Id, now: u64, random: u32) {
+        let a = id.spec();
+        self.frame = id.rest();
+        self.steps = (a.play)(random, self.feelings);
+        self.ready[id as usize] = now + a.cooldown as u64;
+        if a.mode != Mode::Base {
+            self.feelings.bored = 0;
+            self.feelings.curious /= 2;
+        }
+        if id == Id::Break {
+            self.feelings.work_minutes = 0;
+        }
+        self.step(now);
+    }
+    fn choose(&self, c: Context, mode: Mode, now: u64, random: u32) -> Option<Id> {
+        if !c.online || c.meeting {
+            return None;
+        }
+        let mut best = None;
+        let mut priority = self.base.spec().priority;
+        let mut total = 0;
+        for &id in ALL {
+            let a = id.spec();
+            if a.mode != mode
+                || a.priority < priority
+                || now < self.ready[id as usize]
+                || !(a.trigger)(c, self.feelings)
+            {
+                continue;
+            }
+            let w = (a.weight)(self.feelings) as u32;
+            if w == 0 {
+                continue;
+            }
+            if a.priority > priority {
+                total = 0;
+                priority = a.priority;
+            }
+            total += w;
+            if random.wrapping_mul(0x9e3779b9).rotate_left(id as u32) % total < w {
+                best = Some(id);
+            }
+        }
+        best
+    }
+    pub fn react(&mut self, mut reaction: Reaction, now: u64) -> bool {
+        reaction = reaction.clamped();
+        let c = self.context;
+        if !c.online || c.meeting {
+            return false;
+        }
+        let id = reaction.clip();
+        let spec = id.spec();
+        if self.frame.id.spec().priority > spec.priority && self.frame.id.spec().mode != Mode::React
+        {
+            return false;
+        }
+        if now < self.ready[id as usize] {
+            return false;
+        }
+        let duration = reaction.resolved_duration_ms();
+        reaction.duration_ms = duration;
+        let until = now + duration as u64;
+        self.v2 = None;
+        self.start(id, now, now as u32);
+        self.reaction = Some(ActiveReaction { reaction, until });
+        if self.due > until {
+            self.due = until;
+        }
+        true
+    }
+    pub fn react_v2(&mut self, mut state: V2State, now: u64) -> V2Outcome {
+        if state.no_reaction {
+            return V2Outcome::NoReaction;
+        }
+        let c = self.context;
+        if c.meeting {
+            return V2Outcome::Rejected(V2Reason::Meeting);
+        }
+        if !c.online {
+            return V2Outcome::Rejected(V2Reason::Offline);
+        }
+        let Some(anim) = V2_ANIMATIONS.get(state.animation as usize) else {
+            return V2Outcome::Rejected(V2Reason::UnknownAnimation);
+        };
+        let playing = self.frame.id.spec();
+        if playing.mode == Mode::Tap {
+            return V2Outcome::Rejected(V2Reason::Touch);
+        }
+        if playing.mode != Mode::React && playing.priority as u16 > anim.priority {
+            return V2Outcome::Rejected(V2Reason::Priority);
+        }
+        if now < self.ready[anim.clip as usize] {
+            return V2Outcome::Rejected(V2Reason::Cooldown);
+        }
+        let duration = state.resolved_duration_ms();
+        state.duration_ms = duration;
+        let previous = self.v2_composition(now).unwrap_or_else(Composition::base);
+        let previous_set = self.v2.is_some();
+        self.reaction = None;
+        self.start(anim.clip, now, now as u32);
+        let until = now.saturating_add(duration as u64);
+        self.v2 = Some(V2ActiveView {
+            state,
+            animation: state.animation,
+            started: now,
+            duration_ms: duration,
+            until,
+            intensity: state.intensity,
+            speed_pct: state.speed_pct,
+            priority: anim.priority,
+            previous,
+            previous_set,
+        });
+        if self.due > until {
+            self.due = until;
+        }
+        V2Outcome::Accepted
+    }
+
+    pub fn accessories(&self, now: u64) -> [u8; 3] {
+        if self.context.meeting || !self.context.online {
+            return [0; 3];
+        }
+        if let Some(active) = self.reaction.filter(|a| now < a.until) {
+            let r = active.reaction;
+            return [r.hat as u8, r.glasses as u8, r.item as u8];
+        }
+        if let Some(active) = self.v2.filter(|a| now < a.until) {
+            let c = crate::animation::evaluate(&active, now);
+            return [
+                art::Hat::parse(c.look_hat()).unwrap_or(art::Hat::None) as u8,
+                art::Glasses::parse(c.look_glasses()).unwrap_or(art::Glasses::None) as u8,
+                art::Item::parse(c.look_item()).unwrap_or(art::Item::None) as u8,
+            ];
+        }
+        [0; 3]
+    }
+
+    pub fn v2_active(&self) -> Option<V2ActiveView> {
+        self.v2
+    }
+
+    pub fn v2_composition(&self, now: u64) -> Option<Composition> {
+        self.v2
+            .map(|active| crate::animation::evaluate(&active, now))
+    }
+
+    pub fn sync(&mut self, c: Context, now: u64) {
+        self.context = c;
+        let mins = now.saturating_sub(self.minute_at) / 60000;
+        self.minute_at += mins * 60000;
+        self.feelings.update(c, mins.min(65535) as u16);
+        let id = base(c, self.feelings);
+        let v1_live = self
+            .reaction
+            .is_some_and(|r| now < r.until && c.online && !c.meeting);
+        let v2_live = self
+            .v2
+            .is_some_and(|v| now < v.until && c.online && !c.meeting);
+        let live = v1_live || v2_live;
+        let reaction_priority = self
+            .v2
+            .map(|v| v.priority.min(254) as u8)
+            .unwrap_or(REACTION_PRIORITY);
+        let preempt = live && id.spec().priority > reaction_priority;
+        if (self.reaction.is_some() || self.v2.is_some()) && (!live || preempt) {
+            self.enter(id, now);
+        } else if id != self.base {
+            if live {
+                self.base = id;
+            } else {
+                self.enter(id, now);
+            }
+        } else if !live {
+            let playing = self.frame.id.spec();
+            if playing.mode != Mode::Base && !(playing.trigger)(c, self.feelings) {
+                self.enter(id, now);
+            }
+        }
+        if !live
+            && let Some(event) = self.choose(c, Mode::Event, now, 0)
+            && event.spec().priority > self.frame.id.spec().priority
+        {
+            self.start(event, now, 0);
+        }
+    }
+    pub fn touch(&mut self, c: Context, now: u64) -> bool {
+        if let Some(id) = self.choose(c, Mode::Tap, now, 0) {
+            if id.spec().priority < self.frame.id.spec().priority {
+                return false;
+            }
+            self.feelings.happy = self.feelings.happy.saturating_add(35).min(100);
+            self.reaction = None;
+            self.v2 = None;
+            self.start(id, now, 0);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn advance(&mut self, c: Context, now: u64, random: u32) {
+        self.sync(c, now);
+        if now < self.due {
+            return;
+        }
+        if let Some(active) = self.reaction {
+            if !self.steps.is_empty() {
+                self.step(now);
+            } else {
+                let id = self.frame.id;
+                self.steps = (id.spec().play)(random, self.feelings);
+                if self.steps.is_empty() {
+                    self.due = active.until;
+                } else {
+                    self.step(now);
+                }
+            }
+            self.due = self.due.min(active.until);
+            return;
+        }
+        if let Some(active) = self.v2 {
+            if !self.steps.is_empty() {
+                self.step(now);
+            } else {
+                let id = self.frame.id;
+                self.steps = (id.spec().play)(random, self.feelings);
+                if self.steps.is_empty() {
+                    self.due = active.until;
+                } else {
+                    self.step(now);
+                }
+            }
+            self.due = self.due.min(active.until);
+            return;
+        }
+        if !self.steps.is_empty() {
+            self.step(now);
+            return;
+        }
+        let clip = self.frame.id.spec();
+        if clip.mode == Mode::Bonus && now < self.bonus_until {
+            self.frame = self.frame.id.rest();
+            self.steps = (clip.play)(random, self.feelings);
+            self.due = now + 1000 + u64::from(random % 2001);
+            if self.due >= self.bonus_until {
+                self.steps = &[];
+                self.due = self.bonus_until;
+            }
+            return;
+        }
+        if self.frame != self.base.rest() {
+            self.frame = self.base.rest();
+            self.due = now + self.base.spec().pause as u64 + (random % 1800) as u64;
+            return;
+        }
+        if now >= self.next_bonus {
+            self.next_bonus = now + 30000 + (random % 60001) as u64;
+            if let Some(id) = self.choose(c, Mode::Bonus, now, random) {
+                self.start(id, now, random);
+                let duration = u64::from(self.bonus_seconds) * 1000;
+                self.bonus_until = now + duration;
+                self.next_bonus += duration;
+                self.ready[id as usize] += duration;
+                return;
+            }
+        }
+        self.start(self.base, now, random);
+    }
+}
+
+impl Feelings {
+    fn update(&mut self, c: Context, minutes: u16) {
+        let m = minutes.min(255) as u8;
+        self.hungry = match c.hour {
+            0..=7 => 0,
+            8..=11 => c
+                .hour
+                .saturating_sub(8)
+                .saturating_mul(60)
+                .saturating_div(3)
+                .saturating_add(c.minute / 3)
+                .min(100),
+            12 => 100u8.saturating_sub(c.minute),
+            13 => 40u8.saturating_sub(c.minute.saturating_mul(2) / 3),
+            _ => 0,
+        };
+        if c.online && c.hour >= 9 {
+            self.coffee_today = false;
+        }
+        self.tired = match c.hour {
+            6..=8 => 100u8
+                .saturating_sub(c.hour.saturating_sub(6).saturating_mul(35))
+                .saturating_sub(c.minute / 2),
+            9..=16 => 0,
+            17..=20 => c
+                .hour
+                .saturating_sub(17)
+                .saturating_mul(20)
+                .saturating_add(c.minute / 3)
+                .min(100),
+            _ => 100,
+        };
+        if c.online
+            && c.hour < 9
+            && (c.has(Context::COFFEE) || c.has(Context::ESPRESSO) || c.has(Context::LATTE))
+        {
+            self.coffee_today = true;
+        }
+        if self.coffee_today && (6..9).contains(&c.hour) {
+            self.tired = 0;
+        }
+        self.happy = self.happy.saturating_sub(m.saturating_mul(4));
+        if c.has(Context::PRESENT) && c.online {
+            self.work_minutes = self.work_minutes.saturating_add(minutes);
+        } else {
+            self.work_minutes = 0;
+        }
+        if c.meeting || c.guard || !c.online || c.hour < 6 || c.hour >= 21 {
+            self.bored = 0;
+            self.curious = 0;
+        } else {
+            self.bored = self.bored.saturating_add(m.saturating_mul(3)).min(100);
+            self.curious = self.curious.saturating_add(m.saturating_mul(5)).min(100);
+        }
+    }
+}

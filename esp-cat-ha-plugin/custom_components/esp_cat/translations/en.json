@@ -1,0 +1,767 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ESP Cat Panel",
+        "description": "Connect Home Assistant to the ESP Cat desktop panel on your LAN. The cat artwork is the integration icon and logo; after setup configure entities and the seven dashboard areas in the panel options.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "api_key": "Panel key"
+        },
+        "data_description": {
+          "host": "Panel IP address or hostname (for example 192.168.1.50), without http:// or a path.",
+          "port": "Panel HTTP port (default 8080).",
+          "api_key": "Enter the panel key or !secret esp_cat_panel_office. Re-enter when editing."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure ESP Cat Panel",
+        "description": "Change the panel address or key. Current address: {host}. The integration will test the connection before saving.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "api_key": "Panel key"
+        },
+        "data_description": {
+          "host": "Panel IP address or hostname, without http:// or a path.",
+          "port": "Panel HTTP port (default 8080).",
+          "api_key": "Enter the panel key or !secret esp_cat_panel_office. Re-enter when editing."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate ESP Cat Panel",
+        "description": "The panel at {host} rejected the stored key or Home Assistant's source address. Enter the current panel key.",
+        "data": {
+          "api_key": "Panel key"
+        },
+        "data_description": {
+          "api_key": "Enter the panel key or !secret esp_cat_panel_office. Re-enter when editing."
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a host without a scheme, path, port or spaces.",
+      "invalid_port": "Enter a port between 1 and 65535.",
+      "invalid_key": "Enter the panel key.",
+      "invalid_auth": "The panel rejected the key or Home Assistant's source address. Check PANEL_KEY and that this HA IP is the one allowed in firmware.",
+      "cannot_connect": "Could not reach the panel. Check the address, port, WiFi and that the panel is powered.",
+      "invalid_response": "The panel answered unexpectedly. Check the panel firmware and address."
+    },
+    "abort": {
+      "already_configured": "This panel host and port are already configured.",
+      "unique_id_mismatch": "The credentials belong to a different panel entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ESP Cat dashboard options",
+        "description": "Choose what to configure. The panel mirrors the ESP Cat dashboard: entities feed the cat and mood, panel widgets fill the seven fixed areas. Changes are stored only when you pick Save & close.",
+        "menu_options": {
+          "entities": "Entities and sensors",
+          "widgets": "Panel widgets / layout",
+          "ai": "AI director defaults",
+          "rules": "Reaction rules",
+          "save": "Save & close"
+        }
+      },
+      "entities": {
+        "title": "ESP Cat behavior and entities",
+        "description": "Choose the entities that feed the panel. Optional roles can be left empty; values you entered are kept if validation fails.",
+        "sections": {
+          "core": {
+            "name": "Desk and events",
+            "description": "Select all four meeting values for direct display. Leave all four blank for legacy tracking. Set door delay to 0 for a precomputed alert.",
+            "data": {
+              "meeting_entity": "Meeting entity",
+              "coffee_entity": "Coffee finished entity",
+              "coffee_trigger_state": "Coffee trigger state",
+              "bonus_seconds": "Minimum duration for random animations",
+              "coffee_window_minutes": "Coffee window",
+              "door_entity": "Door entity",
+              "visitor_entity": "Visitor at the door",
+              "visitor_property_entity": "Person on the property",
+              "replay_camera": "Frigate replay camera",
+              "replay_zone": "Frigate replay zone",
+              "replay_topic": "Frigate review topic",
+              "visitor_camera_entity": "Door camera",
+              "visitor_framing": "Camera framing",
+              "door_delay_minutes": "Door delay",
+              "guard_entity": "Guard entity",
+              "coffee_program_entity": "Coffee program entity",
+              "coffee_espresso_states": "Espresso program states",
+              "coffee_latte_states": "Latte Macchiato program states",
+              "coffee_coffee_states": "Coffee program states",
+              "meeting_elapsed_entity": "Current meeting · seconds",
+              "meeting_last_start_entity": "Last meeting · start",
+              "meeting_last_end_entity": "Last meeting · end",
+              "meeting_total_entity": "Meetings today · minutes",
+              "coffee_kind_entity": "Current drink"
+            },
+            "data_description": {
+              "meeting_entity": "On during a meeting.",
+              "coffee_entity": "Any entity that enters the trigger state when a coffee is finished (for example a finished binary sensor).",
+              "coffee_trigger_state": "Comma-separated states that mean coffee was made (case-insensitive, default on). Program names are not filtered.",
+              "bonus_seconds": "Seconds per weather, holiday or other random scene (1–900, default 60). Meetings and alerts take priority.",
+              "coffee_window_minutes": "Minutes the coffee cup signal stays active after a coffee (1-1440, default 10).",
+              "door_entity": "Any entity whose truthy state means the door is open.",
+              "visitor_entity": "Show live video for at least 60 seconds from detection. Meetings take priority.",
+              "visitor_property_entity": "Watch for ten seconds when someone arrives or leaves. This sensor never starts video.",
+              "replay_camera": "Frigate camera slug. Leave blank to turn replays off.",
+              "replay_zone": "Only replay completed person alerts in this Frigate zone.",
+              "replay_topic": "MQTT topic carrying Frigate reviews, e.g. frigate/reviews.",
+              "visitor_camera_entity": "Local RTSP stream without credentials. Video travels to the panel over unencrypted HTTP.",
+              "visitor_framing": "Fit the full frame or zoom into the left, center or right portion.",
+              "door_delay_minutes": "Minutes the door must stay open before the door mood starts (0-1440).",
+              "guard_entity": "Any entity whose truthy state means guard/empty-room mode is active.",
+              "coffee_program_entity": "Optional sensor reporting the active coffee program (for example sensor.coffee_program). Its last recognized type is remembered until the finished event.",
+              "coffee_espresso_states": "Comma-separated case-insensitive program states for espresso (default Espresso).",
+              "coffee_latte_states": "Comma-separated case-insensitive program states for latte macchiato (default Latte Macchiato, Latte).",
+              "coffee_coffee_states": "Comma-separated case-insensitive program states for normal coffee (default Coffee, Kaffee).",
+              "meeting_elapsed_entity": "Elapsed seconds while active.",
+              "meeting_last_start_entity": "ISO timestamp or Unix seconds.",
+              "meeting_last_end_entity": "ISO timestamp or Unix seconds.",
+              "meeting_total_entity": "Total minutes from Home Assistant.",
+              "coffee_kind_entity": "coffee, espresso, latte_macchiato or off. Replaces program and timer settings."
+            }
+          },
+          "climate": {
+            "name": "Climate and day/night",
+            "description": "Room climate values and the day/night source.",
+            "data": {
+              "temperature_entity": "Temperature entity",
+              "cold_temperature_entity": "Cold temperature entity",
+              "humidity_entity": "Humidity entity",
+              "sun_entity": "Sun entity",
+              "cold_threshold": "Cold threshold",
+              "hot_threshold": "Hot threshold",
+              "cold_entity": "Cold signal",
+              "hot_entity": "Heat signal"
+            },
+            "data_description": {
+              "temperature_entity": "Room temperature sensor shown in °C and used for the hot signal.",
+              "cold_temperature_entity": "Optional temperature sensor used for the cold mood; defaults to the room temperature entity when empty.",
+              "humidity_entity": "Room humidity sensor shown in %.",
+              "sun_entity": "Sun entity (above_horizon select day rendering; default sun.sun).",
+              "cold_threshold": "Temperatures below this value (°C) trigger the cold mood.",
+              "hot_threshold": "Temperatures at or above this value (°C) enable the hot signal.",
+              "cold_entity": "On to shiver. Overrides the threshold.",
+              "hot_entity": "On for the fan. Overrides the threshold."
+            }
+          },
+          "events": {
+            "name": "Network and outside events",
+            "description": "Optional WAN speed, rain and parcel entities.",
+            "data": {
+              "wan_down_entity": "WAN download entity",
+              "wan_up_entity": "WAN upload entity",
+              "internet_entity": "Internet connectivity",
+              "holiday_entity": "Holiday calendar or sensor",
+              "rain_entity": "Weather or rain sensor",
+              "parcel_entity": "Parcel entity"
+            },
+            "data_description": {
+              "wan_down_entity": "Download speed sensor (Mbit/s).",
+              "wan_up_entity": "Upload speed sensor (Mbit/s).",
+              "internet_entity": "Optional connectivity sensor. Off means offline. Unknown readings do not trigger an alert.",
+              "holiday_entity": "Active calendar title or sensor state, e.g. Easter, Diwali or Ramadan. Also enables Santa hats Dec 7–29 and party hats Dec 30–Jan 2 on cats without headwear. Leave empty to disable.",
+              "rain_entity": "Weather entity, condition sensor or binary rain sensor. The cat occasionally wears a matching outfit.",
+              "parcel_entity": "Any entity whose truthy state means a parcel arrived."
+            }
+          },
+          "stocks": {
+            "name": "Stock gains",
+            "description": "Optional fixed quote slots shown by the panel: 0 World IT, 1 Realty Income, 2 S&P 500, 3 NVIDIA.",
+            "data": {
+              "stock_0_entity": "Stock slot 0 entity",
+              "stock_1_entity": "Stock slot 1 entity",
+              "stock_2_entity": "Stock slot 2 entity",
+              "stock_3_entity": "Stock slot 3 entity",
+              "stock_slot_entity": "Active quote",
+              "stock_price_entity": "Selected price",
+              "stock_change_entity": "Selected change"
+            },
+            "data_description": {
+              "stock_0_entity": "Sensor for slot 0 (World IT) with change_pct, traded_today and currency attributes.",
+              "stock_1_entity": "Sensor for slot 1 (Realty Income).",
+              "stock_2_entity": "Sensor for slot 2 (S&P 500).",
+              "stock_3_entity": "Sensor for slot 3 (NVIDIA).",
+              "stock_slot_entity": "Slot 0–3 or off. Replaces the four raw sources.",
+              "stock_price_entity": "Price in EUR.",
+              "stock_change_entity": "Percentage points, e.g. 1.5."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "description": "Heartbeat and push interval. Event changes trigger an immediate push regardless of this interval.",
+            "data": {
+              "push_interval": "Push interval"
+            },
+            "data_description": {
+              "push_interval": "Periodic heartbeat in seconds (2-300)."
+            }
+          }
+        }
+      },
+      "ai": {
+        "title": "AI reaction defaults",
+        "description": "Optional OpenAI-compatible chat-completions endpoint for esp_cat.react_ai. Rules and direct reactions work without AI.",
+        "data": {
+          "ai_base_url": "AI base URL",
+          "ai_model": "AI model",
+          "ai_api_key": "AI API key",
+          "ai_timeout_seconds": "AI timeout",
+          "ai_system_prompt": "Custom cat system prompt",
+          "ai_temperature": "AI temperature",
+          "ai_max_tokens": "AI max tokens",
+          "ai_json_schema": "Use JSON Schema output"
+        },
+        "data_description": {
+          "ai_base_url": "Base URL such as http://host:11434/v1 (local/LAN HTTP) or https://provider.example/v1; a full /chat/completions URL is also accepted.",
+          "ai_model": "Model name sent to the OpenAI-compatible endpoint.",
+          "ai_api_key": "Key or !secret esp_cat_ai_office. Blank keeps the key only for the same URL. Enter - to clear.",
+          "ai_timeout_seconds": "Request timeout in seconds (5-60).",
+          "ai_system_prompt": "Optional system prompt override; empty uses the built-in cat reaction prompt.",
+          "ai_temperature": "Sampling temperature 0.0-2.0 (default 0.4).",
+          "ai_max_tokens": "Leave at 0 to use the provider’s default. A positive number sets your own response budget, including reasoning tokens where applicable.",
+          "ai_json_schema": "Prefer structured JSON Schema output when the provider supports it; validated JSON parsing is used as fallback."
+        }
+      },
+      "rules": {
+        "title": "Reaction rules",
+        "description": "Deterministic state and event rules that dispatch structured reactions without any AI provider.",
+        "menu_options": {
+          "add_rule": "Add rule",
+          "edit_rule": "Edit rule",
+          "delete_rule": "Delete rule",
+          "back": "Back"
+        }
+      },
+      "add_rule": {
+        "title": "Add reaction rule",
+        "description": "Configure a trigger, optional condition and the cat reaction to dispatch.",
+        "data": {
+          "name": "Name",
+          "enabled": "Enabled",
+          "trigger_type": "Trigger type",
+          "entity_id": "Entity",
+          "from_state": "From state",
+          "to_state": "To state",
+          "threshold_op": "Threshold operator",
+          "threshold_value": "Threshold value",
+          "event_type": "Event type",
+          "event_data": "Event data",
+          "condition_entity": "Condition entity",
+          "condition_op": "Condition operator",
+          "condition_value": "Condition value",
+          "emotion": "Emotion",
+          "action": "Action",
+          "animation": "Animation alias",
+          "intensity": "Intensity",
+          "hat": "Hat",
+          "glasses": "Glasses",
+          "mouth_item": "Mouth item",
+          "fur": "Fur",
+          "build": "Build",
+          "tail": "Tail",
+          "priority": "Priority",
+          "duration_ms": "Duration (ms)",
+          "cooldown_ms": "Cooldown (ms)",
+          "rule_id": "Rule"
+        },
+        "data_description": {
+          "name": "Optional display name for this rule.",
+          "enabled": "Disabled rules are kept but never trigger.",
+          "trigger_type": "state reacts to entity state changes; event reacts to Home Assistant events.",
+          "entity_id": "Entity watched by a state trigger.",
+          "from_state": "Optional previous state that must match (case-insensitive).",
+          "to_state": "Optional new state that must match (case-insensitive).",
+          "threshold_op": "Optional numeric comparison against the new state: none, above, at_least, below, at_most, equal.",
+          "threshold_value": "Number used by the threshold comparison.",
+          "event_type": "Home Assistant event type for an event trigger.",
+          "event_data": "Optional event data matches, for example key=value, other=value or a JSON object.",
+          "condition_entity": "Optional entity checked before dispatching the reaction.",
+          "condition_op": "Condition operator: none, equal, not_equal, above, at_least, below, at_most.",
+          "condition_value": "Value compared with the condition entity state.",
+          "emotion": "Cat emotion token.",
+          "action": "Cat action token; auto lets the animation alias or firmware decide.",
+          "animation": "Optional action alias used when action is empty or auto.",
+          "intensity": "Reaction strength from 0 to 100.",
+          "hat": "Hat look token.",
+          "glasses": "Glasses look token.",
+          "mouth_item": "Mouth item token.",
+          "fur": "Fur color token.",
+          "build": "Body build token.",
+          "tail": "Tail style token.",
+          "priority": "Priority from 0 to 1000; lower priority reactions are suppressed while a higher priority reaction is active.",
+          "duration_ms": "Explicit duration in milliseconds (100-600000); 0 uses the firmware-defined default duration for the selected state and animation.",
+          "cooldown_ms": "Minimum milliseconds between dispatches of the same reaction signature (0-600000)."
+        }
+      },
+      "edit_rule": {
+        "title": "Edit reaction rule",
+        "description": "Select a rule to edit, then update its trigger, condition and reaction fields.",
+        "data": {
+          "rule_id": "Rule",
+          "name": "Name",
+          "enabled": "Enabled",
+          "trigger_type": "Trigger type",
+          "entity_id": "Entity",
+          "from_state": "From state",
+          "to_state": "To state",
+          "threshold_op": "Threshold operator",
+          "threshold_value": "Threshold value",
+          "event_type": "Event type",
+          "event_data": "Event data",
+          "condition_entity": "Condition entity",
+          "condition_op": "Condition operator",
+          "condition_value": "Condition value",
+          "emotion": "Emotion",
+          "action": "Action",
+          "animation": "Animation alias",
+          "intensity": "Intensity",
+          "hat": "Hat",
+          "glasses": "Glasses",
+          "mouth_item": "Mouth item",
+          "fur": "Fur",
+          "build": "Build",
+          "tail": "Tail",
+          "priority": "Priority",
+          "duration_ms": "Duration (ms)",
+          "cooldown_ms": "Cooldown (ms)"
+        },
+        "data_description": {
+          "name": "Optional display name for this rule.",
+          "enabled": "Disabled rules are kept but never trigger.",
+          "trigger_type": "state reacts to entity state changes; event reacts to Home Assistant events.",
+          "entity_id": "Entity watched by a state trigger.",
+          "from_state": "Optional previous state that must match (case-insensitive).",
+          "to_state": "Optional new state that must match (case-insensitive).",
+          "threshold_op": "Optional numeric comparison against the new state: none, above, at_least, below, at_most, equal.",
+          "threshold_value": "Number used by the threshold comparison.",
+          "event_type": "Home Assistant event type for an event trigger.",
+          "event_data": "Optional event data matches, for example key=value, other=value or a JSON object.",
+          "condition_entity": "Optional entity checked before dispatching the reaction.",
+          "condition_op": "Condition operator: none, equal, not_equal, above, at_least, below, at_most.",
+          "condition_value": "Value compared with the condition entity state.",
+          "emotion": "Cat emotion token.",
+          "action": "Cat action token; auto lets the animation alias or firmware decide.",
+          "animation": "Optional action alias used when action is empty or auto.",
+          "intensity": "Reaction strength from 0 to 100.",
+          "hat": "Hat look token.",
+          "glasses": "Glasses look token.",
+          "mouth_item": "Mouth item token.",
+          "fur": "Fur color token.",
+          "build": "Body build token.",
+          "tail": "Tail style token.",
+          "priority": "Priority from 0 to 1000; lower priority reactions are suppressed while a higher priority reaction is active.",
+          "duration_ms": "Explicit duration in milliseconds (100-600000); 0 uses the firmware-defined default duration for the selected state and animation.",
+          "cooldown_ms": "Minimum milliseconds between dispatches of the same reaction signature (0-600000)."
+        }
+      },
+      "delete_rule": {
+        "title": "Delete reaction rule",
+        "description": "Select a rule to remove from the draft. Save & close persists the deletion.",
+        "data": {
+          "rule_id": "Rule"
+        }
+      },
+      "widgets": {
+        "title": "Seven fixed areas",
+        "description": "Choose an area. Sizes and positions stay fixed. Each suggestion shows the default layout.",
+        "menu_options": {
+          "slot_0": "Top left · Time and date",
+          "slot_1": "Top middle · Weather",
+          "slot_2": "Top right · Wi-Fi",
+          "slot_3": "Middle left · Cat",
+          "slot_4": "Middle right · Meeting",
+          "slot_5": "Bottom left · Climate",
+          "slot_7": "Bottom right · Internet",
+          "back": "Back"
+        }
+      },
+      "widget_edit": {
+        "title": "Widget · {position}",
+        "description": "Suggested for area {slot} · {default_type}. Use sensor for numbers or entity_state for text. Bottom cards support a second reading. Meetings and door video take priority.",
+        "data": {
+          "enabled": "Enabled",
+          "type": "Widget type",
+          "entity_id": "Sensor / status entity",
+          "label": "Short label",
+          "unit": "Unit override",
+          "icon": "Icon",
+          "alert_entity": "Alert entity",
+          "text": "Text or city",
+          "second_enabled": "Show a second reading",
+          "second_entity_id": "Second reading · Sensor / status entity",
+          "second_label": "Second reading · Short label",
+          "second_unit": "Second reading · Unit override",
+          "second_icon": "Second reading · Icon",
+          "second_alert_entity": "Second reading · Alert entity"
+        },
+        "data_description": {
+          "enabled": "Turn off to leave the area blank.",
+          "type": "For weather select a weather entity or outdoor temperature and enter the city in Text. Climate and internet use the configured sensor pairs.",
+          "entity_id": "Source for sensor, entity_state, weather or room_status.",
+          "label": "Optional uppercase sensor label, max 8 characters [A-Z0-9_]; underscores render as spaces.",
+          "unit": "Optional unit override such as C, pct, ppm, W, kW, mbit, kmh, hpa or lux; empty uses the entity unit_of_measurement or the slot default.",
+          "icon": "Icon token: thermo, drop, down, up, power, co2, window, wind, sun, bolt or generic.",
+          "alert_entity": "Optional entity whose truthy state highlights the sensor widget (for example a window-open recommendation helper).",
+          "text": "Up to 12 characters, 9 for cities. Keep top-right text short.",
+          "second_enabled": "Only for sensor. Turn off to use the full card width.",
+          "second_entity_id": "Source for sensor, entity_state, weather or room_status.",
+          "second_label": "Optional uppercase sensor label, max 8 characters [A-Z0-9_]; underscores render as spaces.",
+          "second_unit": "Optional unit override such as C, pct, ppm, W, kW, mbit, kmh, hpa or lux; empty uses the entity unit_of_measurement or the slot default.",
+          "second_icon": "Icon token: thermo, drop, down, up, power, co2, window, wind, sun, bolt or generic.",
+          "second_alert_entity": "Optional entity whose truthy state highlights the sensor widget (for example a window-open recommendation helper)."
+        }
+      }
+    },
+    "error": {
+      "invalid_replay": "Provide the Frigate camera slug, zone and an exact MQTT topic without wildcards.",
+      "invalid_entity": "Enter a valid Home Assistant entity ID like sensor.room_temperature, or leave the field empty.",
+      "invalid_trigger": "Enter at least one coffee trigger state.",
+      "invalid_bonus_seconds": "Choose 1 to 900 seconds.",
+      "invalid_window": "Enter a coffee window between 1 and 1440 minutes.",
+      "invalid_door_delay": "Enter a door delay between 0 and 1440 minutes.",
+      "invalid_threshold": "Enter a threshold within the allowed range.",
+      "invalid_enabled": "Enabled must be a boolean.",
+      "invalid_rule": "The rule must be an object.",
+      "invalid_rule_id": "Select a valid rule.",
+      "invalid_trigger_type": "Choose state or event as trigger type.",
+      "invalid_event_type": "Enter an event type for an event trigger.",
+      "invalid_event_data": "Enter event data as key=value pairs or a JSON object.",
+      "invalid_threshold_op": "Choose a valid threshold operator.",
+      "invalid_threshold_value": "Enter a number for the threshold.",
+      "invalid_condition_op": "Choose a valid condition operator.",
+      "invalid_condition_value": "Enter a valid condition value.",
+      "invalid_key": "Invalid key or secret reference.",
+      "invalid_ai_base_url": "Enter an HTTPS URL or a local/LAN HTTP URL without credentials, query or fragment.",
+      "invalid_ai_timeout": "Enter an AI timeout between 5 and 60 seconds.",
+      "unknown_field": "Unknown field.",
+      "unknown_emotion": "Choose a valid emotion token.",
+      "unknown_action": "Choose a valid action token.",
+      "unknown_animation": "Choose a valid animation token.",
+      "invalid_intensity": "Enter an intensity from 0 to 100 (or a fraction from 0.0 to 1.0).",
+      "unknown_hat": "Choose a valid hat token.",
+      "unknown_glasses": "Choose a valid glasses token.",
+      "unknown_mouth_item": "Choose a valid mouth item token.",
+      "unknown_fur": "Choose a valid fur token.",
+      "unknown_build": "Choose a valid build token.",
+      "unknown_tail": "Choose a valid tail token.",
+      "unknown_look_field": "Unknown look field.",
+      "invalid_look": "Look must be an object.",
+      "invalid_priority": "Enter a priority from 0 to 1000.",
+      "invalid_duration_ms": "Enter 0 for the firmware default or an explicit duration from 100 to 600000 ms.",
+      "invalid_cooldown_ms": "Enter a cooldown from 0 to 600000 ms.",
+      "invalid_reaction": "The reaction must be an object.",
+      "invalid_coffee_states": "Enter at least one comma-separated coffee program state.",
+      "invalid_ai_temperature": "Enter an AI temperature between 0.0 and 2.0.",
+      "invalid_ai_max_tokens": "Enter 0 for the provider default or a positive whole number.",
+      "invalid_ai_json_schema": "Use JSON Schema output must be true or false.",
+      "invalid_widget_type": "Select a valid widget type.",
+      "invalid_widget_enabled": "Enabled must be true or false.",
+      "invalid_widget_text": "Enter a room status token of 1–12 uppercase letters, digits, dots, dashes or underscores."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      },
+      "meeting": {
+        "name": "Meeting mode"
+      },
+      "widgets": {
+        "name": "Widget support"
+      }
+    },
+    "sensor": {
+      "last_action": {
+        "name": "Last interaction"
+      },
+      "protocol": {
+        "name": "Reaction protocol"
+      }
+    },
+    "button": {
+      "wave": {
+        "name": "Wave"
+      },
+      "eat": {
+        "name": "Feed"
+      },
+      "purr": {
+        "name": "Purr"
+      },
+      "dance": {
+        "name": "Dance"
+      }
+    },
+    "number": {
+      "push_interval": {
+        "name": "Push interval"
+      },
+      "energy": {
+        "name": "Energy"
+      },
+      "hunger": {
+        "name": "Hunger"
+      },
+      "happiness": {
+        "name": "Happiness"
+      },
+      "curiosity": {
+        "name": "Curiosity"
+      },
+      "fatigue": {
+        "name": "Fatigue"
+      },
+      "boredom": {
+        "name": "Boredom"
+      },
+      "social_engagement": {
+        "name": "Social engagement"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "No ESP Cat Panel entry is loaded."
+    },
+    "multiple_entries": {
+      "message": "Multiple ESP Cat Panel entries exist; pass entry_id to choose one."
+    },
+    "unknown_entry": {
+      "message": "The selected ESP Cat Panel entry was not found."
+    },
+    "panel_auth_failed": {
+      "message": "The ESP Cat panel at {host} rejected the panel key or Home Assistant's source address."
+    },
+    "panel_unreachable": {
+      "message": "Could not reach the ESP Cat panel at {host}."
+    },
+    "panel_bad_response": {
+      "message": "The ESP Cat panel at {host} returned an unexpected response."
+    },
+    "invalid_reaction": {
+      "message": "Invalid reaction: {error}"
+    },
+    "ai_not_configured": {
+      "message": "No AI endpoint is configured. Set the AI base URL and model in the ESP Cat options or pass base_url and model to the action."
+    },
+    "ai_invalid_base_url": {
+      "message": "The AI base URL is invalid; use HTTPS or a local/LAN HTTP endpoint without credentials."
+    },
+    "ai_request_failed": {
+      "message": "The AI endpoint at {base_url} failed: {error}"
+    },
+    "ai_invalid_json": {
+      "message": "The AI reply did not contain a valid JSON object: {error}"
+    },
+    "ai_bad_response": {
+      "message": "The AI endpoint returned an unexpected response: {error}"
+    },
+    "ai_invalid_reaction": {
+      "message": "The AI returned a reaction that does not match the schema: {error}"
+    },
+    "debug_disabled": {
+      "message": "The ESP Cat panel at {host} has the read-only debug endpoint disabled or unavailable. Debug mode is compile-time off by default and requires an opt-in development build."
+    },
+    "invalid_debug_section": {
+      "message": "Choose a valid debug section: identity, runtime, display, reactions, network or all."
+    },
+    "reaction_suppressed": {
+      "message": "Reaction suppressed ({reason})."
+    }
+  },
+  "services": {
+    "fetch_logs": {
+      "name": "Fetch panel logs",
+      "description": "Fetch recent OTLP JSON log lines from the ESP Cat panel using the stored panel key.",
+      "fields": {
+        "level": {
+          "name": "Level",
+          "description": "Minimum log level to request (debug, info, warn or error)."
+        },
+        "entry_id": {
+          "name": "Entry",
+          "description": "Optional panel config entry when more than one is configured."
+        }
+      }
+    },
+    "react": {
+      "name": "Send cat reaction",
+      "description": "Validate and dispatch a structured cat reaction directly to the panel.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry",
+          "description": "Optional panel config entry when more than one is configured."
+        },
+        "reaction": {
+          "name": "Reaction",
+          "description": "Structured reaction object with emotion, action, intensity, look, priority, duration_ms and cooldown_ms."
+        },
+        "emotion": {
+          "name": "Emotion",
+          "description": "Emotion token; flat fields override values in reaction."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Action token; flat fields override values in reaction."
+        },
+        "animation": {
+          "name": "Animation",
+          "description": "Optional action alias used when action is absent or auto."
+        },
+        "intensity": {
+          "name": "Intensity",
+          "description": "Strength 0-100 (or 0.0-1.0 fraction)."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Priority 0-1000 (default 100)."
+        },
+        "duration_ms": {
+          "name": "Duration (ms)",
+          "description": "Explicit duration 100-600000 ms; 0 uses the firmware-defined default (default 0)."
+        },
+        "cooldown_ms": {
+          "name": "Cooldown (ms)",
+          "description": "Duplicate suppression window in ms 0-600000 (default 0)."
+        },
+        "hat": {
+          "name": "Hat",
+          "description": "Hat token."
+        },
+        "glasses": {
+          "name": "Glasses",
+          "description": "Glasses token."
+        },
+        "mouth_item": {
+          "name": "Mouth item",
+          "description": "Mouth item token: none, cookie, fish, straw, mug, espresso or latte; coffee/latte_macchiato aliases normalize to mug/latte."
+        },
+        "fur": {
+          "name": "Fur",
+          "description": "Fur color token."
+        },
+        "build": {
+          "name": "Build",
+          "description": "Build token."
+        },
+        "tail": {
+          "name": "Tail",
+          "description": "Tail token."
+        },
+        "text": {
+          "name": "Bubble text",
+          "description": "Optional short pixel bubble text (max 24 chars) used by v2 animation states."
+        },
+        "preview": {
+          "name": "Preview only",
+          "description": "Validate and return the generated reaction without dispatching it to the panel."
+        }
+      }
+    },
+    "react_ai": {
+      "name": "Generate and send cat reaction with AI",
+      "description": "Collect Home Assistant context, ask an OpenAI-compatible AI for a structured reaction and dispatch it to the panel.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry",
+          "description": "Optional panel config entry when more than one is configured."
+        },
+        "entities": {
+          "name": "Extra entities",
+          "description": "Additional entities to include in the context; configured role entities are always included."
+        },
+        "context": {
+          "name": "Extra context",
+          "description": "Optional free-form mapping or text added to the context."
+        },
+        "base_url": {
+          "name": "Base URL override",
+          "description": "Per-call OpenAI-compatible base URL; defaults to the integration option."
+        },
+        "model": {
+          "name": "Model override",
+          "description": "Per-call model; defaults to the integration option."
+        },
+        "api_key": {
+          "name": "API key override",
+          "description": "Prefer the saved key. Other endpoints never inherit it. Per-call keys can appear in HA traces."
+        },
+        "input": {
+          "name": "Input",
+          "description": "Optional arbitrary text or structured input event for the animation director; untrusted and never executed."
+        },
+        "preview": {
+          "name": "Preview only",
+          "description": "Generate and validate an animation without dispatching it to the panel."
+        },
+        "fallback": {
+          "name": "Deterministic fallback",
+          "description": "Allow a local reaction if the provider is unavailable. Invalid animations get two corrections and then fail without dispatch."
+        }
+      }
+    },
+    "fetch_debug": {
+      "name": "Fetch panel debug telemetry",
+      "description": "Read bounded read-only debug telemetry from the panel (identity, runtime, display, reactions or network). Debug mode is compile-time off by default.",
+      "fields": {
+        "section": {
+          "name": "Section",
+          "description": "Optional debug section to request (default all)."
+        },
+        "entry_id": {
+          "name": "Entry",
+          "description": "Optional panel config entry when more than one is configured."
+        }
+      }
+    },
+    "personality": {
+      "name": "Update cat personality",
+      "description": "Inspect, reset or override the bounded persistent personality and memory state.",
+      "fields": {
+        "energy": {
+          "name": "Energy",
+          "description": "Energy 0-100 override."
+        },
+        "hunger": {
+          "name": "Hunger",
+          "description": "Hunger 0-100 override."
+        },
+        "happiness": {
+          "name": "Happiness",
+          "description": "Happiness 0-100 override."
+        },
+        "curiosity": {
+          "name": "Curiosity",
+          "description": "Curiosity 0-100 override."
+        },
+        "fatigue": {
+          "name": "Fatigue",
+          "description": "Fatigue 0-100 override."
+        },
+        "boredom": {
+          "name": "Boredom",
+          "description": "Boredom 0-100 override."
+        },
+        "social_engagement": {
+          "name": "Social engagement",
+          "description": "Social engagement 0-100 override."
+        },
+        "reset": {
+          "name": "Reset",
+          "description": "Reset personality metrics, recent reactions and cooldowns to defaults."
+        },
+        "entry_id": {
+          "name": "Entry",
+          "description": "Optional panel config entry when more than one is configured."
+        }
+      }
+    }
+  }
+}

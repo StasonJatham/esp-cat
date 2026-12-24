@@ -1,0 +1,15 @@
+[package]
+name = "paste"
+version = "1.0.15+esp-cat.pastey"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+pastey = "0.2.3"

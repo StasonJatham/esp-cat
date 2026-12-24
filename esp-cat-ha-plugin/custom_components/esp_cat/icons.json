@@ -1,0 +1,61 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "connected": "mdi:lan-connect",
+      "meeting": "mdi:account-voice",
+      "widgets": "mdi:widgets"
+    },
+    "sensor": {
+      "last_action": "mdi:history",
+      "protocol": "mdi:lan"
+    },
+    "button": {
+      "wave": "mdi:hand-wave",
+      "eat": "mdi:food-drumstick",
+      "purr": "mdi:heart",
+      "dance": "mdi:music"
+    },
+    "number": {
+      "push_interval": "mdi:timer-outline",
+      "energy": "mdi:lightning-bolt",
+      "hunger": "mdi:food",
+      "happiness": "mdi:emoticon-happy",
+      "curiosity": "mdi:eye",
+      "fatigue": "mdi:sleep",
+      "boredom": "mdi:emoticon-neutral",
+      "social_engagement": "mdi:account-heart"
+    }
+  },
+  "services": {
+    "fetch_logs": {
+      "service": "mdi:file-document-search-outline"
+    },
+    "react": {
+      "service": "mdi:emoticon-happy-outline"
+    },
+    "react_ai": {
+      "service": "mdi:robot-happy-outline"
+    },
+    "fetch_debug": {
+      "service": "mdi:bug-outline"
+    },
+    "personality": {
+      "service": "mdi:cat"
+    }
+  },
+  "options": {
+    "step": {
+      "entities": {
+        "sections": {
+          "core": "mdi:cat",
+          "climate": "mdi:thermometer",
+          "events": "mdi:weather-partly-rainy",
+          "stocks": "mdi:chart-line",
+          "advanced": "mdi:tune"
+        }
+      },
+      "widgets": "mdi:view-dashboard-edit-outline",
+      "widget_edit": "mdi:widgets-outline"
+    }
+  }
+}

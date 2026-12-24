@@ -1,0 +1,630 @@
+{
+  "schema_version": 2,
+  "identity": {
+    "id": "orange_pixel_cat",
+    "species": "cat",
+    "description": "fluffy orange pixel cat",
+    "proportions": {
+      "canvas_w": 48,
+      "canvas_h": 40,
+      "body": "fluffy",
+      "fur": "orange"
+    }
+  },
+  "materials": [
+    "fur",
+    "fabric",
+    "metal",
+    "glass",
+    "paper",
+    "wood",
+    "liquid"
+  ],
+  "colors": [
+    "orange",
+    "gray",
+    "black",
+    "cream"
+  ],
+  "layers": [
+    {
+      "name": "tail",
+      "z": 1,
+      "slot": "tail",
+      "tokens": [
+        "classic",
+        "fluffy",
+        "short"
+      ]
+    },
+    {
+      "name": "body",
+      "z": 2,
+      "slot": "body",
+      "tokens": [
+        "slim",
+        "normal",
+        "fluffy"
+      ]
+    },
+    {
+      "name": "arms",
+      "z": 3,
+      "slot": "arms",
+      "tokens": [
+        "down",
+        "wave",
+        "hold"
+      ]
+    },
+    {
+      "name": "head",
+      "z": 4,
+      "slot": "head",
+      "tokens": [
+        "round",
+        "fluffy"
+      ]
+    },
+    {
+      "name": "face",
+      "z": 5,
+      "slot": "face",
+      "tokens": [
+        "neutral",
+        "happy",
+        "excited",
+        "curious",
+        "loved",
+        "surprised",
+        "sad",
+        "sleepy",
+        "hungry",
+        "cold",
+        "angry",
+        "scared",
+        "proud",
+        "bashful",
+        "relaxed",
+        "cheer",
+        "sip",
+        "wave",
+        "dance",
+        "jump"
+      ]
+    },
+    {
+      "name": "eyes",
+      "z": 6,
+      "slot": "eyes",
+      "tokens": [
+        "open",
+        "half",
+        "closed",
+        "happy",
+        "money",
+        "cold",
+        "sad",
+        "angry",
+        "wide"
+      ]
+    },
+    {
+      "name": "mouth",
+      "z": 7,
+      "slot": "mouth",
+      "tokens": [
+        "neutral",
+        "smile",
+        "open",
+        "chew",
+        "sip"
+      ]
+    },
+    {
+      "name": "glasses",
+      "z": 8,
+      "slot": "glasses",
+      "tokens": [
+        "none",
+        "round",
+        "shades",
+        "nerd",
+        "hearts",
+        "aviator",
+        "monocle"
+      ]
+    },
+    {
+      "name": "hat",
+      "z": 9,
+      "slot": "hat",
+      "tokens": [
+        "none",
+        "cap",
+        "beanie",
+        "crown",
+        "party",
+        "headset",
+        "chef",
+        "beret",
+        "wizard"
+      ]
+    },
+    {
+      "name": "neck",
+      "z": 10,
+      "slot": "neck",
+      "tokens": [
+        "none",
+        "scarf"
+      ]
+    },
+    {
+      "name": "item",
+      "z": 11,
+      "slot": "item",
+      "tokens": [
+        "none",
+        "cookie",
+        "fish",
+        "straw",
+        "mug",
+        "espresso",
+        "latte",
+        "croissant",
+        "donut",
+        "strawberry"
+      ]
+    },
+    {
+      "name": "front_props",
+      "z": 12,
+      "slot": "props",
+      "tokens": [
+        "none",
+        "laptop",
+        "bowl",
+        "coins",
+        "hearts",
+        "butterfly",
+        "door"
+      ]
+    },
+    {
+      "name": "effects",
+      "z": 13,
+      "slot": "effects",
+      "tokens": [
+        "hearts",
+        "sparkle",
+        "zzz",
+        "steam",
+        "blush",
+        "sweat",
+        "note",
+        "coin_rain",
+        "stock_up",
+        "stock_down"
+      ]
+    },
+    {
+      "name": "bubble",
+      "z": 14,
+      "slot": "bubble",
+      "tokens": [
+        "none",
+        "thought",
+        "speech",
+        "quote"
+      ]
+    }
+  ],
+  "occlusion": [
+    {
+      "above": "body",
+      "below": "tail"
+    },
+    {
+      "above": "arms",
+      "below": "body"
+    },
+    {
+      "above": "head",
+      "below": "arms"
+    },
+    {
+      "above": "face",
+      "below": "head"
+    },
+    {
+      "above": "eyes",
+      "below": "face"
+    },
+    {
+      "above": "mouth",
+      "below": "eyes"
+    },
+    {
+      "above": "glasses",
+      "below": "mouth"
+    },
+    {
+      "above": "hat",
+      "below": "glasses"
+    },
+    {
+      "above": "neck",
+      "below": "hat"
+    },
+    {
+      "above": "item",
+      "below": "neck"
+    },
+    {
+      "above": "front_props",
+      "below": "item"
+    },
+    {
+      "above": "effects",
+      "below": "front_props"
+    },
+    {
+      "above": "bubble",
+      "below": "effects"
+    }
+  ],
+  "attachments": [
+    {
+      "name": "hat",
+      "layer": "hat",
+      "anchor": "head_top",
+      "independent": true
+    },
+    {
+      "name": "glasses",
+      "layer": "glasses",
+      "anchor": "face_front",
+      "independent": true
+    },
+    {
+      "name": "neck",
+      "layer": "neck",
+      "anchor": "neck_base",
+      "independent": true
+    },
+    {
+      "name": "item_mouth",
+      "layer": "item",
+      "anchor": "mouth",
+      "independent": true
+    },
+    {
+      "name": "item_paw_left",
+      "layer": "item",
+      "anchor": "paw_left",
+      "independent": true
+    },
+    {
+      "name": "item_paw_right",
+      "layer": "item",
+      "anchor": "paw_right",
+      "independent": true
+    },
+    {
+      "name": "front_props",
+      "layer": "front_props",
+      "anchor": "environment_front",
+      "independent": true
+    },
+    {
+      "name": "effects",
+      "layer": "effects",
+      "anchor": "environment_overlay",
+      "independent": true
+    },
+    {
+      "name": "bubble",
+      "layer": "bubble",
+      "anchor": "bubble_anchor",
+      "independent": true
+    }
+  ],
+  "tokens": {
+    "targets": [
+      "body",
+      "head",
+      "paw_left",
+      "paw_right",
+      "hind_left",
+      "hind_right",
+      "tail",
+      "ears",
+      "eyes",
+      "mouth",
+      "whiskers",
+      "fur",
+      "hat",
+      "glasses",
+      "neck",
+      "item_mouth",
+      "item_paw_left",
+      "item_paw_right",
+      "prop",
+      "effect",
+      "bubble"
+    ],
+    "motions": [
+      "idle",
+      "breathe",
+      "bounce",
+      "dance",
+      "shiver",
+      "walk",
+      "nod",
+      "tilt",
+      "look",
+      "turn",
+      "wave",
+      "reach",
+      "tap",
+      "wag",
+      "twitch",
+      "swish",
+      "blink",
+      "perk",
+      "chew",
+      "talk",
+      "sip",
+      "purr",
+      "sleep"
+    ],
+    "body_poses": [
+      "sit",
+      "stand",
+      "lie",
+      "curl",
+      "walk",
+      "dance",
+      "bounce",
+      "shiver",
+      "stretch"
+    ],
+    "paws": [
+      "down",
+      "up",
+      "wave",
+      "hold",
+      "reach",
+      "tap"
+    ],
+    "hind_legs": [
+      "stand",
+      "sit",
+      "walk",
+      "tuck",
+      "step"
+    ],
+    "tails": [
+      "rest",
+      "left",
+      "right",
+      "up",
+      "down"
+    ],
+    "tail_motions": [
+      "still",
+      "swish",
+      "flick",
+      "twitch",
+      "wag"
+    ],
+    "tail_styles": [
+      "classic",
+      "fluffy",
+      "short"
+    ],
+    "fur_colors": [
+      "orange",
+      "gray",
+      "black",
+      "cream"
+    ],
+    "fur_markings": [
+      "none",
+      "stripes",
+      "patch",
+      "tuxedo"
+    ],
+    "gaze": [
+      "center",
+      "left",
+      "right",
+      "up",
+      "down",
+      "up_left",
+      "up_right",
+      "down_left",
+      "down_right"
+    ],
+    "brows": [
+      "neutral",
+      "raised",
+      "furrowed",
+      "soft"
+    ],
+    "whiskers": [
+      "rest",
+      "up",
+      "spread",
+      "twitch"
+    ],
+    "eyes": [
+      "open",
+      "half",
+      "closed",
+      "happy",
+      "money",
+      "cold",
+      "sad",
+      "angry",
+      "wide"
+    ],
+    "mouth": [
+      "neutral",
+      "smile",
+      "open",
+      "chew",
+      "sip"
+    ],
+    "ears": [
+      "pointed",
+      "folded",
+      "tufted",
+      "upright"
+    ],
+    "hat": [
+      "none",
+      "cap",
+      "beanie",
+      "crown",
+      "party",
+      "headset",
+      "chef",
+      "beret",
+      "wizard"
+    ],
+    "glasses": [
+      "none",
+      "round",
+      "shades",
+      "nerd",
+      "hearts",
+      "aviator",
+      "monocle"
+    ],
+    "clothing": [
+      "none",
+      "scarf"
+    ],
+    "item": [
+      "none",
+      "cookie",
+      "fish",
+      "straw",
+      "mug",
+      "espresso",
+      "latte",
+      "croissant",
+      "donut",
+      "strawberry"
+    ],
+    "held_items": [
+      "none",
+      "cookie",
+      "fish",
+      "straw",
+      "mug",
+      "espresso",
+      "latte",
+      "croissant",
+      "donut",
+      "strawberry",
+      "laptop"
+    ],
+    "props": [
+      "none",
+      "laptop",
+      "bowl",
+      "coins",
+      "hearts",
+      "butterfly",
+      "door"
+    ],
+    "effects": [
+      "hearts",
+      "sparkle",
+      "zzz",
+      "steam",
+      "blush",
+      "sweat",
+      "note",
+      "coin_rain",
+      "stock_up",
+      "stock_down"
+    ],
+    "bubble_types": [
+      "none",
+      "thought",
+      "speech",
+      "quote"
+    ],
+    "bubble_styles": [
+      "pixel"
+    ],
+    "bubble_icons": [
+      "none",
+      "stock_up",
+      "stock_down",
+      "heart",
+      "note",
+      "zzz",
+      "cup",
+      "sparkle"
+    ],
+    "transitions": [
+      "none",
+      "pop_in",
+      "settle",
+      "fade",
+      "slide"
+    ],
+    "build": [
+      "slim",
+      "normal",
+      "fluffy"
+    ],
+    "ear_motions": [
+      "rest",
+      "perk",
+      "fold",
+      "twitch",
+      "upright"
+    ]
+  },
+  "compatibility": {
+    "exclusive_groups": [
+      [
+        "item",
+        "item_paw_left",
+        "item_paw_right"
+      ]
+    ],
+    "max_props": 2,
+    "allow_hat_with_action": true
+  },
+  "limits": {
+    "max_tracks": 8,
+    "max_effects": 4,
+    "max_steps": 48,
+    "max_depth": 8,
+    "max_repeat": 8,
+    "max_animations": 64,
+    "max_text_len": 24,
+    "max_value_len": 16,
+    "max_secondary_len": 16,
+    "max_wire_len": 1024,
+    "min_duration_ms": 100,
+    "max_duration_ms": 600000,
+    "min_speed_pct": 25,
+    "max_speed_pct": 200,
+    "max_intensity": 100,
+    "max_priority": 1000,
+    "max_cooldown_ms": 600000,
+    "max_track_delay_ms": 10000,
+    "max_track_duration_ms": 600000,
+    "max_transition_ms": 2000,
+    "max_delay_ms": 10000,
+    "max_tracks_per_motion": 4
+  }
+}

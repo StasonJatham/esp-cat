@@ -1,0 +1,16 @@
+[package]
+name = "serde_yaml"
+version = "0.9.34+esp-cat.saphyr"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
+serde = { version = "1.0", default-features = false, features = ["alloc"] }

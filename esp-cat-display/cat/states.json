@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "emotion": "neutral",
+    "action": "auto",
+    "intensity": 50,
+    "duration_ms": 3000
+  },
+  "look_tokens": {
+    "hat": ["none", "cap", "beanie", "crown", "party", "headset", "chef", "beret", "wizard"],
+    "glasses": ["none", "round", "shades", "nerd", "hearts", "aviator", "monocle"],
+    "item": ["none", "cookie", "fish", "straw", "mug", "espresso", "latte", "croissant", "donut", "strawberry"],
+    "fur": ["orange", "gray", "black", "cream"],
+    "build": ["slim", "normal", "fluffy"],
+    "tail": ["classic", "fluffy", "short"]
+  },
+  "look_defaults": {
+    "hat": "none",
+    "glasses": "none",
+    "item": "none",
+    "fur": "orange",
+    "build": "normal",
+    "tail": "classic"
+  },
+  "expressions": {
+    "relaxed": {"eyes": "closed", "mouth": "smile", "arms": "down", "ears": "tufted", "head": "fluffy", "outline": "normal"},
+    "bashful": {"eyes": "half", "mouth": "smile", "arms": "hold", "ears": "folded", "head": "fluffy", "outline": "normal"},
+    "proud": {"eyes": "happy", "mouth": "smile", "arms": "wave", "ears": "pointed", "head": "fluffy", "outline": "normal"},
+    "neutral": {"eyes": "open", "mouth": "neutral", "arms": "down", "ears": "pointed", "head": "round", "outline": "normal"},
+    "happy": {"eyes": "happy", "mouth": "smile", "arms": "down", "ears": "pointed", "head": "round", "outline": "normal"},
+    "excited": {"eyes": "happy", "mouth": "open", "arms": "wave", "ears": "tufted", "head": "fluffy", "outline": "normal"},
+    "curious": {"eyes": "wide", "mouth": "smile", "arms": "down", "ears": "tufted", "head": "fluffy", "outline": "normal"},
+    "loved": {"eyes": "happy", "mouth": "smile", "arms": "down", "ears": "pointed", "head": "round", "outline": "normal"},
+    "surprised": {"eyes": "wide", "mouth": "open", "arms": "wave", "ears": "tufted", "head": "fluffy", "outline": "bold"},
+    "sad": {"eyes": "sad", "mouth": "neutral", "arms": "down", "ears": "folded", "head": "round", "outline": "soft"},
+    "sleepy": {"eyes": "closed", "mouth": "neutral", "arms": "down", "ears": "folded", "head": "round", "outline": "normal"},
+    "hungry": {"eyes": "open", "mouth": "chew", "arms": "hold", "ears": "pointed", "head": "round", "outline": "normal"},
+    "cold": {"eyes": "cold", "mouth": "neutral", "arms": "hold", "ears": "folded", "head": "round", "outline": "normal"},
+    "angry": {"eyes": "angry", "mouth": "open", "arms": "down", "ears": "pointed", "head": "round", "outline": "bold"},
+    "scared": {"eyes": "wide", "mouth": "open", "arms": "hold", "ears": "pointed", "head": "round", "outline": "soft"},
+    "cheer": {"eyes": "happy", "mouth": "smile", "arms": "wave", "ears": "pointed", "head": "round", "outline": "normal"},
+    "sip": {"eyes": "half", "mouth": "sip", "arms": "hold", "ears": "pointed", "head": "round", "outline": "normal"},
+    "wave": {"eyes": "happy", "mouth": "smile", "arms": "wave", "ears": "pointed", "head": "round", "outline": "normal"},
+    "dance": {"eyes": "happy", "mouth": "smile", "arms": "wave", "ears": "tufted", "head": "fluffy", "outline": "normal"},
+    "jump": {"eyes": "happy", "mouth": "open", "arms": "wave", "ears": "tufted", "head": "fluffy", "outline": "normal"}
+  },
+  "look_presets": {
+    "pilot": {"clip": "look_pilot", "hat": "none", "glasses": "aviator", "item": "donut", "fur": "orange", "build": "normal", "tail": "classic"},
+    "sweetheart": {"clip": "look_sweetheart", "hat": "none", "glasses": "hearts", "item": "strawberry", "fur": "orange", "build": "normal", "tail": "classic"},
+    "magic": {"clip": "look_magic", "hat": "wizard", "glasses": "none", "item": "none", "fur": "orange", "build": "normal", "tail": "classic"},
+    "artist": {"clip": "look_artist", "hat": "beret", "glasses": "monocle", "item": "none", "fur": "orange", "build": "normal", "tail": "classic"},
+    "patisserie": {"clip": "look_patisserie", "hat": "chef", "glasses": "none", "item": "croissant", "fur": "orange", "build": "normal", "tail": "classic"},
+    "base": {
+      "hat": "none", "glasses": "none", "item": "none",
+      "fur": "orange", "build": "normal", "tail": "classic"
+    },
+    "cap": {
+      "clip": "look_cap",
+      "hat": "cap", "glasses": "none", "item": "none",
+      "fur": "orange", "build": "slim", "tail": "classic"
+    },
+    "beanie": {
+      "clip": "look_beanie",
+      "hat": "beanie", "glasses": "round", "item": "none",
+      "fur": "gray", "build": "fluffy", "tail": "short"
+    },
+    "crown": {
+      "clip": "look_crown",
+      "hat": "crown", "glasses": "nerd", "item": "none",
+      "fur": "cream", "build": "normal", "tail": "fluffy"
+    },
+    "party": {
+      "clip": "look_party",
+      "hat": "party", "glasses": "shades", "item": "none",
+      "fur": "black", "build": "slim", "tail": "short"
+    },
+    "headset": {
+      "clip": "look_headset",
+      "hat": "headset", "glasses": "none", "item": "cookie",
+      "fur": "orange", "build": "normal", "tail": "classic"
+    },
+    "fish": {
+      "clip": "look_fish",
+      "hat": "none", "glasses": "none", "item": "fish",
+      "fur": "gray", "build": "fluffy", "tail": "fluffy"
+    },
+    "straw": {
+      "clip": "look_straw",
+      "hat": "none", "glasses": "none", "item": "straw",
+      "fur": "cream", "build": "normal", "tail": "classic"
+    },
+    "festive": {
+      "clip": "react_christmas",
+      "duration_ms": 60000,
+      "hat": "party", "glasses": "none", "item": "none",
+      "fur": "cream", "build": "fluffy", "tail": "fluffy"
+    },
+    "mug": {
+      "clip": "coffee",
+      "duration_ms": 600000,
+      "hat": "none", "glasses": "none", "item": "mug",
+      "fur": "orange", "build": "normal", "tail": "classic"
+    },
+    "espresso": {
+      "clip": "espresso",
+      "duration_ms": 600000,
+      "hat": "none", "glasses": "none", "item": "espresso",
+      "fur": "orange", "build": "slim", "tail": "classic"
+    },
+    "latte": {
+      "clip": "latte",
+      "duration_ms": 600000,
+      "hat": "none", "glasses": "none", "item": "latte",
+      "fur": "cream", "build": "normal", "tail": "fluffy"
+    }
+  },
+  "reaction_clips": {
+    "look_pilot": {"base": "bob", "expression": "happy", "look": "pilot"},
+    "look_sweetheart": {"base": "bob", "expression": "loved", "look": "sweetheart"},
+    "look_magic": {"base": "bob", "expression": "curious", "look": "magic"},
+    "look_artist": {"base": "bob", "expression": "curious", "look": "artist"},
+    "look_patisserie": {"base": "bob", "expression": "happy", "look": "patisserie"},
+    "react_relaxed": {"base": "catalog", "expression": "relaxed", "look": "base"},
+    "react_bashful": {"base": "catalog", "expression": "bashful", "look": "base"},
+    "react_proud": {"base": "catalog", "expression": "proud", "look": "base"},
+    "react_idle": {"base": "bob", "expression": "neutral", "look": "base"},
+    "react_happy": {"base": "bounce", "expression": "happy", "look": "base", "duration_ms": 2500},
+    "react_curious": {"base": "bob", "expression": "curious", "look": "base"},
+    "react_loved": {"base": "bob", "expression": "loved", "look": "base"},
+    "react_surprised": {"base": "bounce", "expression": "surprised", "look": "base"},
+    "react_sad": {"base": "sitting", "expression": "sad", "look": "base"},
+    "react_sleepy": {"base": "sitting", "expression": "sleepy", "look": "base"},
+    "react_eat": {"base": "bob", "expression": "hungry", "look": "base"},
+    "react_drink": {"base": "bob", "expression": "sip", "look": "base"},
+    "react_wave": {"base": "dance", "expression": "wave", "look": "base"},
+    "react_dance": {"base": "dance", "expression": "dance", "look": "base"},
+    "react_jump": {"base": "bounce", "expression": "jump", "look": "base"},
+    "react_shiver": {"base": "shiver", "expression": "cold", "look": "base"},
+    "react_angry": {"base": "bob", "expression": "angry", "look": "base"},
+    "react_christmas": {"base": "bounce", "expression": "cheer", "look": "festive"},
+    "look_cap": {"base": "bob", "expression": "wave", "look": "cap"},
+    "look_beanie": {"base": "bob", "expression": "happy", "look": "beanie"},
+    "look_crown": {"base": "bob", "expression": "happy", "look": "crown"},
+    "look_party": {"base": "dance", "expression": "happy", "look": "party"},
+    "look_headset": {"base": "bob", "expression": "hungry", "look": "headset"},
+    "look_fish": {"base": "bob", "expression": "hungry", "look": "fish"},
+    "look_straw": {"base": "bob", "expression": "sip", "look": "straw"}
+  },
+  "emotions": {
+    "relaxed": {"clip": "react_relaxed", "duration_ms": 3600},
+    "bashful": {"clip": "react_bashful", "duration_ms": 3600},
+    "proud": {"clip": "react_proud", "duration_ms": 3600},
+    "neutral": {"clip": "react_idle"},
+    "happy": {"clip": "react_happy"},
+    "excited": {"clip": "react_jump"},
+    "curious": {"clip": "react_curious"},
+    "loved": {"clip": "react_loved"},
+    "surprised": {"clip": "react_surprised"},
+    "sad": {"clip": "react_sad"},
+    "sleepy": {"clip": "react_sleepy"},
+    "hungry": {"clip": "react_eat"},
+    "cold": {"clip": "react_shiver"},
+    "angry": {"clip": "react_angry"},
+    "scared": {"clip": "react_shiver"},
+    "christmas": {"clip": "react_christmas", "duration_ms": 60000},
+    "coffee": {"clip": "coffee", "duration_ms": 600000},
+    "espresso": {"clip": "espresso", "duration_ms": 600000},
+    "latte": {"clip": "latte", "duration_ms": 600000}
+  },
+  "actions": {
+    "patisserie": {"clip": "look_patisserie", "duration_ms": 3600},
+    "artist": {"clip": "look_artist", "duration_ms": 3600},
+    "magic": {"clip": "look_magic", "duration_ms": 3600},
+    "sweetheart": {"clip": "look_sweetheart", "duration_ms": 3600},
+    "pilot": {"clip": "look_pilot", "duration_ms": 3600},
+    "auto": {"clip": null},
+    "idle": {"clip": null},
+    "wave": {"clip": "react_wave"},
+    "dance": {"clip": "react_dance"},
+    "eat": {"clip": "react_eat"},
+    "drink": {"clip": "react_drink"},
+    "jump": {"clip": "react_jump"},
+    "sleep": {"clip": "react_sleepy"},
+    "look": {"clip": "react_curious"},
+    "purr": {"clip": "react_loved"},
+    "shiver": {"clip": "react_shiver"},
+    "coffee": {"clip": "coffee", "duration_ms": 600000},
+    "espresso": {"clip": "espresso", "duration_ms": 600000},
+    "latte": {"clip": "latte", "duration_ms": 600000}
+  }
+}

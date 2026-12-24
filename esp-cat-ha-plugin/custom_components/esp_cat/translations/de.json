@@ -1,0 +1,767 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ESP Cat Panel",
+        "description": "Verbinde Home Assistant mit dem ESP-Cat-Schreibtischpanel im lokalen Netzwerk. Die Katzenzeichnung ist Symbol und Logo der Integration; nach dem Einrichten konfigurierst du Entitäten und die sieben Dashboard-Bereiche in den Panel-Optionen.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "api_key": "Panel-Schlüssel"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Panels (z. B. 192.168.1.50), ohne http:// oder Pfad.",
+          "port": "HTTP-Port des Panels (Standard 8080).",
+          "api_key": "Panel-Schlüssel oder !secret esp_cat_panel_office. Bitte erneut eingeben."
+        }
+      },
+      "reconfigure": {
+        "title": "ESP Cat Panel neu konfigurieren",
+        "description": "Ändere Panel-Adresse oder Schlüssel. Aktuelle Adresse: {host}. Die Verbindung wird vor dem Speichern getestet.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "api_key": "Panel-Schlüssel"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Panels, ohne http:// oder Pfad.",
+          "port": "HTTP-Port des Panels (Standard 8080).",
+          "api_key": "Panel-Schlüssel oder !secret esp_cat_panel_office. Bitte erneut eingeben."
+        }
+      },
+      "reauth_confirm": {
+        "title": "ESP Cat Panel neu authentifizieren",
+        "description": "Das Panel unter {host} hat den Schlüssel oder die HA-Quelladresse abgelehnt. Gib den aktuellen Panel-Schlüssel ein.",
+        "data": {
+          "api_key": "Panel-Schlüssel"
+        },
+        "data_description": {
+          "api_key": "Panel-Schlüssel oder !secret esp_cat_panel_office. Bitte erneut eingeben."
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Gib einen Host ohne Schema, Pfad, Port oder Leerzeichen ein.",
+      "invalid_port": "Gib einen Port zwischen 1 und 65535 ein.",
+      "invalid_key": "Gib den Panel-Schlüssel ein.",
+      "invalid_auth": "Das Panel hat Schlüssel oder HA-Quelladresse abgelehnt. Prüfe PANEL_KEY und ob diese HA-IP in der Firmware erlaubt ist.",
+      "cannot_connect": "Das Panel ist nicht erreichbar. Prüfe Adresse, Port, WLAN und Stromversorgung.",
+      "invalid_response": "Das Panel hat unerwartet geantwortet. Prüfe Firmware und Adresse."
+    },
+    "abort": {
+      "already_configured": "Dieser Panel-Host und Port sind bereits konfiguriert.",
+      "unique_id_mismatch": "Die Zugangsdaten gehören zu einem anderen Panel-Eintrag."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ESP-Cat-Dashboard-Optionen",
+        "description": "Wähle aus, was du konfigurieren möchtest. Das Panel spiegelt das ESP-Cat-Dashboard: Entitäten speisen Katze und Stimmung, Panel-Widgets füllen die sieben festen Bereiche. Änderungen werden erst mit Speichern & schließen übernommen.",
+        "menu_options": {
+          "entities": "Entitäten und Sensoren",
+          "widgets": "Panel-Widgets / Layout",
+          "ai": "KI-Direktor-Standards",
+          "rules": "Reaktionsregeln",
+          "save": "Speichern & schließen"
+        }
+      },
+      "entities": {
+        "title": "ESP-Cat-Verhalten und Entitäten",
+        "description": "Wähle die Entitäten für das Panel. Optionale Rollen können leer bleiben; Eingaben bleiben bei Validierungsfehlern erhalten.",
+        "sections": {
+          "core": {
+            "name": "Schreibtisch und Ereignisse",
+            "description": "Für die direkte Anzeige alle vier Meetingwerte wählen. Ohne Zuordnung bleibt die bisherige Erfassung aktiv. Türverzögerung für fertige Signale auf 0 setzen.",
+            "data": {
+              "meeting_entity": "Meeting-Entität",
+              "coffee_entity": "Kaffee-fertig-Entität",
+              "coffee_trigger_state": "Kaffee-Auslösezustand",
+              "bonus_seconds": "Mindestdauer für Zufallsanimationen",
+              "coffee_window_minutes": "Kaffee-Zeitfenster",
+              "door_entity": "Tür-Entität",
+              "visitor_entity": "Besuch an der Tür",
+              "visitor_property_entity": "Person auf dem Grundstück",
+              "replay_camera": "Frigate-Kamera für Rückblick",
+              "replay_zone": "Frigate-Zone",
+              "replay_topic": "MQTT-Thema für Rückblicke",
+              "visitor_camera_entity": "Türkamera",
+              "visitor_framing": "Bildausschnitt",
+              "door_delay_minutes": "Tür-Verzögerung",
+              "guard_entity": "Wächter-Entität",
+              "coffee_program_entity": "Kaffee-Programm-Entität",
+              "coffee_espresso_states": "Espresso-Programmzustände",
+              "coffee_latte_states": "Latte-Macchiato-Programmzustände",
+              "coffee_coffee_states": "Kaffee-Programmzustände",
+              "meeting_elapsed_entity": "Aktuelles Meeting · Sekunden",
+              "meeting_last_start_entity": "Letztes Meeting · Beginn",
+              "meeting_last_end_entity": "Letztes Meeting · Ende",
+              "meeting_total_entity": "Meetings heute · Minuten",
+              "coffee_kind_entity": "Aktuelles Getränk"
+            },
+            "data_description": {
+              "meeting_entity": "Ein während eines Meetings.",
+              "coffee_entity": "Entität, die beim fertigen Kaffee in den Auslösezustand wechselt (z. B. ein Fertig-Binärsensor).",
+              "coffee_trigger_state": "Kommagetrennte Zustände für fertigen Kaffee (Groß/klein egal, Standard on). Programmnamen werden nicht gefiltert.",
+              "bonus_seconds": "Sekunden pro Wetter-, Feiertags- oder anderer Zufallsanimation (1–900, Standard 60). Meetings und Warnungen haben Vorrang.",
+              "coffee_window_minutes": "Minuten, die das Kaffeetassen-Signal nach einem Kaffee aktiv bleibt (1-1440, Standard 10).",
+              "door_entity": "Entität, deren truthy-Zustand eine offene Tür bedeutet.",
+              "visitor_entity": "Livebild ab Erkennung mindestens 60 Sekunden anzeigen. Meetings haben Vorrang.",
+              "visitor_property_entity": "Bei Ankunft und Verlassen schaut die Katze zehn Sekunden lang aufmerksam nach rechts.",
+              "replay_camera": "Kameraname in Frigate. Leer lassen, um die Wiedergabe zu deaktivieren.",
+              "replay_zone": "Nur abgeschlossene Personenalarme aus dieser Zone zeigen.",
+              "replay_topic": "MQTT-Thema für Frigate-Reviews, z. B. frigate/reviews.",
+              "visitor_camera_entity": "Lokaler RTSP-Stream ohne Zugangsdaten. Das Bild wird unverschlüsselt zum Panel übertragen.",
+              "visitor_framing": "Gesamtbild (fit) oder auf den linken, mittleren oder rechten Bereich zoomen.",
+              "door_delay_minutes": "Minuten, die die Tür offen sein muss, bevor die Tür-Stimmung startet (0-1440).",
+              "guard_entity": "Entität, deren truthy-Zustand Wächter-/Leerraum-Modus bedeutet.",
+              "coffee_program_entity": "Optionaler Sensor mit dem aktiven Kaffeeprogramm (z. B. sensor.coffee_program). Der zuletzt erkannte Typ bleibt bis zum Fertig-Ereignis gemerkt.",
+              "coffee_espresso_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für Espresso (Standard Espresso).",
+              "coffee_latte_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für Latte Macchiato (Standard Latte Macchiato, Latte).",
+              "coffee_coffee_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für normalen Kaffee (Standard Coffee, Kaffee).",
+              "meeting_elapsed_entity": "Vergangene Sekunden im laufenden Meeting.",
+              "meeting_last_start_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
+              "meeting_last_end_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
+              "meeting_total_entity": "Gesamtminuten aus Home Assistant.",
+              "coffee_kind_entity": "coffee, espresso, latte_macchiato oder off. Ersetzt Programm und Timer."
+            }
+          },
+          "climate": {
+            "name": "Klima und Tag/Nacht",
+            "description": "Raumklimawerte und Tag/Nacht-Quelle.",
+            "data": {
+              "temperature_entity": "Temperatur-Entität",
+              "cold_temperature_entity": "Kalt-Temperatur-Entität",
+              "humidity_entity": "Luftfeuchte-Entität",
+              "sun_entity": "Sonnen-Entität",
+              "cold_threshold": "Kalt-Schwelle",
+              "hot_threshold": "Heiß-Schwelle",
+              "cold_entity": "Kälte-Signal",
+              "hot_entity": "Hitze-Signal"
+            },
+            "data_description": {
+              "temperature_entity": "Raumtemperatursensor in °C für Anzeige und Heiß-Signal.",
+              "cold_temperature_entity": "Optionaler Temperatursensor für die Kalt-Stimmung; leer = Raumtemperatur-Entität.",
+              "humidity_entity": "Raumluftfeuchtesensor in %.",
+              "sun_entity": "Sonnen-Entität (above_horizon zeigt Tagdarstellung; Standard sun.sun).",
+              "cold_threshold": "Temperaturen unter diesem Wert (°C) lösen die Kalt-Stimmung aus.",
+              "hot_threshold": "Temperaturen ab diesem Wert (°C) aktivieren das Heiß-Signal.",
+              "cold_entity": "Ein zum Frieren. Ersetzt den Grenzwert.",
+              "hot_entity": "Ein für den Ventilator. Ersetzt den Grenzwert."
+            }
+          },
+          "events": {
+            "name": "Netzwerk und Außenereignisse",
+            "description": "Optionale WAN-Geschwindigkeit, Regen- und Paket-Entitäten.",
+            "data": {
+              "wan_down_entity": "WAN-Download-Entität",
+              "wan_up_entity": "WAN-Upload-Entität",
+              "internet_entity": "Internetverbindung",
+              "holiday_entity": "Feiertagskalender oder Sensor",
+              "rain_entity": "Wetter oder Regensensor",
+              "parcel_entity": "Paket-Entität"
+            },
+            "data_description": {
+              "wan_down_entity": "Download-Geschwindigkeitssensor (Mbit/s).",
+              "wan_up_entity": "Upload-Geschwindigkeitssensor (Mbit/s).",
+              "internet_entity": "Optionaler Verbindungssensor. Aus bedeutet offline. Unbekannte Werte lösen keinen Alarm aus.",
+              "holiday_entity": "Aktiver Kalendereintrag oder Sensorwert, z. B. Ostern, Diwali oder Ramadan. Aktiviert auch Weihnachtsmützen vom 07.–29.12. und Partyhüte vom 30.12.–02.01. bei Katzen ohne Kopfbedeckung. Leer lassen zum Deaktivieren.",
+              "rain_entity": "Wetter-Entität, Sensor für Wetterzustände oder binärer Regensensor. Die Katze zeigt gelegentlich passende Kleidung.",
+              "parcel_entity": "Entität, deren truthy-Zustand ein angekommenes Paket bedeutet."
+            }
+          },
+          "stocks": {
+            "name": "Aktiengewinne",
+            "description": "Optionale feste Aktienplätze im Panel: 0 World IT, 1 Realty Income, 2 S&P 500, 3 NVIDIA.",
+            "data": {
+              "stock_0_entity": "Aktienplatz 0 Entität",
+              "stock_1_entity": "Aktienplatz 1 Entität",
+              "stock_2_entity": "Aktienplatz 2 Entität",
+              "stock_3_entity": "Aktienplatz 3 Entität",
+              "stock_slot_entity": "Aktiver Kurs",
+              "stock_price_entity": "Gewählter Kurs",
+              "stock_change_entity": "Gewählte Änderung"
+            },
+            "data_description": {
+              "stock_0_entity": "Sensor für Platz 0 (World IT) mit Attributen change_pct, traded_today und currency.",
+              "stock_1_entity": "Sensor für Platz 1 (Realty Income).",
+              "stock_2_entity": "Sensor für Platz 2 (S&P 500).",
+              "stock_3_entity": "Sensor für Platz 3 (NVIDIA).",
+              "stock_slot_entity": "Platz 0–3 oder off. Ersetzt die vier Rohdatenquellen.",
+              "stock_price_entity": "Kurs in EUR.",
+              "stock_change_entity": "Prozentpunkte, z. B. 1,5."
+            }
+          },
+          "advanced": {
+            "name": "Erweitert",
+            "description": "Heartbeat- und Sendeintervall. Zustandsänderungen senden sofort, unabhängig von diesem Intervall.",
+            "data": {
+              "push_interval": "Sendeintervall"
+            },
+            "data_description": {
+              "push_interval": "Periodischer Heartbeat in Sekunden (2-300)."
+            }
+          }
+        }
+      },
+      "ai": {
+        "title": "AI-Standards für Reaktionen",
+        "description": "Optionaler OpenAI-kompatibler Chat-Completions-Endpunkt für esp_cat.react_ai. Regeln und direkte Reaktionen funktionieren ohne AI.",
+        "data": {
+          "ai_base_url": "AI-Basis-URL",
+          "ai_model": "AI-Modell",
+          "ai_api_key": "AI-API-Schlüssel",
+          "ai_timeout_seconds": "AI-Timeout",
+          "ai_system_prompt": "Eigener Katzen-System-Prompt",
+          "ai_temperature": "KI-Temperatur",
+          "ai_max_tokens": "Max. KI-Tokens",
+          "ai_json_schema": "JSON-Schema-Ausgabe verwenden"
+        },
+        "data_description": {
+          "ai_base_url": "Basis-URL wie http://host:11434/v1 (lokales/LAN-HTTP) oder https://provider.example/v1; eine vollständige /chat/completions-URL ist ebenfalls gültig.",
+          "ai_model": "Modellname für den OpenAI-kompatiblen Endpunkt.",
+          "ai_api_key": "Schlüssel oder !secret esp_cat_ai_office. Leer behält ihn nur bei gleicher URL. Mit - löschen.",
+          "ai_timeout_seconds": "Zeitüberschreitung in Sekunden (5-60).",
+          "ai_system_prompt": "Optionaler System-Prompt; leer nutzt den eingebauten Katzen-Reaktions-Prompt.",
+          "ai_temperature": "Sampling-Temperatur 0,0-2,0 (Standard 0,4).",
+          "ai_max_tokens": "Bei 0 gilt der Standard des Anbieters. Eine positive Zahl setzt dein eigenes Antwortlimit, ggf. einschließlich Denk-Tokens.",
+          "ai_json_schema": "Strukturierte JSON-Schema-Ausgabe bevorzugen, wenn der Anbieter sie unterstützt; sonst validiertes JSON-Parsing mit Fallback."
+        }
+      },
+      "rules": {
+        "title": "Reaktionsregeln",
+        "description": "Deterministische Zustands- und Ereignisregeln, die strukturierte Reaktionen ohne AI-Anbieter senden.",
+        "menu_options": {
+          "add_rule": "Regel hinzufügen",
+          "edit_rule": "Regel bearbeiten",
+          "delete_rule": "Regel löschen",
+          "back": "Zurück"
+        }
+      },
+      "add_rule": {
+        "title": "Reaktionsregel hinzufügen",
+        "description": "Konfiguriere Auslöser, optionale Bedingung und die Katzenreaktion.",
+        "data": {
+          "name": "Name der Regel",
+          "enabled": "Aktiviert",
+          "trigger_type": "Auslösertyp",
+          "entity_id": "Entität",
+          "from_state": "Von Zustand",
+          "to_state": "Zu Zustand",
+          "threshold_op": "Schwellen-Operator",
+          "threshold_value": "Schwellenwert",
+          "event_type": "Ereignistyp",
+          "event_data": "Ereignisdaten",
+          "condition_entity": "Bedingungs-Entität",
+          "condition_op": "Bedingungs-Operator",
+          "condition_value": "Bedingungswert",
+          "emotion": "Emotion",
+          "action": "Aktion",
+          "animation": "Animations-Alias",
+          "intensity": "Intensität",
+          "hat": "Hut",
+          "glasses": "Brille",
+          "mouth_item": "Mund-Item",
+          "fur": "Fell",
+          "build": "Statur",
+          "tail": "Schwanz",
+          "priority": "Priorität",
+          "duration_ms": "Dauer (ms)",
+          "cooldown_ms": "Abklingzeit (ms)",
+          "rule_id": "Regel"
+        },
+        "data_description": {
+          "name": "Optionaler Anzeigename für diese Regel.",
+          "enabled": "Deaktivierte Regeln bleiben erhalten, lösen aber nie aus.",
+          "trigger_type": "state reagiert auf Entitätszustände; event reagiert auf Home-Assistant-Ereignisse.",
+          "entity_id": "Entität, die ein Zustands-Auslöser beobachtet.",
+          "from_state": "Optionaler vorheriger Zustand, der passen muss (Groß/klein egal).",
+          "to_state": "Optionaler neuer Zustand, der passen muss (Groß/klein egal).",
+          "threshold_op": "Optionaler Zahlenvergleich mit dem neuen Zustand: none, above, at_least, below, at_most, equal.",
+          "threshold_value": "Zahl für den Schwellenvergleich.",
+          "event_type": "Home-Assistant-Ereignistyp für einen Ereignis-Auslöser.",
+          "event_data": "Optionale Ereignisdaten, z. B. key=value, other=value oder ein JSON-Objekt.",
+          "condition_entity": "Optionale Entität, die vor dem Senden der Reaktion geprüft wird.",
+          "condition_op": "Bedingungs-Operator: none, equal, not_equal, above, at_least, below, at_most.",
+          "condition_value": "Wert, der mit dem Zustand der Bedingungs-Entität verglichen wird.",
+          "emotion": "Emotions-Token der Katze.",
+          "action": "Aktions-Token der Katze; auto überlässt die Wahl dem Animations-Alias oder der Firmware.",
+          "animation": "Optionaler Aktions-Alias, wenn action leer oder auto ist.",
+          "intensity": "Reaktionsstärke von 0 bis 100.",
+          "hat": "Hut-Token.",
+          "glasses": "Brillen-Token.",
+          "mouth_item": "Mund-Item-Token.",
+          "fur": "Fellfarben-Token.",
+          "build": "Statur-Token.",
+          "tail": "Schwanz-Token.",
+          "priority": "Priorität von 0 bis 1000; Reaktionen mit niedrigerer Priorität werden unterdrückt, solange eine höhere Priorität aktiv ist.",
+          "duration_ms": "Explizite Dauer in Millisekunden (100-600000); 0 nutzt die in der Firmware definierte Standarddauer für den gewählten Zustand und die Animation.",
+          "cooldown_ms": "Minimale Millisekunden zwischen gleichen Reaktionssignaturen (0-600000)."
+        }
+      },
+      "edit_rule": {
+        "title": "Reaktionsregel bearbeiten",
+        "description": "Wähle eine Regel zum Bearbeiten und ändere Auslöser, Bedingung und Reaktionsfelder.",
+        "data": {
+          "rule_id": "Regel",
+          "name": "Name der Regel",
+          "enabled": "Aktiviert",
+          "trigger_type": "Auslösertyp",
+          "entity_id": "Entität",
+          "from_state": "Von Zustand",
+          "to_state": "Zu Zustand",
+          "threshold_op": "Schwellen-Operator",
+          "threshold_value": "Schwellenwert",
+          "event_type": "Ereignistyp",
+          "event_data": "Ereignisdaten",
+          "condition_entity": "Bedingungs-Entität",
+          "condition_op": "Bedingungs-Operator",
+          "condition_value": "Bedingungswert",
+          "emotion": "Emotion",
+          "action": "Aktion",
+          "animation": "Animations-Alias",
+          "intensity": "Intensität",
+          "hat": "Hut",
+          "glasses": "Brille",
+          "mouth_item": "Mund-Item",
+          "fur": "Fell",
+          "build": "Statur",
+          "tail": "Schwanz",
+          "priority": "Priorität",
+          "duration_ms": "Dauer (ms)",
+          "cooldown_ms": "Abklingzeit (ms)"
+        },
+        "data_description": {
+          "name": "Optionaler Anzeigename für diese Regel.",
+          "enabled": "Deaktivierte Regeln bleiben erhalten, lösen aber nie aus.",
+          "trigger_type": "state reagiert auf Entitätszustände; event reagiert auf Home-Assistant-Ereignisse.",
+          "entity_id": "Entität, die ein Zustands-Auslöser beobachtet.",
+          "from_state": "Optionaler vorheriger Zustand, der passen muss (Groß/klein egal).",
+          "to_state": "Optionaler neuer Zustand, der passen muss (Groß/klein egal).",
+          "threshold_op": "Optionaler Zahlenvergleich mit dem neuen Zustand: none, above, at_least, below, at_most, equal.",
+          "threshold_value": "Zahl für den Schwellenvergleich.",
+          "event_type": "Home-Assistant-Ereignistyp für einen Ereignis-Auslöser.",
+          "event_data": "Optionale Ereignisdaten, z. B. key=value, other=value oder ein JSON-Objekt.",
+          "condition_entity": "Optionale Entität, die vor dem Senden der Reaktion geprüft wird.",
+          "condition_op": "Bedingungs-Operator: none, equal, not_equal, above, at_least, below, at_most.",
+          "condition_value": "Wert, der mit dem Zustand der Bedingungs-Entität verglichen wird.",
+          "emotion": "Emotions-Token der Katze.",
+          "action": "Aktions-Token der Katze; auto überlässt die Wahl dem Animations-Alias oder der Firmware.",
+          "animation": "Optionaler Aktions-Alias, wenn action leer oder auto ist.",
+          "intensity": "Reaktionsstärke von 0 bis 100.",
+          "hat": "Hut-Token.",
+          "glasses": "Brillen-Token.",
+          "mouth_item": "Mund-Item-Token.",
+          "fur": "Fellfarben-Token.",
+          "build": "Statur-Token.",
+          "tail": "Schwanz-Token.",
+          "priority": "Priorität von 0 bis 1000; Reaktionen mit niedrigerer Priorität werden unterdrückt, solange eine höhere Priorität aktiv ist.",
+          "duration_ms": "Explizite Dauer in Millisekunden (100-600000); 0 nutzt die in der Firmware definierte Standarddauer für den gewählten Zustand und die Animation.",
+          "cooldown_ms": "Minimale Millisekunden zwischen gleichen Reaktionssignaturen (0-600000)."
+        }
+      },
+      "delete_rule": {
+        "title": "Reaktionsregel löschen",
+        "description": "Wähle eine Regel zum Entfernen aus dem Entwurf. Speichern & schließen übernimmt das Löschen.",
+        "data": {
+          "rule_id": "Regel"
+        }
+      },
+      "widgets": {
+        "title": "Sieben feste Bereiche",
+        "description": "Wähle einen Bereich. Größe und Position bleiben fest. Die Vorschläge zeigen die Standardbelegung.",
+        "menu_options": {
+          "slot_0": "Oben links · Uhr und Datum",
+          "slot_1": "Oben Mitte · Wetter",
+          "slot_2": "Oben rechts · WLAN",
+          "slot_3": "Mitte links · Katze",
+          "slot_4": "Mitte rechts · Meeting",
+          "slot_5": "Unten links · Raumklima",
+          "slot_7": "Unten rechts · Internet",
+          "back": "Zurück"
+        }
+      },
+      "widget_edit": {
+        "title": "Widget · {position}",
+        "description": "Empfehlung für Bereich {slot} · {default_type}. Mit sensor Zahlen anzeigen, mit entity_state beliebige Zustände. Unten lässt sich ein zweiter Messwert ergänzen. Meetings und Türvideo haben Vorrang.",
+        "data": {
+          "enabled": "Aktiviert",
+          "type": "Widget-Typ",
+          "entity_id": "Sensor- / Status-Entität",
+          "label": "Kurzlabel",
+          "unit": "Einheit überschreiben",
+          "icon": "Symbol",
+          "alert_entity": "Alarm-Entität",
+          "text": "Text oder Stadt",
+          "second_enabled": "Zweiten Messwert anzeigen",
+          "second_entity_id": "Zweiter Wert · Sensor- / Status-Entität",
+          "second_label": "Zweiter Wert · Kurzlabel",
+          "second_unit": "Zweiter Wert · Einheit überschreiben",
+          "second_icon": "Zweiter Wert · Symbol",
+          "second_alert_entity": "Zweiter Wert · Alarm-Entität"
+        },
+        "data_description": {
+          "enabled": "Ausschalten, um den Bereich leer zu lassen.",
+          "type": "weather nutzt eine Wetter-Entität oder Außentemperatur. Stadt unter Text eintragen. climate und internet verwenden die zugeordneten Sensoren.",
+          "entity_id": "Quelle für sensor, entity_state, weather oder room_status.",
+          "label": "Optionales Großbuchstaben-Label für Sensoren, max. 8 Zeichen [A-Z0-9_]; Unterstriche erscheinen als Leerzeichen.",
+          "unit": "Optionale Einheit wie C, pct, ppm, W, kW, mbit, kmh, hpa oder lux; leer nutzt unit_of_measurement der Entität oder den Slot-Standard.",
+          "icon": "Symbol-Token: thermo, drop, down, up, power, co2, window, wind, sun, bolt oder generic.",
+          "alert_entity": "Optionale Entität, deren truthy-Zustand das Sensor-Widget hervorhebt (z. B. ein Lüften-Empfehlungs-Helfer).",
+          "text": "Bis 12 Zeichen, für Städte 9. Oben rechts kurzen Text verwenden.",
+          "second_enabled": "Nur für sensor. Ausschalten für die volle Kartenbreite.",
+          "second_entity_id": "Quelle für sensor, entity_state, weather oder room_status.",
+          "second_label": "Optionales Großbuchstaben-Label für Sensoren, max. 8 Zeichen [A-Z0-9_]; Unterstriche erscheinen als Leerzeichen.",
+          "second_unit": "Optionale Einheit wie C, pct, ppm, W, kW, mbit, kmh, hpa oder lux; leer nutzt unit_of_measurement der Entität oder den Slot-Standard.",
+          "second_icon": "Symbol-Token: thermo, drop, down, up, power, co2, window, wind, sun, bolt oder generic.",
+          "second_alert_entity": "Optionale Entität, deren truthy-Zustand das Sensor-Widget hervorhebt (z. B. ein Lüften-Empfehlungs-Helfer)."
+        }
+      }
+    },
+    "error": {
+      "invalid_replay": "Gib den Frigate-Kameranamen, die Zone und ein MQTT-Thema ohne Platzhalter ein.",
+      "invalid_entity": "Gib eine gültige Home-Assistant-Entitäts-ID wie sensor.raumtemperatur ein oder lasse das Feld leer.",
+      "invalid_trigger": "Gib mindestens einen Kaffee-Auslösezustand ein.",
+      "invalid_bonus_seconds": "Wähle 1 bis 900 Sekunden.",
+      "invalid_window": "Gib ein Kaffee-Zeitfenster zwischen 1 und 1440 Minuten ein.",
+      "invalid_door_delay": "Gib eine Tür-Verzögerung zwischen 0 und 1440 Minuten ein.",
+      "invalid_threshold": "Gib eine Schwelle im erlaubten Bereich ein.",
+      "invalid_enabled": "Aktiviert muss ein Wahrheitswert sein.",
+      "invalid_rule": "Die Regel muss ein Objekt sein.",
+      "invalid_rule_id": "Wähle eine gültige Regel.",
+      "invalid_trigger_type": "Wähle state oder event als Auslösertyp.",
+      "invalid_event_type": "Gib einen Ereignistyp für einen Ereignis-Auslöser ein.",
+      "invalid_event_data": "Gib Ereignisdaten als key=value-Paare oder JSON-Objekt ein.",
+      "invalid_threshold_op": "Wähle einen gültigen Schwellen-Operator.",
+      "invalid_threshold_value": "Gib eine Zahl für die Schwelle ein.",
+      "invalid_condition_op": "Wähle einen gültigen Bedingungs-Operator.",
+      "invalid_condition_value": "Gib einen gültigen Bedingungswert ein.",
+      "invalid_key": "Ungültiger Schlüssel oder Verweis.",
+      "invalid_ai_base_url": "Gib eine HTTPS-URL oder eine lokale/LAN-HTTP-URL ohne Zugangsdaten, Query oder Fragment ein.",
+      "invalid_ai_timeout": "Gib ein AI-Timeout zwischen 5 und 60 Sekunden ein.",
+      "unknown_field": "Unbekanntes Feld.",
+      "unknown_emotion": "Wähle ein gültiges Emotions-Token.",
+      "unknown_action": "Wähle ein gültiges Aktions-Token.",
+      "unknown_animation": "Wähle ein gültiges Animations-Token.",
+      "invalid_intensity": "Gib eine Intensität von 0 bis 100 ein (oder einen Bruchteil von 0.0 bis 1.0).",
+      "unknown_hat": "Wähle ein gültiges Hut-Token.",
+      "unknown_glasses": "Wähle ein gültiges Brillen-Token.",
+      "unknown_mouth_item": "Wähle ein gültiges Mund-Item-Token.",
+      "unknown_fur": "Wähle ein gültiges Fell-Token.",
+      "unknown_build": "Wähle ein gültiges Statur-Token.",
+      "unknown_tail": "Wähle ein gültiges Schwanz-Token.",
+      "unknown_look_field": "Unbekanntes Look-Feld.",
+      "invalid_look": "Look muss ein Objekt sein.",
+      "invalid_priority": "Gib eine Priorität von 0 bis 1000 ein.",
+      "invalid_duration_ms": "Gib 0 für den Firmware-Standard oder eine explizite Dauer von 100 bis 600000 ms ein.",
+      "invalid_cooldown_ms": "Gib eine Abklingzeit von 0 bis 600000 ms ein.",
+      "invalid_reaction": "Die Reaktion muss ein Objekt sein.",
+      "invalid_coffee_states": "Gib mindestens einen kommagetrennten Kaffeeprogramm-Zustand ein.",
+      "invalid_ai_temperature": "Gib eine KI-Temperatur zwischen 0,0 und 2,0 ein.",
+      "invalid_ai_max_tokens": "Gib 0 für den Anbieterstandard oder eine positive ganze Zahl ein.",
+      "invalid_ai_json_schema": "JSON-Schema-Ausgabe muss wahr oder falsch sein.",
+      "invalid_widget_type": "Wähle einen gültigen Widget-Typ.",
+      "invalid_widget_enabled": "Aktiviert muss true oder false sein.",
+      "invalid_widget_text": "Gib einen Raumstatus-Token mit 1–12 Großbuchstaben, Ziffern, Punkten, Bindestrichen oder Unterstrichen ein."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Verbunden"
+      },
+      "meeting": {
+        "name": "Meetingmodus"
+      },
+      "widgets": {
+        "name": "Widget-Unterstützung"
+      }
+    },
+    "sensor": {
+      "last_action": {
+        "name": "Letzte Interaktion"
+      },
+      "protocol": {
+        "name": "Reaktionsprotokoll"
+      }
+    },
+    "button": {
+      "wave": {
+        "name": "Winken"
+      },
+      "eat": {
+        "name": "Füttern"
+      },
+      "purr": {
+        "name": "Schnurren"
+      },
+      "dance": {
+        "name": "Tanzen"
+      }
+    },
+    "number": {
+      "push_interval": {
+        "name": "Aktualisierungsintervall"
+      },
+      "energy": {
+        "name": "Energie"
+      },
+      "hunger": {
+        "name": "Hunger"
+      },
+      "happiness": {
+        "name": "Zufriedenheit"
+      },
+      "curiosity": {
+        "name": "Neugier"
+      },
+      "fatigue": {
+        "name": "Müdigkeit"
+      },
+      "boredom": {
+        "name": "Langeweile"
+      },
+      "social_engagement": {
+        "name": "Kontaktfreude"
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Kein ESP-Cat-Panel-Eintrag ist geladen."
+    },
+    "multiple_entries": {
+      "message": "Mehrere ESP-Cat-Panel-Einträge vorhanden; gib entry_id an."
+    },
+    "unknown_entry": {
+      "message": "Der gewählte ESP-Cat-Panel-Eintrag wurde nicht gefunden."
+    },
+    "panel_auth_failed": {
+      "message": "Das ESP-Cat-Panel unter {host} hat Schlüssel oder HA-Quelladresse abgelehnt."
+    },
+    "panel_unreachable": {
+      "message": "Das ESP-Cat-Panel unter {host} ist nicht erreichbar."
+    },
+    "panel_bad_response": {
+      "message": "Das ESP-Cat-Panel unter {host} hat unerwartet geantwortet."
+    },
+    "invalid_reaction": {
+      "message": "Ungültige Reaktion: {error}"
+    },
+    "ai_not_configured": {
+      "message": "Kein AI-Endpunkt konfiguriert. Setze AI-Basis-URL und Modell in den ESP-Cat-Optionen oder übergib base_url und model an die Aktion."
+    },
+    "ai_invalid_base_url": {
+      "message": "Die AI-Basis-URL ist ungültig; verwende HTTPS oder einen lokalen/LAN-HTTP-Endpunkt ohne Zugangsdaten."
+    },
+    "ai_request_failed": {
+      "message": "Der AI-Endpunkt unter {base_url} ist fehlgeschlagen: {error}"
+    },
+    "ai_invalid_json": {
+      "message": "Die AI-Antwort enthielt kein gültiges JSON-Objekt: {error}"
+    },
+    "ai_bad_response": {
+      "message": "Der AI-Endpunkt hat unerwartet geantwortet: {error}"
+    },
+    "ai_invalid_reaction": {
+      "message": "Die AI hat eine Reaktion geliefert, die nicht zum Schema passt: {error}"
+    },
+    "debug_disabled": {
+      "message": "Der schreibgeschützte Debug-Endpunkt des ESP Cat Panels unter {host} ist deaktiviert oder nicht verfügbar. Der Debug-Modus ist standardmäßig zur Kompilierzeit aus und erfordert einen Entwicklungs-Build."
+    },
+    "invalid_debug_section": {
+      "message": "Wähle einen gültigen Debug-Bereich: identity, runtime, display, reactions, network oder all."
+    },
+    "reaction_suppressed": {
+      "message": "Reaktion unterdrückt ({reason})."
+    }
+  },
+  "services": {
+    "fetch_logs": {
+      "name": "Panel-Protokolle abrufen",
+      "description": "Ruft aktuelle OTLP-JSON-Protokolle vom ESP-Cat-Panel mit dem gespeicherten Schlüssel ab.",
+      "fields": {
+        "level": {
+          "name": "Stufe",
+          "description": "Minimale Protokollstufe (debug, info, warn oder error)."
+        },
+        "entry_id": {
+          "name": "Eintrag",
+          "description": "Optionaler Panel-Eintrag, wenn mehrere konfiguriert sind."
+        }
+      }
+    },
+    "react": {
+      "name": "Katzenreaktion senden",
+      "description": "Validiert eine strukturierte Katzenreaktion und sendet sie direkt an das Panel.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrag",
+          "description": "Optionaler Panel-Eintrag, wenn mehrere konfiguriert sind."
+        },
+        "reaction": {
+          "name": "Reaktion",
+          "description": "Strukturiertes Reaktionsobjekt mit emotion, action, intensity, look, priority, duration_ms und cooldown_ms."
+        },
+        "emotion": {
+          "name": "Emotion",
+          "description": "Emotions-Token; flache Felder überschreiben Werte in reaction."
+        },
+        "action": {
+          "name": "Aktion",
+          "description": "Aktions-Token; flache Felder überschreiben Werte in reaction."
+        },
+        "animation": {
+          "name": "Animation",
+          "description": "Optionaler Aktions-Alias, wenn action fehlt oder auto ist."
+        },
+        "intensity": {
+          "name": "Intensität",
+          "description": "Stärke 0-100 (oder Bruchteil 0.0-1.0)."
+        },
+        "priority": {
+          "name": "Priorität",
+          "description": "Priorität 0-1000 (Standard 100)."
+        },
+        "duration_ms": {
+          "name": "Dauer (ms)",
+          "description": "Explizite Dauer 100-600000 ms; 0 nutzt den Firmware-Standard (Standard 0)."
+        },
+        "cooldown_ms": {
+          "name": "Abklingzeit (ms)",
+          "description": "Unterdrückungsfenster in ms 0-600000 (Standard 0)."
+        },
+        "hat": {
+          "name": "Hut",
+          "description": "Hut-Token."
+        },
+        "glasses": {
+          "name": "Brille",
+          "description": "Brillen-Token."
+        },
+        "mouth_item": {
+          "name": "Mund-Item",
+          "description": "Mund-Item-Token: none, cookie, fish, straw, mug, espresso oder latte; Aliase coffee/latte_macchiato werden zu mug/latte."
+        },
+        "fur": {
+          "name": "Fell",
+          "description": "Fellfarben-Token."
+        },
+        "build": {
+          "name": "Statur",
+          "description": "Statur-Token."
+        },
+        "tail": {
+          "name": "Schwanz",
+          "description": "Schwanz-Token."
+        },
+        "text": {
+          "name": "Sprechblasen-Text",
+          "description": "Optionaler kurzer Pixel-Sprechblasen-Text (max. 24 Zeichen) für v2-Animationszustände."
+        },
+        "preview": {
+          "name": "Nur Vorschau",
+          "description": "Die erzeugte Reaktion validieren und zurückgeben, ohne sie an das Panel zu senden."
+        }
+      }
+    },
+    "react_ai": {
+      "name": "Katzenreaktion mit AI erzeugen und senden",
+      "description": "Sammelt Home-Assistant-Kontext, fragt eine OpenAI-kompatible AI nach einer strukturierten Reaktion und sendet sie an das Panel.",
+      "fields": {
+        "entry_id": {
+          "name": "Eintrag",
+          "description": "Optionaler Panel-Eintrag, wenn mehrere konfiguriert sind."
+        },
+        "entities": {
+          "name": "Zusätzliche Entitäten",
+          "description": "Zusätzliche Entitäten für den Kontext; konfigurierte Rollen-Entitäten sind immer enthalten."
+        },
+        "context": {
+          "name": "Zusätzlicher Kontext",
+          "description": "Optionales freies Mapping oder Text, das zum Kontext hinzugefügt wird."
+        },
+        "base_url": {
+          "name": "Basis-URL-Überschreibung",
+          "description": "OpenAI-kompatible Basis-URL für diesen Aufruf; Standard ist die Integrationsoption."
+        },
+        "model": {
+          "name": "Modell-Überschreibung",
+          "description": "Modell für diesen Aufruf; Standard ist die Integrationsoption."
+        },
+        "api_key": {
+          "name": "API-Schlüssel-Überschreibung",
+          "description": "Gespeicherte Schlüssel gelten nur für die konfigurierte URL. Pro Aufruf übergebene Schlüssel können in HA-Traces erscheinen."
+        },
+        "input": {
+          "name": "Eingabe",
+          "description": "Optionaler beliebiger Text oder strukturiertes Ereignis für den Animationsdirektor; nicht vertrauenswürdig und wird nie ausgeführt."
+        },
+        "preview": {
+          "name": "Nur Vorschau",
+          "description": "Animation erzeugen und validieren, ohne sie an das Panel zu senden."
+        },
+        "fallback": {
+          "name": "Deterministischer Fallback",
+          "description": "Lokale Reaktion erlauben, wenn der Anbieter nicht verfügbar ist. Ungültige Animationen werden nach zwei erfolglosen Korrekturen verworfen."
+        }
+      }
+    },
+    "fetch_debug": {
+      "name": "Panel-Debug-Telemetrie abrufen",
+      "description": "Begrenzte schreibgeschützte Debug-Telemetrie vom Panel lesen (Identität, Laufzeit, Anzeige, Reaktionen oder Netzwerk). Der Debug-Modus ist standardmäßig zur Kompilierzeit aus.",
+      "fields": {
+        "section": {
+          "name": "Bereich",
+          "description": "Optionaler Debug-Bereich (Standard all)."
+        },
+        "entry_id": {
+          "name": "Eintrag",
+          "description": "Optionaler Panel-Konfigurationseintrag bei mehreren Einträgen."
+        }
+      }
+    },
+    "personality": {
+      "name": "Katzenpersönlichkeit aktualisieren",
+      "description": "Begrenzten persistenten Persönlichkeits- und Gedächtniszustand anzeigen, zurücksetzen oder überschreiben.",
+      "fields": {
+        "energy": {
+          "name": "Energie",
+          "description": "Energie 0-100 überschreiben."
+        },
+        "hunger": {
+          "name": "Hunger",
+          "description": "Hunger 0-100 überschreiben."
+        },
+        "happiness": {
+          "name": "Zufriedenheit",
+          "description": "Zufriedenheit 0-100 überschreiben."
+        },
+        "curiosity": {
+          "name": "Neugier",
+          "description": "Neugier 0-100 überschreiben."
+        },
+        "fatigue": {
+          "name": "Müdigkeit",
+          "description": "Müdigkeit 0-100 überschreiben."
+        },
+        "boredom": {
+          "name": "Langeweile",
+          "description": "Langeweile 0-100 überschreiben."
+        },
+        "social_engagement": {
+          "name": "Soziale Aufmerksamkeit",
+          "description": "Soziale Aufmerksamkeit 0-100 überschreiben."
+        },
+        "reset": {
+          "name": "Zurücksetzen",
+          "description": "Persönlichkeitswerte, letzte Reaktionen und Abklingzeiten auf Standard zurücksetzen."
+        },
+        "entry_id": {
+          "name": "Eintrag",
+          "description": "Optionaler Panel-Konfigurationseintrag bei mehreren Einträgen."
+        }
+      }
+    }
+  }
+}

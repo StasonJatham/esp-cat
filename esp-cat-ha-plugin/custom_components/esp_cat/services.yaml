@@ -1,0 +1,404 @@
+fetch_logs:
+  name: Fetch panel logs
+  description: Fetch recent OTLP JSON log records from the ESP Cat panel using the stored panel key.
+  fields:
+    level:
+      name: Level
+      description: Minimum log level to request.
+      required: false
+      default: debug
+      selector:
+        select:
+          options:
+            - debug
+            - info
+            - warn
+            - error
+    entry_id:
+      name: Entry
+      description: Optional panel config entry when more than one is configured.
+      required: false
+      selector:
+        text:
+
+react:
+  name: Send cat reaction
+  description: Validate and dispatch a structured cat reaction directly to the panel.
+  fields:
+    entry_id:
+      name: Entry
+      description: Optional panel config entry when more than one is configured.
+      required: false
+      selector:
+        text:
+    reaction:
+      name: Reaction
+      description: Structured reaction object with emotion, action, intensity, look, priority, duration_ms and cooldown_ms.
+      required: false
+      selector:
+        object:
+    emotion:
+      name: Emotion
+      description: Emotion token; flat fields override values in reaction.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - neutral
+            - happy
+            - excited
+            - curious
+            - loved
+            - surprised
+            - sad
+            - sleepy
+            - hungry
+            - cold
+            - angry
+            - scared
+            - relaxed
+            - bashful
+            - proud
+    action:
+      name: Action
+      description: Action token; flat fields override values in reaction.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - auto
+            - idle
+            - wave
+            - dance
+            - eat
+            - drink
+            - jump
+            - sleep
+            - look
+            - purr
+            - shiver
+            - patisserie
+            - artist
+            - magic
+            - sweetheart
+            - pilot
+    animation:
+      name: Animation alias
+      description: Optional action alias used when action is absent or auto.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - auto
+            - idle
+            - wave
+            - dance
+            - eat
+            - drink
+            - jump
+            - sleep
+            - look
+            - purr
+            - shiver
+            - patisserie
+            - artist
+            - magic
+            - sweetheart
+            - pilot
+    intensity:
+      name: Intensity
+      description: Strength 0-100 (or 0.0-1.0 fraction).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    priority:
+      name: Priority
+      description: Priority 0-1000 (default 100).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 1
+          mode: box
+    duration_ms:
+      name: Duration (ms)
+      description: Explicit duration 100-600000 ms; 0 uses the firmware-defined default (default 0).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 600000
+          step: 1
+          mode: box
+    cooldown_ms:
+      name: Cooldown (ms)
+      description: Duplicate suppression window in ms 0-600000 (default 0).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 600000
+          step: 1
+          mode: box
+    hat:
+      name: Hat
+      description: Hat token.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options: [none, cap, beanie, crown, party, headset, chef, beret, wizard]
+    glasses:
+      name: Glasses
+      description: Glasses token.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options: [none, round, shades, nerd, hearts, aviator, monocle]
+    mouth_item:
+      name: Mouth item
+      description: "Mouth item token: none, cookie, fish, straw, mug, espresso, latte, croissant, donut or strawberry; coffee/latte_macchiato aliases normalize to mug/latte."
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options:
+            - none
+            - cookie
+            - fish
+            - straw
+            - mug
+            - espresso
+            - latte
+            - croissant
+            - donut
+            - strawberry
+    fur:
+      name: Fur
+      description: Fur color token.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options: [orange, gray, black, cream]
+    build:
+      name: Build
+      description: Build token.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options: [slim, normal, fluffy]
+    tail:
+      name: Tail
+      description: Tail token.
+      required: false
+      selector:
+        select:
+          custom_value: true
+          options: [classic, fluffy, short]
+    text:
+      name: Bubble text
+      description: Optional short pixel bubble text (max 24 chars) used by v2 animation states.
+      required: false
+      selector:
+        text:
+    preview:
+      name: Preview only
+      description: Validate and return the generated reaction without dispatching it to the panel.
+      required: false
+      default: false
+      selector:
+        boolean:
+
+react_ai:
+  name: Generate and send cat reaction with AI
+  description: Collect Home Assistant context, ask an OpenAI-compatible AI for a structured reaction and dispatch it to the panel.
+  fields:
+    entry_id:
+      name: Entry
+      description: Optional panel config entry when more than one is configured.
+      required: false
+      selector:
+        text:
+    entities:
+      name: Extra entities
+      description: Additional entities to include in the context; configured role entities are always included.
+      required: false
+      selector:
+        entity:
+          multiple: true
+    context:
+      name: Extra context
+      description: Optional free-form mapping or text added to the context.
+      required: false
+      selector:
+        object:
+    base_url:
+      name: Base URL override
+      description: Per-call OpenAI-compatible base URL; defaults to the integration option.
+      required: false
+      selector:
+        text:
+    model:
+      name: Model override
+      description: Per-call model; defaults to the integration option.
+      required: false
+      selector:
+        text:
+    api_key:
+      name: API key override
+      description: Prefer the saved key. Other endpoints never inherit it. Per-call keys can appear in HA traces.
+      required: false
+      selector:
+        text:
+          type: password
+    input:
+      name: Input
+      description: Optional arbitrary text or structured input event for the animation director; untrusted and never executed.
+      required: false
+      selector:
+        object:
+    preview:
+      name: Preview only
+      description: Generate and validate an animation without dispatching it to the panel.
+      required: false
+      default: false
+      selector:
+        boolean:
+    fallback:
+      name: Deterministic fallback
+      description: Allow a local reaction if the provider is unavailable. Invalid animations get two corrections and then fail without dispatch.
+      required: false
+      default: true
+      selector:
+        boolean:
+
+fetch_debug:
+  name: Fetch panel debug telemetry
+  description: Read bounded read-only debug telemetry from the panel. Debug mode is compile-time off by default and requires an opt-in development build.
+  fields:
+    section:
+      name: Section
+      description: Optional debug section to request (identity, runtime, display, reactions, network or all default all).
+      required: false
+      default: all
+      selector:
+        select:
+          options:
+            - identity
+            - runtime
+            - display
+            - reactions
+            - network
+            - all
+    entry_id:
+      name: Entry
+      description: Optional panel config entry when more than one is configured.
+      required: false
+      selector:
+        text:
+
+personality:
+  name: Update cat personality
+  description: Inspect, reset or override the bounded persistent personality and memory state.
+  fields:
+    entry_id:
+      name: Entry
+      description: Optional panel config entry when more than one is configured.
+      required: false
+      selector:
+        text:
+    energy:
+      name: Energy
+      description: Energy 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    hunger:
+      name: Hunger
+      description: Hunger 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    happiness:
+      name: Happiness
+      description: Happiness 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    curiosity:
+      name: Curiosity
+      description: Curiosity 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    fatigue:
+      name: Fatigue
+      description: Fatigue 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    boredom:
+      name: Boredom
+      description: Boredom 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    social_engagement:
+      name: Social engagement
+      description: Social engagement 0-100 override.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          mode: box
+    reset:
+      name: Reset
+      description: Reset personality metrics, recent reactions and cooldowns to defaults.
+      required: false
+      default: false
+      selector:
+        boolean:
+
+test_video:
+  name: Test panel video
+  description: Show the configured live camera for 30 seconds or the latest Frigate preview for 60 seconds. A meeting interrupts playback.
+  fields:
+    entry_id:
+      name: Entry
+      selector:
+        config_entry:
+          integration: esp_cat
+    replay:
+      name: Accelerated Frigate replay
+      default: false
+      selector:
+        boolean:

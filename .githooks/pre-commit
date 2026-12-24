@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+git diff --quiet -- || {
+    echo 'Stage or stash outstanding changes so checks test the commit.' >&2
+    exit 1
+}
+for name in $(git rev-parse --local-env-vars); do unset "$name"; done
+exec make release-check

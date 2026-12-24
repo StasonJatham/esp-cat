@@ -1,0 +1,1842 @@
+{
+  "version": 2,
+  "no_reaction": true,
+  "limits": {
+    "max_tracks": 8,
+    "max_effects": 4,
+    "max_steps": 48,
+    "max_depth": 8,
+    "max_repeat": 8,
+    "max_animations": 64,
+    "max_text_len": 24,
+    "max_value_len": 16,
+    "max_secondary_len": 16,
+    "max_wire_len": 1024,
+    "min_duration_ms": 100,
+    "max_duration_ms": 600000,
+    "min_speed_pct": 25,
+    "max_speed_pct": 200,
+    "max_intensity": 100,
+    "max_priority": 1000,
+    "max_cooldown_ms": 600000,
+    "max_track_delay_ms": 10000,
+    "max_track_duration_ms": 600000,
+    "max_transition_ms": 2000,
+    "max_delay_ms": 10000,
+    "max_tracks_per_motion": 4
+  },
+  "defaults": {
+    "emotion": "neutral",
+    "action": "idle",
+    "intensity": 50,
+    "duration_ms": 3000,
+    "speed_pct": 100,
+    "look": {
+      "hat": "none",
+      "glasses": "none",
+      "mouth_item": "none",
+      "fur": "orange",
+      "build": "normal",
+      "tail": "classic"
+    },
+    "face": {
+      "eyes": "open",
+      "mouth": "neutral",
+      "ears": "pointed",
+      "gaze": "center",
+      "brows": "neutral"
+    },
+    "transition": {
+      "enter": "none",
+      "exit": "none",
+      "restore_previous": true
+    },
+    "priority": 85,
+    "cooldown_ms": 1000
+  },
+  "emotions": [
+    "relaxed",
+    "bashful",
+    "proud",
+    "neutral",
+    "happy",
+    "excited",
+    "curious",
+    "loved",
+    "surprised",
+    "sad",
+    "sleepy",
+    "hungry",
+    "cold",
+    "angry",
+    "scared",
+    "christmas",
+    "coffee",
+    "espresso",
+    "latte"
+  ],
+  "actions": [
+    "auto",
+    "idle",
+    "wave",
+    "dance",
+    "eat",
+    "drink",
+    "jump",
+    "sleep",
+    "look",
+    "purr",
+    "shiver",
+    "coffee",
+    "espresso",
+    "latte",
+    "celebrate",
+    "sing",
+    "talk",
+    "stock",
+    "proud",
+    "bashful",
+    "relaxed",
+    "patisserie",
+    "artist",
+    "magic",
+    "sweetheart",
+    "pilot"
+  ],
+  "motions": [
+    {
+      "target": "body",
+      "motion": "breathe",
+      "default_duration_ms": 1600,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 2,
+          "duration_ms": 900,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 120
+        }
+      ]
+    },
+    {
+      "target": "body",
+      "motion": "bounce",
+      "default_duration_ms": 720,
+      "tracks": [
+        {
+          "channel": "body_y",
+          "value": -3,
+          "to": 2,
+          "duration_ms": 180,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 40
+        },
+        {
+          "channel": "body_breath",
+          "value": 2,
+          "duration_ms": 360,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "body",
+      "motion": "dance",
+      "default_duration_ms": 520,
+      "tracks": [
+        {
+          "channel": "body_x",
+          "value": -3,
+          "to": 3,
+          "duration_ms": 250,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "body_pose",
+          "value": "bounce",
+          "duration_ms": 250,
+          "repeat": 2
+        }
+      ]
+    },
+    {
+      "target": "body",
+      "motion": "shiver",
+      "default_duration_ms": 300,
+      "tracks": [
+        {
+          "channel": "body_x",
+          "value": -1,
+          "to": 1,
+          "duration_ms": 100,
+          "repeat": 4,
+          "speed_pct": 120,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "body",
+      "motion": "walk",
+      "default_duration_ms": 480,
+      "tracks": [
+        {
+          "channel": "body_x",
+          "value": -2,
+          "to": 2,
+          "duration_ms": 220,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "body_pose",
+          "value": "walk",
+          "duration_ms": 440
+        }
+      ]
+    },
+    {
+      "target": "head",
+      "motion": "nod",
+      "default_duration_ms": 400,
+      "tracks": [
+        {
+          "channel": "head_y",
+          "value": 2,
+          "to": -2,
+          "duration_ms": 180,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 60
+        }
+      ]
+    },
+    {
+      "target": "head",
+      "motion": "tilt",
+      "default_duration_ms": 600,
+      "sequence": [
+        {
+          "channel": "head_tilt",
+          "value": 3,
+          "duration_ms": 300,
+          "intensity": true,
+          "transition_ms": 80
+        },
+        {
+          "channel": "head_tilt",
+          "value": -3,
+          "duration_ms": 300,
+          "intensity": true,
+          "transition_ms": 80
+        }
+      ]
+    },
+    {
+      "target": "head",
+      "motion": "look",
+      "default_duration_ms": 760,
+      "sequence": [
+        {
+          "channel": "head_x",
+          "value": -3,
+          "duration_ms": 380,
+          "intensity": true,
+          "transition_ms": 100
+        },
+        {
+          "channel": "head_x",
+          "value": 3,
+          "duration_ms": 380,
+          "intensity": true,
+          "transition_ms": 100
+        }
+      ]
+    },
+    {
+      "target": "paw_left",
+      "motion": "wave",
+      "default_duration_ms": 500,
+      "tracks": [
+        {
+          "channel": "paw_left",
+          "value": "wave",
+          "duration_ms": 220,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "paw_right",
+      "motion": "wave",
+      "default_duration_ms": 500,
+      "tracks": [
+        {
+          "channel": "paw_right",
+          "value": "wave",
+          "duration_ms": 220,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "paw_left",
+      "motion": "reach",
+      "default_duration_ms": 480,
+      "sequence": [
+        {
+          "channel": "paw_left",
+          "value": "reach",
+          "duration_ms": 240,
+          "intensity": true
+        },
+        {
+          "channel": "paw_left",
+          "value": "down",
+          "duration_ms": 240
+        }
+      ]
+    },
+    {
+      "target": "paw_right",
+      "motion": "reach",
+      "default_duration_ms": 480,
+      "sequence": [
+        {
+          "channel": "paw_right",
+          "value": "reach",
+          "duration_ms": 240,
+          "intensity": true
+        },
+        {
+          "channel": "paw_right",
+          "value": "down",
+          "duration_ms": 240
+        }
+      ]
+    },
+    {
+      "target": "paw_left",
+      "motion": "tap",
+      "default_duration_ms": 360,
+      "tracks": [
+        {
+          "channel": "paw_left",
+          "value": "tap",
+          "duration_ms": 120,
+          "repeat": 3,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "paw_right",
+      "motion": "tap",
+      "default_duration_ms": 360,
+      "tracks": [
+        {
+          "channel": "paw_right",
+          "value": "tap",
+          "duration_ms": 120,
+          "repeat": 3,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "tail",
+      "motion": "wag",
+      "default_duration_ms": 400,
+      "tracks": [
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 200,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "tail",
+      "motion": "twitch",
+      "default_duration_ms": 140,
+      "tracks": [
+        {
+          "channel": "tail_motion",
+          "value": "twitch",
+          "duration_ms": 140,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "tail",
+      "motion": "swish",
+      "default_duration_ms": 440,
+      "tracks": [
+        {
+          "channel": "tail_motion",
+          "value": "swish",
+          "duration_ms": 220,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "eyes",
+      "motion": "blink",
+      "default_duration_ms": 200,
+      "sequence": [
+        {
+          "channel": "eyes",
+          "value": "closed",
+          "duration_ms": 100
+        },
+        {
+          "channel": "eyes",
+          "value": "open",
+          "duration_ms": 110
+        }
+      ]
+    },
+    {
+      "target": "eyes",
+      "motion": "look",
+      "default_duration_ms": 600,
+      "sequence": [
+        {
+          "channel": "gaze",
+          "value": "left",
+          "duration_ms": 300
+        },
+        {
+          "channel": "gaze",
+          "value": "right",
+          "duration_ms": 300
+        }
+      ]
+    },
+    {
+      "target": "ears",
+      "motion": "twitch",
+      "default_duration_ms": 300,
+      "tracks": [
+        {
+          "channel": "ear_left",
+          "value": "twitch",
+          "duration_ms": 140,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "ear_right",
+          "value": "twitch",
+          "duration_ms": 140,
+          "repeat": 2,
+          "delay_ms": 70,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "ears",
+      "motion": "perk",
+      "default_duration_ms": 400,
+      "tracks": [
+        {
+          "channel": "ears",
+          "value": "upright",
+          "duration_ms": 400,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "mouth",
+      "motion": "chew",
+      "default_duration_ms": 360,
+      "tracks": [
+        {
+          "channel": "mouth",
+          "value": "chew",
+          "duration_ms": 180,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "mouth",
+      "motion": "talk",
+      "default_duration_ms": 600,
+      "tracks": [
+        {
+          "sequence": [
+            {
+              "channel": "mouth",
+              "value": "open",
+              "duration_ms": 140,
+              "intensity": true
+            },
+            {
+              "channel": "mouth",
+              "value": "smile",
+              "duration_ms": 160
+            }
+          ],
+          "repeat": 2
+        }
+      ]
+    },
+    {
+      "target": "mouth",
+      "motion": "sip",
+      "default_duration_ms": 1200,
+      "tracks": [
+        {
+          "channel": "mouth",
+          "value": "sip",
+          "duration_ms": 600,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "whiskers",
+      "motion": "twitch",
+      "default_duration_ms": 280,
+      "tracks": [
+        {
+          "channel": "whiskers",
+          "value": "twitch",
+          "duration_ms": 140,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    {
+      "target": "fur",
+      "motion": "bounce",
+      "default_duration_ms": 800,
+      "tracks": [
+        {
+          "channel": "fur_fluff",
+          "value": 3,
+          "duration_ms": 400,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 100
+        }
+      ]
+    }
+  ],
+  "aliases": {
+    "excited": "celebrate",
+    "curious": "laptop",
+    "loved": "happy",
+    "surprised": "jump",
+    "sleepy": "sleeping",
+    "hungry": "eat",
+    "cold": "shiver",
+    "angry": "shiver",
+    "scared": "shiver",
+    "christmas": "celebrate",
+    "coffee": "espresso",
+    "latte": "espresso",
+    "sleep": "sleeping",
+    "look": "laptop",
+    "purr": "happy",
+    "sing": "happy",
+    "talk": "wave"
+  },
+  "animations": {
+    "pilot": {
+      "clip": "look_pilot",
+      "emotion": "happy",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "happy",
+      "look": {
+        "hat": "none",
+        "glasses": "aviator",
+        "mouth_item": "donut",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "sweetheart": {
+      "clip": "look_sweetheart",
+      "emotion": "loved",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "loved",
+      "look": {
+        "hat": "none",
+        "glasses": "hearts",
+        "mouth_item": "strawberry",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "magic": {
+      "clip": "look_magic",
+      "emotion": "curious",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "curious",
+      "look": {
+        "hat": "wizard",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "wide",
+        "mouth": "smile",
+        "ears": "tufted",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "artist": {
+      "clip": "look_artist",
+      "emotion": "curious",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "curious",
+      "look": {
+        "hat": "beret",
+        "glasses": "monocle",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "wide",
+        "mouth": "smile",
+        "ears": "tufted",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "patisserie": {
+      "clip": "look_patisserie",
+      "emotion": "happy",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "happy",
+      "look": {
+        "hat": "chef",
+        "glasses": "none",
+        "mouth_item": "croissant",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "relaxed": {
+      "clip": "react_relaxed",
+      "emotion": "relaxed",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "relaxed",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "closed",
+        "mouth": "smile",
+        "ears": "tufted",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "bashful": {
+      "clip": "react_bashful",
+      "emotion": "bashful",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "bashful",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "half",
+        "mouth": "smile",
+        "ears": "folded",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "proud": {
+      "clip": "react_proud",
+      "emotion": "proud",
+      "action": "auto",
+      "default_duration_ms": 3600,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "proud",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        }
+      ]
+    },
+    "idle": {
+      "clip": "react_idle",
+      "emotion": "neutral",
+      "action": "idle",
+      "default_duration_ms": 3000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "neutral",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "open",
+        "mouth": "neutral",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        },
+        {
+          "channel": "head_x",
+          "value": -1,
+          "to": 1,
+          "duration_ms": 1800,
+          "speed_pct": 80
+        }
+      ]
+    },
+    "happy": {
+      "clip": "react_happy",
+      "emotion": "happy",
+      "action": "auto",
+      "default_duration_ms": 2500,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "happy",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "raised"
+      },
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "heart",
+        "text": "Nice!"
+      },
+      "transition_ms": 180,
+      "restore": true,
+      "start_ms": 80,
+      "end_ms": 160,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_y",
+          "value": -2,
+          "to": 1,
+          "duration_ms": 220,
+          "repeat": 3,
+          "intensity": true,
+          "transition_ms": 60
+        },
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 200,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "ear_left",
+          "value": "twitch",
+          "duration_ms": 180,
+          "repeat": 2
+        }
+      ]
+    },
+    "dance": {
+      "clip": "react_dance",
+      "emotion": "neutral",
+      "action": "dance",
+      "default_duration_ms": 3000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "dance",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "tufted",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 160,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": true,
+      "tracks": [
+        {
+          "channel": "body_x",
+          "value": -3,
+          "to": 3,
+          "duration_ms": 250,
+          "repeat": 4,
+          "intensity": true,
+          "transition_ms": 60
+        },
+        {
+          "channel": "paw_left",
+          "value": "wave",
+          "duration_ms": 240,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "paw_right",
+          "value": "wave",
+          "duration_ms": 240,
+          "repeat": 3,
+          "delay_ms": 120,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 200,
+          "repeat": 4,
+          "intensity": true
+        },
+        {
+          "channel": "head_tilt",
+          "value": -2,
+          "to": 2,
+          "duration_ms": 500,
+          "repeat": 2
+        }
+      ]
+    },
+    "crown_happy_dance": {
+      "clip": "react_dance",
+      "emotion": "happy",
+      "action": "dance",
+      "default_duration_ms": 3200,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "happy",
+      "look": {
+        "hat": "crown",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "upright",
+        "gaze": "up_right",
+        "brows": "raised"
+      },
+      "effects": [
+        {
+          "type": "sparkle",
+          "intensity": 70,
+          "duration_ms": 1200
+        }
+      ],
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "sparkle",
+        "text": "Dance!"
+      },
+      "transition_ms": 180,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "parallel": [
+        {
+          "channel": "body_x",
+          "value": -3,
+          "to": 3,
+          "duration_ms": 250,
+          "repeat": 4,
+          "intensity": true
+        },
+        {
+          "channel": "body_y",
+          "value": -2,
+          "to": 1,
+          "duration_ms": 250,
+          "repeat": 4,
+          "intensity": true
+        },
+        {
+          "channel": "paw_left",
+          "value": "wave",
+          "duration_ms": 240,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 200,
+          "repeat": 4,
+          "intensity": true
+        },
+        {
+          "channel": "head_tilt",
+          "value": -2,
+          "to": 2,
+          "duration_ms": 600,
+          "repeat": 2
+        }
+      ]
+    },
+    "sleepy_espresso": {
+      "clip": "espresso",
+      "emotion": "sleepy",
+      "action": "espresso",
+      "default_duration_ms": 4200,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sip",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "espresso",
+        "fur": "orange",
+        "build": "slim",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "half",
+        "mouth": "sip",
+        "ears": "folded",
+        "gaze": "down_right",
+        "brows": "soft"
+      },
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "cup",
+        "text": "Mmh..."
+      },
+      "transition_ms": 240,
+      "restore": true,
+      "start_ms": 120,
+      "end_ms": 200,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 2,
+          "duration_ms": 1000,
+          "repeat": 2,
+          "intensity": true,
+          "transition_ms": 150
+        },
+        {
+          "channel": "paw_right",
+          "value": "hold",
+          "duration_ms": 1100,
+          "repeat": 2,
+          "speed_pct": 80
+        },
+        {
+          "channel": "eyes",
+          "value": "closed",
+          "duration_ms": 500,
+          "delay_ms": 600,
+          "intensity": false
+        }
+      ]
+    },
+    "laptop": {
+      "clip": "work",
+      "emotion": "curious",
+      "action": "look",
+      "default_duration_ms": 5000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "curious",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "wide",
+        "mouth": "neutral",
+        "ears": "upright",
+        "gaze": "left",
+        "brows": "raised"
+      },
+      "props": [
+        "laptop"
+      ],
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "none",
+        "text": "Hm..."
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "head_x",
+          "value": -3,
+          "to": 3,
+          "duration_ms": 800,
+          "repeat": 2,
+          "speed_pct": 90,
+          "intensity": true,
+          "transition_ms": 120
+        },
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "paw_left",
+          "value": "tap",
+          "duration_ms": 160,
+          "repeat": 4,
+          "delay_ms": 200
+        },
+        {
+          "channel": "paw_right",
+          "value": "tap",
+          "duration_ms": 160,
+          "repeat": 4,
+          "delay_ms": 300
+        }
+      ]
+    },
+    "meeting": {
+      "clip": "meeting",
+      "emotion": "neutral",
+      "action": "talk",
+      "default_duration_ms": 30000,
+      "priority": 255,
+      "cooldown_ms": 0,
+      "expression": "neutral",
+      "look": {
+        "hat": "headset",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "open",
+        "mouth": "neutral",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 100,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": true,
+      "tracks": [
+        {
+          "channel": "head_tilt",
+          "value": -1,
+          "to": 1,
+          "duration_ms": 600,
+          "repeat": 2
+        },
+        {
+          "channel": "mouth",
+          "value": "open",
+          "duration_ms": 180,
+          "repeat": 3
+        },
+        {
+          "channel": "ear_left",
+          "value": "perk",
+          "duration_ms": 400,
+          "repeat": 2
+        }
+      ]
+    },
+    "sleeping": {
+      "clip": "sleep",
+      "emotion": "sleepy",
+      "action": "sleep",
+      "default_duration_ms": 8000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sleepy",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "closed",
+        "mouth": "neutral",
+        "ears": "folded",
+        "gaze": "center",
+        "brows": "soft"
+      },
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "zzz",
+        "text": "Zzz"
+      },
+      "transition_ms": 300,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": true,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 2,
+          "duration_ms": 1600,
+          "repeat": 3,
+          "intensity": true,
+          "transition_ms": 250
+        },
+        {
+          "channel": "tail_motion",
+          "value": "twitch",
+          "duration_ms": 140,
+          "repeat": 1,
+          "delay_ms": 900
+        },
+        {
+          "channel": "head_y",
+          "value": 1,
+          "duration_ms": 1600,
+          "repeat": 2,
+          "intensity": true
+        }
+      ]
+    },
+    "stock": {
+      "clip": "gain",
+      "emotion": "neutral",
+      "action": "stock",
+      "default_duration_ms": 5000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "curious",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "money",
+        "mouth": "neutral",
+        "ears": "pointed",
+        "gaze": "up",
+        "brows": "raised"
+      },
+      "bubble": {
+        "type": "quote",
+        "style": "pixel",
+        "icon": "stock_up",
+        "text": "STOCK",
+        "value": "+4.82%",
+        "secondary": "NVDA"
+      },
+      "effects": [
+        {
+          "type": "stock_up",
+          "intensity": 50,
+          "duration_ms": 2000
+        }
+      ],
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 240,
+          "repeat": 2
+        }
+      ]
+    },
+    "celebrate": {
+      "clip": "react_jump",
+      "emotion": "excited",
+      "action": "celebrate",
+      "default_duration_ms": 4000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "excited",
+      "look": {
+        "hat": "party",
+        "glasses": "none",
+        "mouth_item": "cookie",
+        "fur": "orange",
+        "build": "fluffy",
+        "tail": "fluffy"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "open",
+        "ears": "tufted",
+        "gaze": "up",
+        "brows": "raised"
+      },
+      "effects": [
+        {
+          "type": "coin_rain",
+          "intensity": 60,
+          "duration_ms": 3500
+        }
+      ],
+      "bubble": {
+        "type": "thought",
+        "style": "pixel",
+        "icon": "note",
+        "text": "Hooray!"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_y",
+          "value": -4,
+          "to": 1,
+          "duration_ms": 220,
+          "repeat": 4,
+          "intensity": true,
+          "transition_ms": 50
+        },
+        {
+          "channel": "body_x",
+          "value": -2,
+          "to": 2,
+          "duration_ms": 260,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "paw_left",
+          "value": "wave",
+          "duration_ms": 220,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "paw_right",
+          "value": "wave",
+          "duration_ms": 220,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "wag",
+          "duration_ms": 200,
+          "repeat": 4,
+          "intensity": true
+        },
+        {
+          "channel": "head_y",
+          "value": 1,
+          "to": -1,
+          "duration_ms": 240,
+          "repeat": 3
+        }
+      ]
+    },
+    "wave": {
+      "clip": "react_wave",
+      "emotion": "happy",
+      "action": "wave",
+      "default_duration_ms": 2000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "wave",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "smile",
+        "ears": "pointed",
+        "gaze": "center",
+        "brows": "neutral"
+      },
+      "transition_ms": 180,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "paw_right",
+          "value": "wave",
+          "duration_ms": 220,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "head_tilt",
+          "value": -2,
+          "to": 2,
+          "duration_ms": 400,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "swish",
+          "duration_ms": 220,
+          "repeat": 2
+        }
+      ]
+    },
+    "shiver": {
+      "clip": "react_shiver",
+      "emotion": "cold",
+      "action": "shiver",
+      "default_duration_ms": 2000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "cold",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "cold",
+        "mouth": "neutral",
+        "ears": "folded",
+        "gaze": "center",
+        "brows": "soft"
+      },
+      "transition_ms": 150,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_x",
+          "value": -1,
+          "to": 1,
+          "duration_ms": 100,
+          "repeat": 5,
+          "speed_pct": 120,
+          "intensity": true
+        },
+        {
+          "channel": "ear_left",
+          "value": "fold",
+          "duration_ms": 200,
+          "repeat": 2
+        }
+      ]
+    },
+    "jump": {
+      "clip": "react_jump",
+      "emotion": "excited",
+      "action": "jump",
+      "default_duration_ms": 1800,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "jump",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "happy",
+        "mouth": "open",
+        "ears": "tufted",
+        "gaze": "up",
+        "brows": "neutral"
+      },
+      "transition_ms": 140,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_y",
+          "value": -4,
+          "to": 2,
+          "duration_ms": 240,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "paw_left",
+          "value": "wave",
+          "duration_ms": 240,
+          "repeat": 2
+        },
+        {
+          "channel": "body_breath",
+          "value": 2,
+          "duration_ms": 400
+        }
+      ]
+    },
+    "eat": {
+      "clip": "react_eat",
+      "emotion": "hungry",
+      "action": "eat",
+      "default_duration_ms": 2200,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "hungry",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "cookie",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "open",
+        "mouth": "chew",
+        "ears": "pointed",
+        "gaze": "down",
+        "brows": "neutral"
+      },
+      "transition_ms": 160,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "mouth",
+          "value": "chew",
+          "duration_ms": 200,
+          "repeat": 3,
+          "intensity": true
+        },
+        {
+          "channel": "head_y",
+          "value": 1,
+          "to": -1,
+          "duration_ms": 300,
+          "repeat": 2
+        }
+      ]
+    },
+    "drink": {
+      "clip": "react_drink",
+      "emotion": "neutral",
+      "action": "drink",
+      "default_duration_ms": 3200,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sip",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "mug",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "half",
+        "mouth": "sip",
+        "ears": "pointed",
+        "gaze": "down",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "mouth",
+          "value": "sip",
+          "duration_ms": 600,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 900,
+          "repeat": 2
+        }
+      ]
+    },
+    "sad": {
+      "clip": "react_sad",
+      "emotion": "sad",
+      "action": "auto",
+      "default_duration_ms": 3200,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sad",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "none",
+        "fur": "orange",
+        "build": "normal",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "sad",
+        "mouth": "neutral",
+        "ears": "folded",
+        "gaze": "down",
+        "brows": "soft"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": false,
+      "tracks": [
+        {
+          "channel": "body_y",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "speed_pct": 70,
+          "intensity": true
+        },
+        {
+          "channel": "tail_motion",
+          "value": "still",
+          "duration_ms": 1200
+        }
+      ]
+    },
+    "espresso": {
+      "clip": "espresso",
+      "emotion": "coffee",
+      "action": "espresso",
+      "default_duration_ms": 600000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sip",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "espresso",
+        "fur": "orange",
+        "build": "slim",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "half",
+        "mouth": "sip",
+        "ears": "pointed",
+        "gaze": "down",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": true,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "paw_right",
+          "value": "hold",
+          "duration_ms": 1200,
+          "repeat": 2
+        }
+      ]
+    }
+  }
+}

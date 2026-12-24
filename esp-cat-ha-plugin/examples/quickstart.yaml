@@ -1,0 +1,19 @@
+input_boolean:
+  esp_cat_meeting:
+    name: ESP Cat meeting
+    icon: mdi:headset
+input_number:
+  esp_cat_temperature:
+    name: ESP Cat temperature
+    min: 0
+    max: 45
+    step: 0.1
+    initial: 21
+    unit_of_measurement: "°C"
+  esp_cat_humidity:
+    name: ESP Cat humidity
+    min: 0
+    max: 100
+    step: 1
+    initial: 45
+    unit_of_measurement: "%"
