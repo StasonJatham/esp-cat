@@ -15,7 +15,7 @@ git switch -c fix/meeting-timing
 
 Keep both components in one checkout. The integration tests check the display's animation definitions. Run commands below at the repository root.
 
-On macOS or Linux, install Git, Make, Bash, a C compiler, JPEG and zlib development headers (`sudo apt-get install libjpeg-dev zlib1g-dev` on Ubuntu), [rustup](https://rustup.rs/) and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.28 or newer. The checkout selects Rust 1.96.0 with Clippy and rustfmt, and CPython 3.14.11. Install that interpreter yourself if uv cannot fetch it.
+On macOS or Linux, install Git, Make, Bash, a C compiler, JPEG and zlib development headers (`sudo apt-get install libjpeg-dev zlib1g-dev` on Ubuntu), [rustup](https://rustup.rs/) and [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14.0 or newer. The checkout selects Rust 1.96.0 with Clippy and rustfmt, and CPython 3.14.11. Install that interpreter yourself if uv cannot fetch it.
 
 ```sh
 make setup

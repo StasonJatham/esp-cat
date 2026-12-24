@@ -14,8 +14,6 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
-      - run: pipx install uv==0.13.5
+      - run: pipx install uv==0.14.0
       - run: make setup
-        env:
-          UV_PYTHON: '3.14'
       - run: make fw-test ha-check
