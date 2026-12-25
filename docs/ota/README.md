@@ -1,7 +1,7 @@
 # Wi-Fi firmware updates for the ESP32-S3
 
 Home Assistant sends a locally built release to one paired panel. It polls the
-private release directory every five minutes. Manual installation is the
+private release directory hourly. Manual installation is the
 default. Enable automatic installation in the integration options only if
 unattended reboots are acceptable. A meeting blocks installation. HA records
 each automatic attempt before upload so a failed bundle requires a manual
@@ -70,6 +70,9 @@ this directory from www. The HA update entity checks the signature and the
 paired key ID. Use the update entity's Install button or enable automatic
 installation. A build on a disconnected machine cannot trigger installation
 until the bundle is delivered to HA. A GitHub release is not a trusted input.
+After the atomic rename, a publisher can call `homeassistant.update_entity`
+once for the panel firmware entity to check immediately. This respects the
+installation mode and meeting guard. Otherwise the next hourly check picks it up.
 
 The authenticated POST to /ota carries a 64-byte ESPCAT01 header, a 64-byte
 Ed25519 signature and ChaCha20-Poly1305 encrypted blocks. The header includes

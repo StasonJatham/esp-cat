@@ -21,7 +21,7 @@ from .entity import ESPCatEntity
 from .ota import Release, attempt_store, read_release
 
 PARALLEL_UPDATES = 1
-SCAN_INTERVAL = timedelta(minutes=5)
+SCAN_INTERVAL = timedelta(hours=1)
 _LOGGER = logging.getLogger(__name__)
 
 

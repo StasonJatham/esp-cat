@@ -367,7 +367,7 @@ esp_cat/firmware/<entry_id>.ota
 ```
 
 Restrict access to administrators. Publish each file with an atomic rename.
-Never put firmware under `www`. HA checks on startup and every five minutes.
+Never put firmware under `www`. HA checks at startup and hourly in both modes.
 Use `homeassistant.update_entity` to check immediately. Without a public key,
 the update entity stays unavailable and makes no network requests.
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -16,8 +17,13 @@ from homeassistant.helpers.entity_component import async_update_entity
 from custom_components.esp_cat.api import PanelClient, PanelConnectionError, PanelResponseError
 from custom_components.esp_cat.config_schema import clean_entities
 from custom_components.esp_cat.ota import HEADER, MAX_IMAGE, read_release
+from custom_components.esp_cat.update import SCAN_INTERVAL
 
 from .integration_support import _add_entry, _FakeRequestSession, _flat_options, _setup_with_push
+
+
+def test_firmware_poll_interval() -> None:
+    assert timedelta(hours=1) == SCAN_INTERVAL
 
 
 def _state(hass: HomeAssistant, name: str) -> State:
