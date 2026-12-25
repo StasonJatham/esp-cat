@@ -26,6 +26,14 @@ impl Context {
     pub const OVERCAST: u16 = 1 << 9;
     pub const WARM: u16 = 1 << 10;
     pub const FROST: u16 = 1 << 11;
+    pub fn at_desk(self) -> bool {
+        self.online
+            && !self.meeting
+            && !self.guard
+            && self.has(Self::PRESENT)
+            && (6..18).contains(&self.hour)
+    }
+
     pub fn holiday(self, code: char) -> bool {
         Self::signal_from_char(code) == Some(self.signals & 0xf000)
     }
@@ -43,6 +51,7 @@ impl Context {
     pub fn signal_from_char(c: char) -> Option<u16> {
         match c {
             'A'..='L' => Some((c as u16 - 'A' as u16 + 1) << 12),
+            'i' => Some(Self::PRESENT),
             'r' => Some(Self::RAIN),
             's' => Some(Self::SNOW),
             'u' => Some(Self::SUN),

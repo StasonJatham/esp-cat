@@ -26,7 +26,12 @@ fn stream(random: u32, slot: u32) -> u32 {
     n ^ (n >> 16)
 }
 
-fn draw(used: &mut u16, allowed: u16, seed: u32, weight: impl Fn(usize) -> u32) -> usize {
+pub(super) fn draw(
+    used: &mut u16,
+    allowed: u16,
+    seed: u32,
+    weight: impl Fn(usize) -> u32,
+) -> usize {
     let mut choices = allowed & !*used;
     if choices == 0 {
         *used = 0;
@@ -160,6 +165,14 @@ impl Engine {
     }
 
     pub(super) fn pick_idle(&mut self, selected: Option<Id>, random: u32) -> Option<Id> {
+        let selected = selected.filter(|id| {
+            !self.context.at_desk()
+                || id.spec().mode != super::Mode::Bonus
+                || !self
+                    .last_bonus
+                    .is_some_and(|last| last.spec().mode == super::Mode::Bonus)
+                || matches!(id, Id::Gain | Id::Loss)
+        });
         if !matches!(selected, None | Some(Id::Hearts | Id::Chase)) {
             return selected;
         }

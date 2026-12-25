@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 from .config import normalize_config
 from .idle import idle_segment
+from .office import present
 from .schema import (
     COFFEE_SIGNAL_LETTERS,
     DEFAULTS,
@@ -498,6 +499,7 @@ def build_panel_url(
     idle_widgets: bool = False,
     quote_labels: bool = False,
     quote_precision: bool = False,
+    office_presence: bool = False,
     needs: tuple[int, int, int, int, int] | None = None,
     normalized: bool = False,
 ) -> str:
@@ -538,6 +540,13 @@ def build_panel_url(
             else ""
         )
         + ("Z" if seasonal_hats and cfg["holiday_entity"] else "")
+        + (
+            "i"
+            if office_presence
+            and not active
+            and present(snapshot_state(snapshot, cfg["office_presence_entity"]))
+            else ""
+        )
         + _signals(cfg, snapshot, now, timers),
         str(int(now.timestamp())),
     ]

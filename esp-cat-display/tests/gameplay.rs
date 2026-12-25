@@ -114,3 +114,79 @@ fn curiosity_branches_without_losing_equipment() {
     }
     assert_eq!(endings, [true, true]);
 }
+
+#[test]
+fn desk_time_is_presence_gated_and_keeps_interludes() {
+    let c = Context {
+        signals: Context::PRESENT,
+        ..office()
+    };
+    for (hour, active) in [(5, false), (6, true), (17, true), (18, false)] {
+        let context = Context { hour, ..c };
+        assert_eq!(context.at_desk(), active);
+        if active {
+            assert_eq!(Engine::new(context, 0).frame.id, Id::Work);
+        }
+    }
+    let mut e = Engine::new(office(), 0);
+    e.advance(office(), 20000, 42);
+    assert_ne!(e.frame.id, Id::Work);
+    e.sync(c, 21000);
+    assert_eq!(e.frame.id, Id::Work);
+    let mut now = 21000;
+    let mut seed = 12345u32;
+    let mut work = 0;
+    let mut ids = std::collections::BTreeSet::new();
+    let end = now + 3_600_000;
+    while now < end {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        e.advance(c, now, seed);
+        if e.frame.id == Id::Work {
+            work += e.due.min(end) - now;
+        } else {
+            assert!(now >= 111000);
+            ids.insert(e.frame.id as u8);
+        }
+        now = e.due;
+    }
+    println!("desk hour: {work} ms laptop, {} other actions", ids.len());
+    assert!((2_160_000..2_700_000).contains(&work));
+    assert!(ids.len() >= 8);
+    for (context, id) in [
+        (Context { meeting: true, ..c }, Id::Meeting),
+        (Context { guard: true, ..c }, Id::Guard),
+        (Context { hour: 12, ..c }, Id::Lunch),
+    ] {
+        e.sync(context, now);
+        assert_eq!(e.frame.id, id);
+    }
+}
+
+#[test]
+fn patrol_uses_eight_distinct_moves_before_repeating() {
+    let c = Context {
+        guard: true,
+        ..office()
+    };
+    let mut e = Engine::new(c, 0);
+    for _ in 1..Id::Guard.spec().enter.len() {
+        e.advance(c, e.due, 42);
+    }
+    let mut remaining: Vec<_> = (0..8)
+        .map(|i| (Id::Guard.spec().play)(i, e.feelings))
+        .collect();
+    while !remaining.is_empty() {
+        let start = e.due;
+        e.advance(c, start, 42);
+        let index = remaining
+            .iter()
+            .position(|steps| steps[0] == (e.frame.index, (e.due - start) as u16))
+            .unwrap();
+        for &(frame, delay) in &remaining.remove(index)[1..] {
+            let at = e.due;
+            e.advance(c, at, 42);
+            assert_eq!(e.frame.id, Id::Guard);
+            assert_eq!((e.frame.index, e.due - at), (frame, u64::from(delay)));
+        }
+    }
+}

@@ -68,3 +68,16 @@ async def test_needs_are_opt_in_and_taps_feed_the_next_update(
         assert coordinator.personality.metrics["social_engagement"] > initial["social_engagement"]
         await coordinator.async_push()
         assert coordinator.personality.recent_actions.count("purr") == 1
+
+
+@pytest.mark.parametrize("value", ["present", "on", "unclear", "empty", "unknown", "unavailable"])
+def test_office_presence_requires_confirmed_sensor_and_capability(value: str) -> None:
+    from custom_components.esp_cat.idle_history import watched
+
+    cfg = _flat_options(office_presence_entity="sensor.office")
+    assert watched(cfg, "office_presence_entity")
+    now = dt_util.now()
+    snapshot = {"sensor.office": value}
+    legacy = build_panel_url(cfg, snapshot, now, PanelTimers())
+    current = build_panel_url(cfg, snapshot, now, PanelTimers(), office_presence=True)
+    assert current == (legacy.replace("//", "/i/") if value in ("present", "on") else legacy)

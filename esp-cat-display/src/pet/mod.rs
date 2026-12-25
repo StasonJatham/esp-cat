@@ -41,6 +41,7 @@ pub struct Engine {
     scene_seed: u32,
     scene_random: u32,
     last_bonus: Option<Id>,
+    patrol: u16,
     idle_actions: u16,
     idle_styles: [u16; idle::ACTIONS.len()],
     bonus_glasses: art::Glasses,
@@ -60,13 +61,14 @@ impl Engine {
             feelings,
             steps: &[],
             minute_at: now,
-            next_bonus: now + 20000,
+            next_bonus: 0,
             bonus_until: 0,
             idle: None,
             needs: None,
             scene_seed: 0,
             scene_random: 0,
             last_bonus: None,
+            patrol: 0,
             idle_actions: 0,
             idle_styles: [0; idle::ACTIONS.len()],
             bonus_glasses: art::Glasses::None,
@@ -114,7 +116,12 @@ impl Engine {
         self.frame = id.rest();
         self.steps = id.spec().enter;
         self.due = now + 1100;
-        self.next_bonus = now + 20000;
+        self.next_bonus = now
+            + if self.context.at_desk() && id == Id::Work {
+                90_000
+            } else {
+                20_000
+            };
         self.reaction = None;
         self.v2 = None;
         if !self.steps.is_empty() {
@@ -147,7 +154,12 @@ impl Engine {
         self.idle = None;
         let a = id.spec();
         self.frame = id.rest();
-        self.steps = (a.play)(random, self.feelings);
+        let choice = if id == Id::Guard {
+            idle::draw(&mut self.patrol, 0xff, random, |_| 1) as u32
+        } else {
+            random
+        };
+        self.steps = (a.play)(choice, self.feelings);
         self.ready[id as usize] = now + a.cooldown as u64;
         if a.mode != Mode::Base {
             self.feelings.bored = 0;
@@ -331,6 +343,7 @@ impl Engine {
     }
 
     pub fn sync(&mut self, c: Context, now: u64) {
+        let arrived = c.at_desk() && !self.context.at_desk();
         self.context = c;
         let mins = now.saturating_sub(self.minute_at) / 60000;
         self.minute_at += mins * 60000;
@@ -350,7 +363,12 @@ impl Engine {
         let preempt = live && id.spec().priority > reaction_priority;
         if (self.reaction.is_some() || self.v2.is_some()) && (!live || preempt) {
             self.enter(id, now);
-        } else if id != self.base {
+        } else if id != self.base
+            || (arrived
+                && id == Id::Work
+                && !live
+                && (self.idle.is_some() || self.frame.id.spec().mode == Mode::Bonus))
+        {
             if live {
                 self.base = id;
             } else {
@@ -365,6 +383,9 @@ impl Engine {
             if playing.mode != Mode::Base && !(playing.trigger)(c, self.feelings) {
                 self.enter(id, now);
             }
+        }
+        if arrived && id == Id::Work {
+            self.next_bonus = self.next_bonus.max(now + 90_000);
         }
         if !live
             && let Some(event) = self.choose(c, Mode::Event, now, 0)
@@ -452,7 +473,8 @@ impl Engine {
             return;
         }
         if self.base.allows_idle() && now >= self.next_bonus {
-            self.next_bonus = now + 30000 + (random % 60001) as u64;
+            self.next_bonus =
+                now + if c.at_desk() { 90_000 } else { 30_000 } + u64::from(random % 60_001);
             let selected = self.choose(c, Mode::Bonus, now, random);
             if let Some(id) = self.pick_idle(selected, random) {
                 self.last_bonus = Some(id);

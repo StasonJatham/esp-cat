@@ -197,7 +197,8 @@ fn data_maps_to_pet_context() {
     assert!(c.online);
     assert_eq!((c.hour, c.minute), (8, 1));
     assert!(!c.holiday('A'));
-    assert!(c.has(Context::PRESENT));
+    assert!(!c.has(Context::PRESENT));
+    assert!(data("080123122026", "n/i", false).context().at_desk());
 
     let door = Data {
         mood: Mood::Door,

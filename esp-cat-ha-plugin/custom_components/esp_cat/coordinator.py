@@ -578,6 +578,7 @@ class ESPCatCoordinator:
             weather_effects="weather_fx_v1" in features,
             quote_labels="quote_label_v1" in features,
             quote_precision="quote_pct_v2" in features,
+            office_presence="office_presence_v1" in features,
             needs=self.personality.idle_needs() if "pet_needs_v1" in features else None,
             normalized=True,
         )

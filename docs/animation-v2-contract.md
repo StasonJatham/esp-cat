@@ -158,3 +158,14 @@ Run the host gameplay test for thirty simulated days and interruption coverage.
 The panel idle tests compare rendered variants. The buffered display benchmark
 models LCD traffic for repeated identical pixels. It does not measure SPI timing.
 Production still sends a continuous full frame when visible pixels change.
+
+## Office presence
+
+Panels advertising `office_presence_v1` accept `i` in the signals field.
+Only positive reports from the mapped office presence entity set this flag.
+A connection alone cannot establish occupancy. The sensor is observed even
+when the office widget is hidden. Between 06:00 inclusive and 18:00 exclusive
+in HA local time, Paul starts with 90 seconds of laptop work and spends
+90–150 seconds at the laptop between interludes. Meetings, guard duty,
+lunch and explicit reactions retain their priority. The eight patrol
+sequences are shuffled separately from civilian actions.

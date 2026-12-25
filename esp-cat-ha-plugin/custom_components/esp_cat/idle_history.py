@@ -65,7 +65,7 @@ def idle_features(config: Mapping[str, object]) -> str:
 
 def watched(config: Mapping[str, object], field: str) -> bool:
     return (
-        field == "temperature_entity"
+        field in ("temperature_entity", "office_presence_entity")
         or field not in OFFICE_FIELDS
         or any(field in EXTRA_IDLE.get(m, ()) for m in selected_slides(config))
     )

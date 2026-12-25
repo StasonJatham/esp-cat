@@ -162,8 +162,8 @@ impl Data {
             }
         };
         let mut signals = self.signals;
-        if self.online && !self.active {
-            signals |= crate::pet::Context::PRESENT;
+        if !self.online || self.active || self.internet_down {
+            signals &= !crate::pet::Context::PRESENT;
         }
         crate::pet::Context {
             online: self.online && !self.internet_down,
