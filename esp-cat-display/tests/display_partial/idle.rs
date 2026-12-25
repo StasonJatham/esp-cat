@@ -308,3 +308,33 @@ fn room_gaze_only_repaints_scaled_sprite_columns() {
         }
     }
 }
+
+#[test]
+fn sunrise_has_a_centered_arrow_and_an_unbroken_sun_above_the_horizon() {
+    for theme in ["", "M"] {
+        let pixels = full_widget_pixels(view(theme, ",N0,16h_12_Min.,08:15,", false).unwrap());
+        let pixel = |x: usize, y: usize| pixels[(150 + x * 3) * 320 + 200 - y * 3];
+        let sky = pixel(0, 0);
+        for y in 0..15 {
+            for x in 0..8 {
+                assert_eq!(pixel(x, y), pixel(15 - x, y));
+            }
+        }
+        for (y, width) in [
+            (0, 2),
+            (1, 4),
+            (2, 6),
+            (3, 2),
+            (4, 2),
+            (6, 4),
+            (7, 8),
+            (8, 10),
+            (9, 10),
+            (11, 10),
+            (12, 16),
+        ] {
+            assert_eq!((0..16).filter(|&x| pixel(x, y) != sky).count(), width);
+        }
+        assert_ne!(pixel(7, 9), pixel(7, 12));
+    }
+}

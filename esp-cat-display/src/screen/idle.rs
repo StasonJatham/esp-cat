@@ -80,7 +80,8 @@ pub(super) fn panel(d: &Data, info: &Idle, x: usize, out: &mut [u16]) {
     let v = usize::from(info.level);
     let mut block = |a: usize, b: usize, w: usize, h: usize, c: u32| {
         if (a..a + w).contains(&u) {
-            out[320 - 110 - 3 * (b + h)..320 - 110 - 3 * b].fill(rgb565(c));
+            let top = if info.kind == b'N' { 201 } else { 210 };
+            out[top - 3 * (b + h)..top - 3 * b].fill(rgb565(c));
         }
     };
     match info.kind {
@@ -135,25 +136,35 @@ pub(super) fn panel(d: &Data, info: &Idle, x: usize, out: &mut [u16]) {
             block(1, 3, 14, 1, color);
         }
         b'S' | b'N' => {
-            let y = if info.kind == b'N' { 4 } else { 11 - v.min(9) };
-            let color = if info.kind == b'N' {
-                0xa6c9fe
-            } else if v <= 3 {
-                0xff884e
-            } else {
-                0xffbc66
-            };
-            let visible = 12 - y;
-            block(4, y + 1, 8, 6.min(visible - 1), color);
-            block(5, y, 6, 8.min(visible), color);
-            block(5, y + 1, 6, 6.min(visible - 1), 0xffefb8);
             if info.kind == b'N' {
-                block(7, y, 5, 5, 0x141f36);
-            } else if v >= 3 {
-                block(1, y + 3, 2, 1, color);
-                block(13, y + 3, 2, 1, color);
-                if y >= 5 {
-                    block(7, y - 3, 1, 2, color);
+                for step in 0..3 {
+                    block(7 - step, step, 2 + 2 * step, 1, 0xfff4ce);
+                }
+                block(7, 3, 2, 2, 0xfff4ce);
+                for edge in [0, 14] {
+                    block(edge, 10, 2, 1, 0xffb354);
+                }
+                for edge in [2, 12] {
+                    block(edge, 5, 2, 1, 0xffb354);
+                }
+                block(6, 6, 4, 1, 0xffb354);
+                block(4, 7, 8, 1, 0xffd566);
+                block(3, 8, 10, 2, 0xffe781);
+                block(3, 10, 10, 1, 0xffb354);
+                block(3, 11, 10, 1, 0xff8354);
+            } else {
+                let y = 11 - v.min(9);
+                let color = if v <= 3 { 0xff884e } else { 0xffbc66 };
+                let visible = 12 - y;
+                block(4, y + 1, 8, 6.min(visible - 1), color);
+                block(5, y, 6, 8.min(visible), color);
+                block(5, y + 1, 6, 6.min(visible - 1), 0xffefb8);
+                if v >= 3 {
+                    block(1, y + 3, 2, 1, color);
+                    block(13, y + 3, 2, 1, color);
+                    if y >= 5 {
+                        block(7, y - 3, 1, 2, color);
+                    }
                 }
             }
             block(0, 12, 16, 1, 0x8acdf8);
