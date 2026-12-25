@@ -501,6 +501,62 @@ class DirectorPersonalityTests(unittest.TestCase):
         quiet = director.parse_ai_decision({"no_reaction": True}, caps_no_react)
         self.assertTrue(quiet["no_reaction"])
 
+    def test_idle_utility_and_recency(self) -> None:
+        caps = capabilities.fallback_capabilities()
+        state = personality.PersonalityState(recent_actions=["eat", "wave", "look"])
+        self.assertGreater(state.recent_penalty("look"), state.recent_penalty("wave"))
+        self.assertGreater(state.recent_penalty("wave"), state.recent_penalty("eat"))
+        self.assertEqual(state.recent_penalty("sleep"), 0.0)
+        for metric, action in (("hunger", "eat"), ("fatigue", "sleep"), ("boredom", "dance")):
+            state = personality.PersonalityState({metric: 100})
+            decision = director.deterministic_fallback({}, state, caps)
+            self.assertEqual(decision["state"]["action"], action)
+            state.observe_interaction(action, "happy", 100, social=False)
+            varied = director.deterministic_fallback({"now_ts": 110}, state, caps)
+            self.assertNotEqual(varied["state"]["action"], action)
+
+    def test_social_learning_and_autonomous_feedback(self) -> None:
+        state = personality.PersonalityState.from_dict({"version": 1})
+        state.observe_interaction("dance", "happy", 100, social=False)
+        self.assertEqual(state.preferences, personality.DEFAULT_PREFERENCES)
+        self.assertEqual(state.metrics, personality.DEFAULT_METRICS)
+        self.assertEqual(state.last_interaction, 0)
+        state.observe_pet(0, 1, 1, 101)
+        self.assertEqual(state.idle_needs(), (18, 22, 65, 70, 30))
+        self.assertEqual(state.preferences, personality.DEFAULT_PREFERENCES)
+        self.assertEqual(state.recent_interactions, [])
+        state.observe_pet(1, 0, 0, 102)
+        self.assertEqual(state.metrics["hunger"], 18)
+        self.assertEqual(state.last_interaction, 102)
+        self.assertEqual(state.preferences["affection"], 51)
+        self.assertEqual(state.metrics["social_engagement"], 63)
+        for ts in range(103, 140):
+            state.observe_interaction("eat", "happy", ts)
+        restored = personality.PersonalityState.from_dict(state.to_dict())
+        self.assertEqual(restored.preferences, state.preferences)
+        self.assertGreater(restored.preferences["food"], 50)
+        self.assertLess(restored.preferences["food"], 100)
+        restored.override({"hunger": 58})
+        self.assertGreater(restored.idle_needs()[0], 60)
+        restored.reset()
+        self.assertEqual(restored.preferences, personality.DEFAULT_PREFERENCES)
+        malformed = personality.PersonalityState.from_dict(
+            {"preferences": {"play": 120, "food": "NaN", "rest": -4, "unknown": 42}}
+        )
+        self.assertEqual(
+            malformed.preferences, {**personality.DEFAULT_PREFERENCES, "play": 100, "rest": 0}
+        )
+
+    def test_evolution_independent_of_dashboard_cadence(self) -> None:
+        facts = {"parcel": True, "cold": True, "meeting": True}
+        frequent = personality.PersonalityState({"energy": 36}, last_updated=1)
+        single = personality.PersonalityState.from_dict(frequent.to_dict())
+        for ts in range(2, 1802):
+            frequent.evolve(ts, facts)
+        single.evolve(1801, facts)
+        for metric in personality.METRIC_NAMES:
+            self.assertAlmostEqual(frequent.metrics[metric], single.metrics[metric])
+
     def test_personality_persistence_decay_clamp_override_reset(self) -> None:
         state = personality.PersonalityState()
         self.assertEqual(state.metrics["happiness"], personality.DEFAULT_METRICS["happiness"])

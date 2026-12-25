@@ -1,25 +1,44 @@
-use super::IdleScene;
+use super::{IdleScene, stream};
 use crate::pet::{Feelings, Frame, Id, Steps, art::*};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Motion(u8);
 
 impl IdleScene {
-    pub(in crate::pet) fn next_steps(&mut self, id: Id, random: u32, feelings: Feelings) -> Steps {
-        let play = id.spec().play;
-        if matches!(id, Id::Sleep | Id::Lunch | Id::ReactDrink) {
-            return play(random, feelings);
+    pub(in crate::pet) fn opening_steps(&self) -> Steps {
+        match (self.motion.0 >> 5) & 3 {
+            0 => &[(0, 180), (1, 260), (2, 360), (3, 210)],
+            1 => &[(0, 240), (1, 180), (2, 220), (1, 150), (2, 230), (3, 220)],
+            2 => &[(0, 180), (1, 380), (2, 240), (3, 300)],
+            _ => &[(0, 160), (1, 190), (2, 310), (3, 190)],
         }
-        let mut next = Motion(random as u8);
+    }
+
+    pub(in crate::pet) fn next_steps(&mut self, id: Id, random: u32, feelings: Feelings) -> Steps {
+        if matches!(id, Id::Sleep | Id::Lunch | Id::ReactDrink) {
+            return (id.spec().play)(random, feelings);
+        }
+        let choice = stream(random, 10);
+        self.beat = match (id, self.beat) {
+            (Id::ReactCurious, Id::ReactCurious) if choice & 1 == 0 => Id::ReactJump,
+            (Id::ReactCurious, Id::ReactJump) if choice.is_multiple_of(3) => Id::ReactBashful,
+            (Id::ReactCurious, Id::ReactJump) => Id::ReactProud,
+            (Id::ReactWave, Id::ReactWave) if choice.is_multiple_of(3) => Id::ReactBashful,
+            (Id::ReactDance, Id::ReactDance) if choice.is_multiple_of(3) => Id::ReactJump,
+            (Id::ReactDance, Id::ReactJump) => Id::ReactRelaxed,
+            _ => id,
+        };
+        let play = self.beat.spec().play;
+        let mut next = Motion(stream(random, 6) as u8);
         if next.0 & 7 == self.motion.0 & 7 {
             next.0 ^= 4;
         }
-        if self.motion.quiet() && next.quiet() {
+        if (self.beat != id || self.motion.quiet()) && next.quiet() {
             next.0 &= !3;
         }
         self.motion = next;
-        match (random >> 8) % 5 {
-            0 if matches!(id, Id::ReactWave | Id::ReactDance) && !next.quiet() => {
+        match stream(random, 9) % 5 {
+            0 if matches!(self.beat, Id::ReactWave | Id::ReactDance) && !next.quiet() => {
                 &[(1, 200), (2, 220), (1, 160), (2, 180), (3, 240)]
             }
             1 => &[(1, 280), (2, 520), (3, 310)],
@@ -31,7 +50,7 @@ impl IdleScene {
 
 impl Motion {
     pub(super) fn new(random: u32) -> Self {
-        Self(((random >> 16) % 3) as u8 | ((random >> 12) as u8 & !3))
+        Self(((random >> 8) % 3) as u8 | (random as u8 & !3))
     }
 
     fn quiet(self) -> bool {
@@ -52,6 +71,11 @@ impl Motion {
             p.gaze = side * peak;
             p.breath = -i32::from(f == 2);
         } else {
+            p.eyes = match f {
+                1 if variant == 1 => Eyes::Half,
+                3 if self.0 & 64 != 0 => Eyes::Closed,
+                _ => Eyes::Open,
+            };
             p.paw_l = 0;
             p.paw_r = 0;
             p.stretch = 0;
@@ -99,9 +123,18 @@ impl Motion {
                     };
                     p.head_dx = p.gaze / 2;
                     p.gaze_y = -i32::from(variant == 2 && f == 2);
+                    p.y = [2, 3, 1, 2][f];
+                    p.head_dy = i32::from(f == 1);
+                    if variant != 0 && f == 2 {
+                        raise = 2 + strength;
+                        p.eyes = Eyes::Wide;
+                    }
                 }
                 Id::ReactSurprised => {
                     p.brow = Brow::Raised;
+                    if f == 2 {
+                        p.eyes = Eyes::Wide;
+                    }
                     p.mouth = i32::from(f == 1 || f == 2);
                     p.head_dx = turn;
                     p.gaze_y = -i32::from(f == 1);
@@ -119,6 +152,7 @@ impl Motion {
                 p.paw_r = raise;
             }
         }
+        p.tail_curl = i32::from(f == 3) * side;
         let beat = if self.0 & 8 == 0 { 1 } else { 3 };
         if f == beat {
             if side < 0 {

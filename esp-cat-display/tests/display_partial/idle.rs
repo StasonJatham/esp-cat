@@ -216,7 +216,7 @@ fn cached_room_matches_fresh_frames_across_slides_and_pet_transitions() {
             DirtyColumns::dashboard(&previous, &next, false, false)
         };
         pet.prepare(&next, composition.as_ref(), &mut dirty);
-        pet.update_room(&next, dirty, &mut cached);
+        pet.update_room(&next, dirty, &mut cached, &mut [0; 320], false);
         let mut fresh = screen::LivePet::EMPTY;
         let mut all = DirtyColumns::all();
         fresh.prepare(&next, composition.as_ref(), &mut all);
@@ -236,4 +236,75 @@ fn cached_room_matches_fresh_frames_across_slides_and_pet_transitions() {
         previous = next;
     }
     assert!(composed > 0);
+}
+
+#[test]
+fn buffered_room_skips_repeated_pixels_and_replays_changed_windows() {
+    for full in [false, true] {
+        let mut v = view("M", "", false).unwrap();
+        v.data.room.as_mut().unwrap().weather = state::Weather::Clear;
+        let pet = screen::LivePet::EMPTY;
+        let mut cached = vec![0; screen::FRAME_BYTES / 2];
+        let mut scratch = [0; 320];
+        let all = DirtyColumns::all();
+        assert_eq!(
+            pet.update_room(&v, all, &mut cached, &mut scratch, full),
+            all
+        );
+        let mut lcd = full_widget_pixels(v);
+        assert!(lcd == cached);
+        for i in 0..3 {
+            let prev = v;
+            match i {
+                0 => v.frame.index = 1,
+                1 => v.data.date[1] = b'4',
+                _ => v.data.needs = Some([70; 5]),
+            }
+            let dirty = DirtyColumns::between_refs(&prev, &v);
+            let sent = pet.update_room(&v, dirty, &mut cached, &mut scratch, full);
+            if i == 2 {
+                assert_eq!(dirty, DirtyColumns::EMPTY);
+            } else {
+                let window = sent.single_window().unwrap();
+                assert_eq!(sent == all, full);
+                let stride = screen::STRIP_BYTES / 2;
+                let range = window.start * stride..window.end * stride;
+                lcd[range.clone()].copy_from_slice(&cached[range]);
+                assert!(lcd == full_widget_pixels(v));
+            }
+            assert_eq!(
+                pet.update_room(&v, dirty, &mut cached, &mut scratch, full),
+                DirtyColumns::EMPTY
+            );
+        }
+        assert_eq!(
+            pet.update_room(&v, all, &mut cached, &mut scratch, full),
+            all
+        );
+    }
+}
+
+#[test]
+fn room_gaze_only_repaints_scaled_sprite_columns() {
+    use esp_cat::animation::{Composition, V2_FACE_GAZE_TOKENS, token_id};
+    let mut v = view("", "", false).unwrap();
+    let mut cached = vec![0; screen::FRAME_BYTES / 2];
+    let mut expected = cached.clone();
+    for theme in [state::Theme::City, state::Theme::Office] {
+        v.data.room.as_mut().unwrap().theme = theme;
+        let mut pet = screen::LivePet::EMPTY;
+        let mut c = Composition::base();
+        let mut dirty = DirtyColumns::all();
+        for gaze in ["left", "right"] {
+            c.face.gaze = token_id(V2_FACE_GAZE_TOKENS, gaze).unwrap();
+            assert!(pet.prepare(&v, Some(&c), &mut dirty));
+            if gaze == "right" {
+                assert!((1..100).contains(&dirty.columns()));
+            }
+            pet.update_room(&v, dirty, &mut cached, &mut [0; 320], false);
+            pet.update_room(&v, DirtyColumns::all(), &mut expected, &mut [0; 320], true);
+            assert!(cached == expected);
+            dirty = DirtyColumns::EMPTY;
+        }
+    }
 }

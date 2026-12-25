@@ -498,6 +498,7 @@ def build_panel_url(
     idle_widgets: bool = False,
     quote_labels: bool = False,
     quote_precision: bool = False,
+    needs: tuple[int, int, int, int, int] | None = None,
     normalized: bool = False,
 ) -> str:
     cfg = config if normalized else normalize_config(config)
@@ -540,7 +541,10 @@ def build_panel_url(
         + _signals(cfg, snapshot, now, timers),
         str(int(now.timestamp())),
     ]
-    if cfg["bonus_seconds"] != 60:
+    if needs is not None:
+        levels = "".join(f"{(max(0, min(100, v)) * 15 + 50) // 100:x}" for v in needs)
+        segments.append(f"b{cfg['bonus_seconds']}~{levels}")
+    elif cfg["bonus_seconds"] != 60:
         segments.append(f"b{cfg['bonus_seconds']}")
     if (
         widget_segment

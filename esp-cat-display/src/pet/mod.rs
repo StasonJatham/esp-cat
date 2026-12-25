@@ -37,6 +37,9 @@ pub struct Engine {
     next_bonus: u64,
     bonus_until: u64,
     idle: Option<IdleScene>,
+    needs: Option<[u8; 5]>,
+    scene_seed: u32,
+    scene_random: u32,
     last_bonus: Option<Id>,
     idle_actions: u16,
     idle_styles: [u16; idle::ACTIONS.len()],
@@ -60,6 +63,9 @@ impl Engine {
             next_bonus: now + 20000,
             bonus_until: 0,
             idle: None,
+            needs: None,
+            scene_seed: 0,
+            scene_random: 0,
             last_bonus: None,
             idle_actions: 0,
             idle_styles: [0; idle::ACTIONS.len()],
@@ -76,6 +82,30 @@ impl Engine {
     }
     pub fn set_bonus_seconds(&mut self, seconds: u16) {
         self.bonus_seconds = seconds.clamp(1, 900);
+    }
+
+    pub fn set_needs(&mut self, needs: Option<[u8; 5]>) {
+        self.needs = needs;
+    }
+
+    pub fn idle_feelings(&self) -> Feelings {
+        let local = self.feelings;
+        let Some([hunger, fatigue, happy, curious, bored]) = self.needs else {
+            return local;
+        };
+        let mix = |a: u8, b: u8| ((u16::from(a) * 2 + u16::from(b)) / 3).min(100) as u8;
+        Feelings {
+            hungry: mix(hunger, local.hungry),
+            tired: mix(fatigue, local.tired),
+            happy: happy.max(local.happy),
+            curious: mix(curious, local.curious),
+            bored: mix(bored, local.bored),
+            ..local
+        }
+    }
+
+    pub fn scene_seed(&self) -> Option<u32> {
+        self.idle.map(|_| self.scene_seed)
     }
 
     fn enter(&mut self, id: Id, now: u64) {
@@ -100,6 +130,19 @@ impl Engine {
             self.due = self.due.min(self.bonus_until);
         }
     }
+    fn resume_steps(&mut self, now: u64) {
+        for _ in 0..8 {
+            self.step(self.due);
+            if self.due > now {
+                return;
+            }
+            if self.steps.is_empty() {
+                break;
+            }
+        }
+        self.due = now.saturating_add(1);
+    }
+
     fn start(&mut self, id: Id, now: u64, random: u32) {
         self.idle = None;
         let a = id.spec();
@@ -361,7 +404,7 @@ impl Engine {
             if self.steps.is_empty() {
                 self.due = until;
             } else {
-                self.step(now);
+                self.resume_steps(now);
                 self.due = self.due.min(until);
             }
             return;
@@ -371,18 +414,32 @@ impl Engine {
             self.steps = &[];
         }
         if !self.steps.is_empty() {
-            self.step(now);
+            self.resume_steps(now);
             return;
         }
         let clip = self.frame.id.spec();
         if (clip.mode == Mode::Bonus || self.idle.is_some()) && now < self.bonus_until {
             self.frame = self.frame.id.rest();
+            let random = if self.idle.is_some() {
+                self.scene_random = self
+                    .scene_random
+                    .wrapping_mul(1664525)
+                    .wrapping_add(1013904223);
+                self.scene_random
+            } else {
+                random
+            };
             self.steps = if let Some(scene) = self.idle.as_mut() {
                 scene.next_steps(self.frame.id, random, self.feelings)
             } else {
                 (clip.play)(random, self.feelings)
             };
-            self.due = now + 1000 + u64::from(random % 2001);
+            let delay = if self.idle.is_some_and(|s| s.beat != self.frame.id) {
+                180 + random % 241
+            } else {
+                1000 + random % 2001
+            };
+            self.due = now + u64::from(delay);
             if self.due >= self.bonus_until {
                 self.steps = &[];
                 self.due = self.bonus_until;
@@ -402,10 +459,14 @@ impl Engine {
                 let duration = u64::from(self.bonus_seconds) * 1000;
                 self.bonus_until = now + duration;
                 self.next_bonus += duration;
-                if self.idle.is_some() {
+                if let Some(scene) = self.idle {
+                    self.scene_seed = random;
+                    self.scene_random = random;
                     self.frame = id.rest();
                     let spec = id.spec();
-                    self.steps = if spec.enter.is_empty() {
+                    self.steps = if !matches!(id, Id::Sleep | Id::Lunch | Id::ReactDrink) {
+                        scene.opening_steps()
+                    } else if spec.enter.is_empty() {
                         (spec.play)(if id == Id::Lunch { 0 } else { random }, self.feelings)
                     } else {
                         spec.enter

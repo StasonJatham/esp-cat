@@ -44,24 +44,20 @@ from .const import (
 from .director import DirectorCache
 from .inbox import Inbox
 from .personality import METRIC_NAMES, PersonalityState
+from .pet_context import pet_facts
 from .protocol import (
     COFFEE_KIND_COFFEE,
-    DAY_STATES,
     LAST_SESSION_MAX_AGE,
     PanelTimers,
     build_panel_url,
-    is_rain,
     match_coffee_kind,
     normalize_config,
     parse_float,
-    snapshot_state,
     trigger_states,
     truthy,
 )
-from .protocol.render import coffee_kind as panel_coffee_kind
-from .protocol.render import pick_stock, sensor_meeting
+from .protocol.render import sensor_meeting
 from .protocol.schema import room_supported
-from .protocol.values import snapshot_attributes
 from .reaction import ReactionValidationError
 from .rules import (
     RuleCooldowns,
@@ -122,6 +118,7 @@ class ESPCatCoordinator:
         self.capabilities_error: str | None = None
         self._caps_retry_at: float | None = None
         self.personality = PersonalityState()
+        self._last_passive_save = 0.0
         self.director_cache = DirectorCache()
         self.last_director: dict[str, Any] = {}
         self._last_personality_saved: dict[str, object] | None = None
@@ -280,59 +277,7 @@ class ESPCatCoordinator:
 
     def personality_facts(self, now: datetime | None = None) -> dict[str, Any]:
         current = now or dt_util.now()
-        snapshot = self._build_snapshot()
-        cfg = self.config
-        meeting = truthy(snapshot_state(snapshot, cfg.get("meeting_entity")))
-        coffee_kind = panel_coffee_kind(cfg, snapshot, current, self.timers)
-        temperature = parse_float(snapshot_state(snapshot, cfg["temperature_entity"]))
-        cold = (
-            truthy(snapshot_state(snapshot, cfg["cold_entity"]))
-            if cfg["cold_entity"]
-            else temperature is not None and temperature < float(cfg["cold_threshold"])
-        )
-        hot = (
-            truthy(snapshot_state(snapshot, cfg["hot_entity"]))
-            if cfg["hot_entity"]
-            else temperature is not None and temperature >= float(cfg["hot_threshold"])
-        )
-        door_id = cfg.get("door_entity")
-        door_open = bool(door_id and truthy(snapshot_state(snapshot, door_id)))
-        parcel = bool(
-            cfg.get("parcel_entity") and truthy(snapshot_state(snapshot, cfg["parcel_entity"]))
-        )
-        weather = snapshot_state(snapshot, cfg["rain_entity"])
-        rain = truthy(weather) or is_rain(weather)
-        guard = bool(
-            cfg.get("guard_entity") and truthy(snapshot_state(snapshot, cfg["guard_entity"]))
-        )
-        day_state = snapshot_state(snapshot, cfg["sun_entity"])
-        night = not (isinstance(day_state, str) and day_state.strip().lower() in DAY_STATES)
-        quote = pick_stock(cfg, snapshot, current)
-        stock_up = quote is not None and quote.change > 0
-        stock_name = stock_value = stock_change = ""
-        if quote is not None:
-            attrs = snapshot_attributes(snapshot, quote.entity)
-            stock_name = str(attrs.get("symbol") or attrs.get("friendly_name") or "")[:24]
-            stock_value = f"{quote.price:.2f}"
-            stock_change = f"{quote.change:+.2f}%"
-        return {
-            "now_ts": current.timestamp(),
-            "meeting": meeting,
-            "coffee_active": coffee_kind is not None,
-            "coffee_kind": coffee_kind or "coffee",
-            "door_open": door_open,
-            "parcel": parcel,
-            "rain": rain,
-            "guard": guard,
-            "cold": cold,
-            "hot": hot,
-            "temperature": temperature,
-            "night": night,
-            "stock_up": stock_up,
-            "stock_name": stock_name,
-            "stock_value": stock_value,
-            "stock_change": stock_change,
-        }
+        return pet_facts(self.config, self._build_snapshot(), current, self.timers)
 
     async def async_evolve_personality(
         self, now_ts: float | None = None, facts: Mapping[str, object] | None = None
@@ -342,7 +287,10 @@ class ESPCatCoordinator:
         data = dict(facts) if facts is not None else self.personality_facts(current)
         changed = self.personality.evolve(timestamp, data)
         if changed:
-            await self._save_personality_if_changed()
+            if timestamp - self._last_passive_save >= 60:
+                await self._save_personality_if_changed()
+            else:
+                self._notify_listeners()
 
     async def _save_personality_if_changed(self) -> None:
         self._notify_listeners()
@@ -352,6 +300,7 @@ class ESPCatCoordinator:
         try:
             await self._personality_store.async_save(payload)
             self._last_personality_saved = payload
+            self._last_passive_save = self.personality.last_updated
         except (OSError, ValueError, TypeError) as err:
             _LOGGER.warning("Could not save ESP Cat personality: %s", err)
 
@@ -601,7 +550,9 @@ class ESPCatCoordinator:
                     and ts - LAST_SESSION_MAX_AGE <= start < end <= ts
                 ):
                     self.timers.last_session = {"start": start, "end": end}
-        await self.async_evolve_personality(now.timestamp(), self.personality_facts(now))
+        await self.async_evolve_personality(
+            now.timestamp(), pet_facts(self.config, snapshot, now, self.timers)
+        )
         features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
         rooms = room_supported(self.config.get("room_theme"), features)
         segment = ""
@@ -627,6 +578,7 @@ class ESPCatCoordinator:
             weather_effects="weather_fx_v1" in features,
             quote_labels="quote_label_v1" in features,
             quote_precision="quote_pct_v2" in features,
+            needs=self.personality.idle_needs() if "pet_needs_v1" in features else None,
             normalized=True,
         )
         if self._unsubs and not self._stopped:
@@ -655,6 +607,10 @@ class ESPCatCoordinator:
                 await self.client.async_push(outgoing)
                 if path is None:
                     self._last_dashboard = outgoing
+                    events = self.client.take_pet_events()
+                    if events:
+                        self.personality.observe_pet(*events, dt_util.now().timestamp())
+                        await self._save_personality_if_changed()
                 return
             except PanelAuthError:
                 raise
@@ -745,8 +701,11 @@ class ESPCatCoordinator:
         state_input: Mapping[str, object],
         *,
         preview: bool = False,
+        social: bool = False,
     ) -> dict[str, Any]:
-        return await dispatch.async_dispatch_state(self, state_input, preview=preview)
+        return await dispatch.async_dispatch_state(
+            self, state_input, preview=preview, social=social
+        )
 
     async def async_dispatch_reaction(
         self,
@@ -754,8 +713,11 @@ class ESPCatCoordinator:
         *,
         flat: Mapping[str, object] | None = None,
         preview: bool = False,
+        social: bool = False,
     ) -> dict[str, Any]:
-        return await dispatch.async_dispatch_reaction(self, reaction, flat=flat, preview=preview)
+        return await dispatch.async_dispatch_reaction(
+            self, reaction, flat=flat, preview=preview, social=social
+        )
 
     async def async_send_reaction(
         self,

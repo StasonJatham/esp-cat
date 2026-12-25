@@ -380,6 +380,7 @@ mod idle;
 mod pollen;
 mod room;
 mod scenes;
+mod sky;
 mod storm;
 mod weather;
 #[path = "screen/widgets.rs"]

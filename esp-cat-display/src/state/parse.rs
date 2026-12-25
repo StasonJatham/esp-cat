@@ -153,9 +153,23 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
         }
     }
     let mut signals = 0u16;
+    let mut needs = None;
     let bonus_seconds = if prefix == 3 {
         prefix -= 1;
         let value = rem[2].strip_prefix('b')?;
+        let value = if let Some((duration, encoded)) = value.split_once('~') {
+            let digits: &[u8; 5] = encoded.as_bytes().try_into().ok()?;
+            if !digits.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            needs =
+                Some(digits.map(|b| {
+                    ((char::from(b).to_digit(16).unwrap_or_default() * 100 + 7) / 15) as u8
+                }));
+            duration
+        } else {
+            value
+        };
         if !value.bytes().all(|v| v.is_ascii_digit()) {
             return None;
         }
@@ -262,6 +276,7 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
             wan,
             holiday_mode,
             bonus_seconds,
+            needs,
             weather_tick: 0,
             epoch_ms,
             accessories: [0; 3],

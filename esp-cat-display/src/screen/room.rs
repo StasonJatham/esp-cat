@@ -26,7 +26,7 @@ pub(super) fn selected(data: &Data, frame: Frame, widgets: &WidgetProfile) -> Op
     Some(room)
 }
 
-pub(super) fn background(room: Room, tick: u8, x: usize, out: &mut [u16]) {
+pub(super) fn background(room: Room, tick: u8, day: &[u8; 10], x: usize, out: &mut [u16]) {
     let mut line = [0; 140];
     let x = storm::shake(room.warning, tick, x);
     INTERIOR.column(false, 0, x / 2).decode(&mut line);
@@ -43,6 +43,7 @@ pub(super) fn background(room: Room, tick: u8, x: usize, out: &mut [u16]) {
             .decode(&mut line[22..]);
         let pane = x / 2 - 114;
         if !(61..65).contains(&pane) {
+            super::sky::paint(room, day, pane, &mut line);
             let mut bar = [0; 4];
             bar.copy_from_slice(&line[79..83]);
             if room.warning < 2 && (room.warning == 1 || room.weather.windy()) {
@@ -275,7 +276,7 @@ pub(super) fn render(
         scenes::panel(room, d, widgets, x, out);
     } else {
         out.copy_within(12..44, 2);
-        background(room, d.weather_tick, x, out);
+        background(room, d.weather_tick, &d.date, x, out);
         out[34..40].fill(FOOTER);
         for p in &mut out[..34] {
             if *p == NIGHT_BG || *p == NIGHT_CARD {
@@ -483,6 +484,12 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
     let room = a?;
     let mut dirty = DirtyColumns::EMPTY;
     let mut before = prev.data;
+    before.needs = next.data.needs;
+    if !room.theme.custom() && before.date != next.data.date {
+        for x in 228..FRAME_COLUMNS {
+            dirty.set(x);
+        }
+    }
     if before.weather_tick != next.data.weather_tick {
         if !room.theme.custom()
             && !next.data.active
@@ -598,6 +605,9 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
             for part in columns::SPRITE_PARTS {
                 let from = part.band(false, prev.frame.sprite());
                 let to = part.band(false, next.frame.sprite());
+                if core::ptr::eq(from, to) {
+                    continue;
+                }
                 for i in 0..48 {
                     if from[i] != to[i] {
                         let i = if next.frame.id.is_visitor() && room.theme != Theme::Office {

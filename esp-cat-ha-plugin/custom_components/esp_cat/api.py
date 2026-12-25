@@ -73,6 +73,8 @@ class PanelClient:
         api_key: str,
     ) -> None:
         self.ota_lock = asyncio.Lock()
+        self._pet_counts: tuple[int, int, int] | None = None
+        self._pet_delta: tuple[int, int, int] | None = None
         self._session = session
         self._host = host
         self._port = port
@@ -85,6 +87,23 @@ class PanelClient:
     @property
     def base_url(self) -> str:
         return f"http://{self.host_port}"
+
+    def _read_pet_events(self, raw: object) -> None:
+        if not isinstance(raw, str) or not re.fullmatch(r"[0-9a-f]{24}", raw):
+            return
+        current = (int(raw[:8], 16), int(raw[8:16], 16), int(raw[16:], 16))
+        previous = self._pet_counts
+        self._pet_counts = current
+        if previous is None or previous == current:
+            return
+        taps, meals, naps = (new - old for new, old in zip(current, previous, strict=True))
+        if min(taps, meals, naps) >= 0:
+            self._pet_delta = (taps, meals, naps)
+
+    def take_pet_events(self) -> tuple[int, int, int] | None:
+        events = self._pet_delta
+        self._pet_delta = None
+        return events
 
     async def _request(
         self,
@@ -110,7 +129,10 @@ class PanelClient:
                 data=data,
                 timeout=request_timeout,
             ) as response:
-                return response.status, await response.text()
+                body = await response.text()
+                if response.status == 204:
+                    self._read_pet_events(getattr(response, "headers", {}).get("X-Paul-Events"))
+                return response.status, body
         except UnicodeError:
             raise PanelResponseError("invalid_response_encoding") from None
         except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError) as err:

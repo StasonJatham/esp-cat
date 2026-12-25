@@ -36,6 +36,9 @@ pub(crate) struct V2Ack {
 
 pub(crate) static V2_REQUESTS: Signal<CriticalSectionRawMutex, V2Request> = Signal::new();
 static V2_ACK: Signal<CriticalSectionRawMutex, V2Ack> = Signal::new();
+pub(crate) static TAPS: AtomicU32 = AtomicU32::new(0);
+pub(crate) static MEALS: AtomicU32 = AtomicU32::new(0);
+pub(crate) static NAPS: AtomicU32 = AtomicU32::new(0);
 static V2_NEXT_ID: AtomicU32 = AtomicU32::new(1);
 
 pub(crate) fn ack_v2(ack: V2Ack) {
@@ -475,11 +478,19 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                     let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
                 }
                 Some(Request::State(mut data, keep_rates)) => {
-                    let _ = tcp_send(
-                        &mut sock,
-                        b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
-                    )
-                    .await;
+                    let mut response = Buf::<96>::new();
+                    let _ = response.write_str("HTTP/1.1 204 No Content\r\nConnection: close\r\n");
+                    if data.needs.is_some() {
+                        let _ = write!(
+                            response,
+                            "X-Paul-Events: {:08x}{:08x}{:08x}\r\n",
+                            TAPS.load(Relaxed),
+                            MEALS.load(Relaxed),
+                            NAPS.load(Relaxed)
+                        );
+                    }
+                    let _ = response.write_str("\r\n");
+                    let _ = tcp_send(&mut sock, response.as_bytes()).await;
                     sock.close();
                     let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
 

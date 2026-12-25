@@ -579,3 +579,45 @@ fn room_updates() {
         println!("room={name} plan_us={planning:.3} plan_render_us={render:.3} bytes={bytes}");
     }
 }
+
+#[test]
+fn buffered_room_updates() {
+    let mut d = base();
+    d.room = Some(state::Room {
+        theme: state::Theme::Mountains,
+        phase: 1,
+        weather: state::Weather::Clear,
+        warning: 0,
+        pollen: 0,
+    });
+    let mut view = ViewState::dashboard(d, false, Id::Work.rest());
+    let mut pet = screen::LivePet::EMPTY;
+    let mut pixels = vec![0; screen::FRAME_BYTES / 2];
+    let composition = esp_cat::animation::Composition::base();
+    let mut requested = 0;
+    let mut bytes = 0;
+    let mut frames = 0;
+    let start = Instant::now();
+    for i in 0..100 {
+        let prev = view;
+        view.frame.index = i % 2;
+        let mut dirty = if i == 0 {
+            DirtyColumns::all()
+        } else {
+            DirtyColumns::between_refs(&prev, &view)
+        };
+        pet.prepare(&view, Some(&composition), &mut dirty);
+        requested += dirty.columns();
+        let sent = pet.update_room(&view, dirty, &mut pixels, &mut [0; 320], false);
+        if let Some(span) = sent.single_window() {
+            bytes += (span.end - span.start) * screen::STRIP_BYTES;
+            frames += 1;
+        }
+    }
+    assert_eq!(frames, 1);
+    println!(
+        "buffered_room columns={requested} full_bytes={} partial_bytes={bytes} us={}",
+        frames * screen::FRAME_BYTES,
+        start.elapsed().as_micros()
+    );
+}

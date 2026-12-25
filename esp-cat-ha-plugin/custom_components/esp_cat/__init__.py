@@ -183,10 +183,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 if isinstance(reaction, dict) and RUNTIME_ONLY_KEYS.intersection(reaction):
                     if flat:
                         raise ReactionValidationError({"reaction": "mixed_runtime_fields"})
-                    result = await coordinator.async_dispatch_state(reaction, preview=preview)
+                    result = await coordinator.async_dispatch_state(
+                        reaction, preview=preview, social=bool(call.context.user_id)
+                    )
                 else:
                     result = await coordinator.async_dispatch_reaction(
-                        reaction, flat=flat, preview=preview
+                        reaction, flat=flat, preview=preview, social=bool(call.context.user_id)
                     )
             except ReactionValidationError as err:
                 raise ServiceValidationError(
@@ -248,8 +250,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
             preview = bool(call.data.get(ATTR_PREVIEW, False))
             allow_fallback = bool(call.data.get(ATTR_FALLBACK, True))
             now = dt_util.now()
-            await coordinator.async_evolve_personality(now.timestamp())
             facts = coordinator.personality_facts(now)
+            await coordinator.async_evolve_personality(now.timestamp(), facts)
             settings = _effective_ai_settings(coordinator.config, call.data)
             if settings is None and not allow_fallback:
                 raise ServiceValidationError(
@@ -462,14 +464,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 try:
                     if protocol == "v2-state":
                         result = await coordinator.async_dispatch_state(
-                            decision["state"], preview=dry_run
+                            decision["state"], preview=dry_run, social=bool(call.context.user_id)
                         )
                     else:
                         reaction = decision.get("legacy_reaction") or state_to_reaction(
                             decision["state"], caps
                         )
                         result = await coordinator.async_dispatch_reaction(
-                            reaction, preview=dry_run
+                            reaction, preview=dry_run, social=bool(call.context.user_id)
                         )
                         if dry_run:
                             result["state"] = decision["state"]

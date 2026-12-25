@@ -34,7 +34,7 @@ fn digits(
     }
 }
 
-fn glass(room: Room, tick: u8, x: usize, out: &mut [u16]) {
+fn glass(room: Room, date: &[u8; 10], tick: u8, x: usize, out: &mut [u16]) {
     let panorama = room.theme == Theme::Retreat;
     let (pane, top, height) = if panorama {
         (x * 126 / 480, 48, 133)
@@ -47,6 +47,7 @@ fn glass(room: Room, tick: u8, x: usize, out: &mut [u16]) {
     let id = usize::from(room.phase.min(4)) * 8 + weather::base(room.weather);
     let view = if panorama { ALPINE_VIEW } else { WINDOW };
     view.column(false, id, pane).decode(&mut line[22..]);
+    super::sky::paint(room, date, pane, &mut line);
     if room.weather.windy() {
         storm::clouds(pane, usize::from(tick) * 6, false, panorama, &mut line);
     }
@@ -89,7 +90,7 @@ pub(super) fn backdrop(room: Room, d: &Data, x: usize, out: &mut [u16]) {
     };
     asset.column(false, mode, x).decode(&mut out[52..276]);
     if room.theme != Theme::Sign {
-        glass(room, d.weather_tick, x, out);
+        glass(room, &d.date, d.weather_tick, x, out);
     }
 }
 fn start_time(d: &Data) -> [u8; 5] {
@@ -243,6 +244,9 @@ pub(super) fn changes(theme: Theme, a: &Data, b: &Data, dirty: &mut DirtyColumns
         if *old != new {
             mark(14 + i * 11..25 + i * 11);
         }
+    }
+    if a.date != b.date {
+        mark(0..480);
     }
     if a.climate != b.climate || a.wan != b.wan {
         mark(0..480);

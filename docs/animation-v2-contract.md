@@ -135,3 +135,26 @@ Summer looks require at least 24 °C outside and are excluded in local winter
 requires the configured heat signal or indoor threshold. The weather widget
 and room scenery continue using their original readings. Seasonal hats
 replace random headwear, including during naps and weather interludes.
+
+## Paul and idle scenes
+
+Home Assistant owns long-term preferences and needs. Firmware advertises
+`pet_needs_v1` to opt in. The existing final duration segment may then carry
+`b60~0f87a`. Each hex digit encodes one value from 0 to 15, in order of hunger,
+fatigue, happiness, curiosity and boredom. Legacy panels receive only `b60`.
+
+The 204 response can include `X-Paul-Events`, three consecutive eight-digit
+hex counters for successful petting, visible idle meals and visible idle naps.
+The first sample establishes a baseline. Duplicate samples and resets grant
+no rewards. Events before the first sample are intentionally ignored.
+
+The panel draws eligible actions and accessories separately without replacement.
+A scene may branch mid-motion while keeping its outfit. Context overrides idle
+choices, including during meetings. For replay in host tests, preserve the
+starting engine state, elapsed times, context changes and random inputs.
+The debug seed alone cannot reconstruct earlier draws.
+
+Run the host gameplay test for thirty simulated days and interruption coverage.
+The panel idle tests compare rendered variants. The buffered display benchmark
+models LCD traffic for repeated identical pixels. It does not measure SPI timing.
+Production still sends a continuous full frame when visible pixels change.

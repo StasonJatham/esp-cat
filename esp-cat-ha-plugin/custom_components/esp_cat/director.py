@@ -37,7 +37,6 @@ if TYPE_CHECKING or __package__:
         RUNTIME_KEYS,
         AnimationValidationError,
         normalize_runtime_state,
-        select_animation,
     )
 else:
     from capabilities import (
@@ -49,7 +48,6 @@ else:
         RUNTIME_KEYS,
         AnimationValidationError,
         normalize_runtime_state,
-        select_animation,
     )
 if TYPE_CHECKING or __package__:
     from .director_context import MAX_CONTEXT_CHARS as MAX_CONTEXT_CHARS
@@ -165,6 +163,14 @@ class DirectorCache:
         self._entries.clear()
 
 
+def select_action(action: str, emotion: str, caps: Mapping[str, Any]) -> str:
+    actions = tuple(caps.get("actions") or caps.get("animations", ()))
+    for candidate in (action, EMOTION_TO_ACTION.get(emotion, "idle"), emotion, "idle"):
+        if candidate != "auto" and candidate in actions:
+            return candidate
+    return str(actions[0]) if actions else "idle"
+
+
 def _legacy_to_state(
     raw: Mapping[str, Any], caps: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -189,18 +195,7 @@ def _legacy_to_state(
         )
     except ReactionValidationError as err:
         raise DirectorError("invalid_reaction", str(err)) from err
-    animations = tuple(caps.get("actions") or caps.get("animations", ()))
-    action = reaction["action"]
-    if action == "auto" or action not in animations:
-        candidate = EMOTION_TO_ACTION.get(reaction["emotion"], "idle")
-        if candidate in animations:
-            action = candidate
-        elif reaction["emotion"] in animations:
-            action = reaction["emotion"]
-        elif "idle" in animations:
-            action = "idle"
-        else:
-            action = animations[0] if animations else "idle"
+    action = select_action(reaction["action"], reaction["emotion"], caps)
     state_input: dict[str, Any] = {
         "version": 2,
         "emotion": reaction["emotion"],
@@ -395,9 +390,9 @@ def deterministic_fallback(
     caps: Mapping[str, Any],
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    animations = tuple(caps.get("animations", ()))
     emotions = tuple(caps.get("emotions", ()))
     metrics = personality.metrics
+    hunger, tired, happy, curious, bored = personality.idle_needs()
     stock_up = bool(facts.get("stock_up"))
     raw_stock_name = facts.get("stock_name")
     stock_name = raw_stock_name if isinstance(raw_stock_name, str) else ""
@@ -533,7 +528,7 @@ def deterministic_fallback(
                 "weight": 6,
             }
         )
-    if night:
+    if night or tired >= 60:
         candidates.append(
             {
                 "emotion": "sleepy",
@@ -542,21 +537,18 @@ def deterministic_fallback(
                 "bubble": {"type": "thought", "icon": "zzz", "text": "zzz"},
                 "effects": [{"type": "zzz", "intensity": 30, "duration_ms": 4000}],
                 "tracks": [{"target": "body", "motion": "sway", "repeat": 1, "speed": 60}],
-                "weight": 7,
+                "weight": max(8 if night else 0, tired * 0.12),
             }
         )
-    if metrics["fatigue"] >= 70 or metrics["energy"] <= 25:
+    if bored >= 55 and tired < 65:
         candidates.append(
             {
-                "emotion": "sleepy",
-                "action": "sleep",
-                "face": {"eyes": "closed", "mouth": "neutral", "ears": "folded", "gaze": "center"},
-                "bubble": {"type": "thought", "icon": "zzz", "text": "zzz"},
-                "tracks": [{"target": "body", "motion": "sway", "repeat": 1, "speed": 55}],
-                "weight": 7 + (metrics["fatigue"] - 70) * 0.1,
+                "emotion": "excited",
+                "action": "dance",
+                "weight": bored * 0.12 - tired * 0.03,
             }
         )
-    if metrics["hunger"] >= 65:
+    if hunger >= 60:
         candidates.append(
             {
                 "emotion": "hungry",
@@ -565,7 +557,7 @@ def deterministic_fallback(
                 "look": {"mouth_item": "cookie"},
                 "bubble": {"type": "thought", "icon": "fish", "text": "snack"},
                 "tracks": [{"target": "paw_right", "motion": "wave", "repeat": 2}],
-                "weight": 6 + (metrics["hunger"] - 65) * 0.1,
+                "weight": hunger * 0.12,
             }
         )
     if parcel or user_interaction or metrics["social_engagement"] >= 65:
@@ -582,7 +574,7 @@ def deterministic_fallback(
                 "weight": 6,
             }
         )
-    if metrics["curiosity"] >= 55 or metrics["boredom"] >= 55 or guard:
+    if curious >= 55 or bored >= 55 or guard:
         candidates.append(
             {
                 "emotion": "curious",
@@ -593,39 +585,35 @@ def deterministic_fallback(
                     {"target": "head", "motion": "tilt", "repeat": 2, "speed": 95},
                     {"target": "tail", "motion": "sway", "repeat": 2},
                 ],
-                "weight": 5 + metrics["curiosity"] * 0.03 + metrics["boredom"] * 0.02,
+                "weight": 5 + curious * 0.03 + bored * 0.02,
             }
         )
     candidates.append(
         {
-            "emotion": "happy" if metrics["happiness"] >= 55 else "neutral",
+            "emotion": "happy" if happy >= 55 else "neutral",
             "action": "idle",
             "face": {"eyes": "open", "mouth": "smile", "ears": "upright", "gaze": "center"},
             "tracks": [{"target": "tail", "motion": "sway", "repeat": 1, "speed": 80}],
             "weight": 3,
         }
     )
-    scored: list[tuple[float, int, dict[str, Any]]] = []
-    for index, candidate in enumerate(candidates):
+    now_ts = float(facts.get("now_ts", 0))
+
+    def utility(candidate: dict[str, Any]) -> float:
         candidate_action = str(candidate["action"])
         weight = float(candidate.get("weight", 0))
         weight -= personality.recent_penalty(candidate_action) * 14.0
-        if personality.is_action_cooling(candidate_action, float(facts.get("now_ts", 0)), 4000):
+        if now_ts > 0 and personality.is_action_cooling(candidate_action, now_ts, 4000):
             weight -= 20.0
-        scored.append((weight, -index, candidate))
-    scored.sort(reverse=True)
-    chosen = scored[0][2]
-    action = str(chosen["action"])
-    if action not in animations:
-        action = select_animation(action, str(chosen["emotion"]), caps)
+        return weight
+
+    chosen = max(candidates, key=utility)
+    action = select_action(str(chosen["action"]), str(chosen["emotion"]), caps)
     emotion = str(chosen["emotion"])
     if emotion not in emotions:
         emotion = "happy" if "happy" in emotions else (emotions[0] if emotions else "neutral")
     intensity_base = (
-        45
-        + (metrics["happiness"] - 50) * 0.25
-        - (metrics["fatigue"] - 30) * 0.15
-        + (metrics["energy"] - 50) * 0.1
+        45 + (happy - 50) * 0.25 - (metrics["fatigue"] - 30) * 0.15 + (metrics["energy"] - 50) * 0.1
     )
     intensity = max(20, min(90, round(intensity_base)))
     bubble_spec = chosen.get("bubble")
@@ -737,9 +725,7 @@ def deterministic_fallback(
         fallback_emotion = (
             "neutral" if "neutral" in emotions else (emotions[0] if emotions else "neutral")
         )
-        fallback_action = (
-            "idle" if "idle" in animations else (animations[0] if animations else "idle")
-        )
+        fallback_action = select_action("idle", fallback_emotion, caps)
         state = normalize_runtime_state(
             {"version": 2, "emotion": fallback_emotion, "action": fallback_action},
             caps,

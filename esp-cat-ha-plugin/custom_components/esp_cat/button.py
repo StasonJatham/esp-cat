@@ -40,7 +40,7 @@ class ESPCatReaction(ESPCatEntity, ButtonEntity):
     async def async_press(self) -> None:
         try:
             result = await self._coordinator.async_dispatch_reaction(
-                {"action": self._action, "emotion": REACTIONS[self._action]}
+                {"action": self._action, "emotion": REACTIONS[self._action]}, social=True
             )
         except PanelError as err:
             raise panel_error(err, self._coordinator.host_port) from err

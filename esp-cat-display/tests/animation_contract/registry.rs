@@ -256,6 +256,7 @@ fn generated_registry_caps_match_compiled_tables_and_bounds() {
         "office_v1",
         "idle_v1",
         "weather_fx_v1",
+        "pet_needs_v1",
         "quote_label_v1",
         "quote_pct_v2",
     ] {

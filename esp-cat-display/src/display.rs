@@ -110,6 +110,8 @@ impl Panel {
         dirty: crate::screen::DirtyColumns,
         visitor: Option<(&[u8], crate::state::visitor::Format)>,
         overlay: &Overlay,
+        full: bool,
+        progress_changed: bool,
     ) -> (usize, u64, u64) {
         let (data, day, frame, widgets) = (&view.data, view.day, view.frame, &view.widgets);
         let mut strip = [0u16; 320 * 6];
@@ -118,18 +120,24 @@ impl Panel {
         let layout = view.video_layout();
         let buffered = self.buffered(view, overlay) && visitor.is_none();
         let mut fill = 0;
+        let mut window = dirty;
         if buffered {
             let t = embassy_time::Instant::now();
-            self.pet.update_room(view, dirty, &mut self.pixels);
+            window = self
+                .pet
+                .update_room(view, dirty, &mut self.pixels, &mut strip[..320], full);
             fill = t.elapsed().as_micros();
+        }
+        if progress_changed {
+            for x in crate::screen::UPDATE_LEFT..474 {
+                window.set(x);
+            }
+        }
+        if full && window != crate::screen::DirtyColumns::EMPTY {
+            window = crate::screen::DirtyColumns::all();
         }
         let mut active = 0;
         let mut strips = 0;
-        let window = if buffered {
-            crate::screen::DirtyColumns::all()
-        } else {
-            dirty
-        };
         if let Some(range) = window.single_window() {
             let start_column = range.start * crate::screen::STRIP_COLUMNS;
             let end_column = range.end * crate::screen::STRIP_COLUMNS - 1;
@@ -224,6 +232,8 @@ impl Panel {
                 crate::screen::DirtyColumns::all(),
                 None,
                 &Overlay::EMPTY,
+                true,
+                false,
             )
             .await;
         if frame.index != 0 {
@@ -318,28 +328,29 @@ impl Panel {
             ),
             None => crate::screen::DirtyColumns::all(),
         };
-        if state.progress != self.progress {
-            state.progress = self.progress;
-            for x in crate::screen::UPDATE_LEFT..474 {
-                dirty.set(x);
-            }
-        }
+        let progress_changed = state.progress != self.progress;
+        state.progress = self.progress;
         let composed = self.pet.prepare(
             &next,
             composition.filter(|_| overlay.message.is_none()),
             &mut dirty,
         );
-        if dirty == crate::screen::DirtyColumns::EMPTY {
+        if !progress_changed && dirty == crate::screen::DirtyColumns::EMPTY {
             #[cfg(feature = "debug-api")]
             crate::debug::record_skipped_redraw();
             state.prev = Some(next);
             self.light.set_high();
             return false;
         }
-        if state.full && !buffered {
-            dirty = crate::screen::DirtyColumns::all();
+        let (strips, fill, active) = self
+            .draw(&next, dirty, visitor, overlay, state.full, progress_changed)
+            .await;
+        if strips == 0 {
+            #[cfg(feature = "debug-api")]
+            crate::debug::record_skipped_redraw();
+            state.prev = Some(next);
+            return false;
         }
-        let (strips, fill, active) = self.draw(&next, dirty, visitor, overlay).await;
         #[cfg(feature = "debug-api")]
         crate::debug::record_render(
             now.elapsed().as_micros().min(u32::MAX as u64) as u32,

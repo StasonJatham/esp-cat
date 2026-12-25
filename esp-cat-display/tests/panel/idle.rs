@@ -18,7 +18,7 @@ fn idle_interludes_use_daypart_meals_and_preserve_the_seasonal_hat_slot() {
     for hour in [7, 15, 19] {
         let c = ctx(hour);
         let mut dishes = Vec::new();
-        for seed in 0..256 {
+        for seed in 0..1024 {
             let mut e = Engine::new(c, 0);
             e.advance(c, 20_000, seed);
             let Some(scene) = e.idle_scene() else {
@@ -395,4 +395,181 @@ fn idle_gestures_vary_within_a_scene_without_changing_clothes() {
     assert_eq!(scenes, 100);
     assert!(starts.len() >= 50);
     assert!(both <= 10);
+}
+
+#[test]
+fn idle_action_bags_are_complete_even_with_constant_entropy() {
+    for seed in [42, 1, 0, 12345, u32::MAX] {
+        let c = ctx(15);
+        let mut engine = Engine::new(c, 0);
+        let mut bag = Vec::new();
+        let mut wave_glasses = Vec::new();
+        let mut count = 0;
+        let mut previous = None;
+        for _ in 0..40_000 {
+            let old = engine.frame.id;
+            engine.advance(c, engine.due, seed);
+            if old != Id::Work || engine.idle_scene().is_none() {
+                continue;
+            }
+            let id = engine.frame.id;
+            assert_ne!(previous, Some(id), "seed={seed} scene={count}");
+            assert!(
+                !bag.contains(&id),
+                "seed={seed} scene={count} bag={bag:?} duplicate={id:?}"
+            );
+            if id == Id::ReactWave {
+                let glasses = engine.idle_scene().unwrap().glasses;
+                assert!(
+                    !wave_glasses.contains(&glasses),
+                    "seed={seed} scene={count} glasses={glasses:?}"
+                );
+                wave_glasses.push(glasses);
+                if wave_glasses.len() == 5 {
+                    wave_glasses.clear();
+                }
+            }
+            previous = Some(id);
+            bag.push(id);
+            count += 1;
+            if bag.len() == 11 {
+                bag.clear();
+            }
+            if count == 110 {
+                break;
+            }
+        }
+        assert_eq!(count, 110, "seed={seed}");
+    }
+}
+
+#[test]
+fn wardrobe_slots_mix_and_gestures_keep_paws_attached() {
+    let c = Context {
+        signals: Context::SUN,
+        ..ctx(15)
+    };
+    let mut crown = Vec::new();
+    let mut bare = Vec::new();
+    let mut reaches = 0;
+    for seed in 0..100_000 {
+        let mut engine = Engine::new(c, 0);
+        engine.advance(c, 20_000, seed);
+        let id = engine.frame.id;
+        let Some(scene) = engine.idle_scene() else {
+            continue;
+        };
+        if matches!(id, Id::Sleep | Id::Lunch | Id::ReactDrink) {
+            assert!(!scene.scarf);
+            continue;
+        }
+        match scene.hat {
+            Hat::Crown => crown.push(scene.glasses),
+            Hat::None => bare.push(scene.glasses),
+            _ => {}
+        }
+        let poses = [0, 1, 2, 3].map(|index| scene.pose(Frame { id, index }, false));
+        for p in poses {
+            assert!(p.paw_l == 0 || p.paw_r == 0, "seed={seed} id={id:?}");
+            assert!(
+                p.stretch == 0 || p.paw_l + p.paw_r == 0,
+                "seed={seed} id={id:?}"
+            );
+            for side in [-1, 1] {
+                let (x, y) = p.paw_anchor(side);
+                assert!(
+                    (9..=23).contains(&x) && (15..=21).contains(&(y - p.y)),
+                    "seed={seed} id={id:?}"
+                );
+            }
+            assert!(
+                (-2..=9).contains(&(p.tail + p.tail_curl)),
+                "seed={seed} id={id:?}"
+            );
+            assert!(
+                (19..=21).contains(&p.head_origin().0),
+                "seed={seed} id={id:?}"
+            );
+        }
+        if id == Id::ReactCurious && poses[2].eyes == Eyes::Wide {
+            reaches += 1;
+            assert!(poses[1].head_origin().1 > poses[0].head_origin().1);
+            assert!(poses[2].paw_l + poses[2].paw_r > 0);
+            assert_eq!(poses[3].paw_l + poses[3].paw_r, 0);
+            assert_eq!(poses[3].head_origin(), poses[0].head_origin());
+        }
+    }
+    assert!(reaches > 0);
+    for glasses in [
+        Glasses::None,
+        Glasses::Round,
+        Glasses::Hearts,
+        Glasses::Nerd,
+        Glasses::Monocle,
+        Glasses::Shades,
+    ] {
+        assert!(
+            crown.contains(&glasses) && bare.contains(&glasses),
+            "{glasses:?}"
+        );
+    }
+}
+
+#[test]
+fn needs_bias_opening_actions_without_forcing_them() {
+    let c = ctx(15);
+    for (slot, expected) in [
+        Id::Lunch,
+        Id::Sleep,
+        Id::ReactDance,
+        Id::ReactCurious,
+        Id::ReactJump,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let count = |level| {
+            let mut needs = [0; 5];
+            needs[slot] = level;
+            (0..512)
+                .filter(|&seed| {
+                    let mut e = Engine::new(c, 0);
+                    e.set_needs(Some(needs));
+                    e.advance(c, 20_000, seed);
+                    e.frame.id == expected
+                })
+                .count()
+        };
+        let neutral = count(0);
+        let elevated = count(100);
+        assert!(
+            neutral > 0 && elevated > neutral * 2 && elevated < 512,
+            "{expected:?} neutral={neutral} elevated={elevated}"
+        );
+    }
+}
+
+#[test]
+fn scene_seed_replays_the_full_interlude_despite_new_entropy() {
+    let c = ctx(15);
+    for seed in 0..64 {
+        let mut a = Engine::new(c, 0);
+        a.advance(c, 20_000, seed);
+        let Some(recorded) = a.scene_seed() else {
+            continue;
+        };
+        assert_eq!(recorded, seed);
+        let mut b = Engine::new(c, 0);
+        b.advance(c, 20_000, recorded);
+        while a.idle_scene().is_some() {
+            assert_eq!(
+                (a.due, a.frame, a.idle_scene()),
+                (b.due, b.frame, b.idle_scene()),
+                "seed={seed}"
+            );
+            a.advance(c, a.due, 0);
+            b.advance(c, b.due, u32::MAX);
+        }
+        assert!(b.scene_seed().is_none());
+    }
 }

@@ -1,5 +1,6 @@
+mod gear;
 mod motion;
-use super::{Context, Engine, Frame, Id, art::*};
+use super::{Context, Engine, Feelings, Frame, Id, art::*};
 use crate::animation::Composition;
 
 pub(super) const ACTIONS: &[Id] = &[
@@ -18,19 +19,44 @@ pub(super) const ACTIONS: &[Id] = &[
 
 const _: () = assert!(ACTIONS.len() < u16::BITS as usize);
 
-fn draw(used: &mut u16, allowed: u16, seed: u32) -> Option<usize> {
+fn stream(random: u32, slot: u32) -> u32 {
+    let n = random.wrapping_add(slot.wrapping_mul(0x9e3779b9));
+    let n = (n ^ (n >> 16)).wrapping_mul(0x7feb352d);
+    let n = (n ^ (n >> 15)).wrapping_mul(0x846ca68b);
+    n ^ (n >> 16)
+}
+
+fn draw(used: &mut u16, allowed: u16, seed: u32, weight: impl Fn(usize) -> u32) -> usize {
     let mut choices = allowed & !*used;
-    if choices.count_ones() < 3 {
+    if choices == 0 {
         *used = 0;
         choices = allowed;
     }
-    let skip = seed.checked_rem(choices.count_ones())?;
-    for _ in 0..skip {
+    let mut total = 0;
+    let mut selected = 0;
+    while choices != 0 {
+        let index = choices.trailing_zeros() as usize;
         choices &= choices - 1;
+        let w = weight(index);
+        total += w;
+        if stream(seed, index as u32) % total < w {
+            selected = index;
+        }
     }
-    let index = choices.trailing_zeros();
-    *used |= 1 << index;
-    Some(index as usize)
+    *used |= 1 << selected;
+    selected
+}
+
+fn weight(id: Id, feelings: Feelings) -> u32 {
+    let need = match id {
+        Id::Lunch => feelings.hungry,
+        Id::Sleep | Id::ReactRelaxed => feelings.tired,
+        Id::ReactCurious | Id::ReactSurprised => feelings.curious,
+        Id::ReactDance | Id::ReactWave => feelings.happy,
+        Id::ReactJump => feelings.bored,
+        _ => 0,
+    };
+    1 + u32::from(need) / 20
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,6 +67,7 @@ pub struct IdleScene {
     pub eyes: Eyes,
     pub scarf: bool,
     motion: motion::Motion,
+    pub beat: Id,
 }
 
 pub(super) fn bonus_glasses(id: Id, random: u32) -> Glasses {
@@ -59,54 +86,33 @@ pub(super) fn bonus_glasses(id: Id, random: u32) -> Glasses {
 }
 
 impl IdleScene {
-    fn new(id: Id, c: Context, random: u32, style: usize) -> Self {
-        let meal = id == Id::Lunch;
-        let nap = id == Id::Sleep;
-        let warm = c.has(Context::WARM | Context::HOT | Context::SUN);
-        let dish = meal.then(|| Dish::snack(c.hour, random));
-        let hat = match (random >> 8) % 8 {
-            _ if nap => Hat::None,
-            0..=2 if meal => Hat::Chef,
-            0 => Hat::Beret,
-            1 => Hat::Crown,
-            2 => Hat::Wizard,
-            3 if !warm => Hat::Beanie,
-            _ => Hat::None,
-        };
-        let glasses = match style % 4 {
-            _ if nap || meal => Glasses::None,
-            1 => Glasses::Nerd,
-            2 => Glasses::Round,
-            3 if c.summer_outfit(Context::SUN) => Glasses::Shades,
-            3 => Glasses::Hearts,
-            _ => Glasses::None,
-        };
-        let eyes = if nap {
-            Eyes::Closed
-        } else if style & 4 != 0 {
-            Eyes::Happy
-        } else if random & 1 == 0 {
-            Eyes::Half
-        } else {
-            Eyes::Open
-        };
+    fn new(id: Id, c: Context, random: u32, styles: &mut u16) -> Self {
+        let gear = gear::Wardrobe::new(c);
         Self {
-            dish,
-            motion: motion::Motion::new(random),
-            hat,
-            glasses,
-            eyes,
-            scarf: !nap && !meal && !warm && id != Id::ReactDrink && random & 0x80 != 0,
+            beat: id,
+            dish: (id == Id::Lunch).then(|| Dish::snack(c.hour, stream(random, 1))),
+            hat: gear.hat(id, stream(random, 2)),
+            glasses: gear.glasses(id, styles, stream(random, 3)),
+            eyes: match stream(random, 4) % 4 {
+                _ if id == Id::Sleep => Eyes::Closed,
+                0 => Eyes::Half,
+                1 => Eyes::Happy,
+                _ => Eyes::Open,
+            },
+            scarf: gear.scarf(id, stream(random, 5)),
+            motion: motion::Motion::new(stream(random, 6)),
         }
     }
 
     pub(super) fn compatible(self, c: Context) -> bool {
-        let warm = c.has(Context::WARM | Context::HOT | Context::SUN);
-        !(warm && (self.scarf || self.hat == Hat::Beanie))
-            && (self.glasses != Glasses::Shades || c.summer_outfit(Context::SUN))
+        gear::Wardrobe::new(c).fits(self)
     }
 
     pub fn pose(self, frame: Frame, seasonal: bool) -> Pose {
+        let frame = Frame {
+            id: self.beat,
+            ..frame
+        };
         let f = usize::from(frame.index);
         let mut p = frame.id.pose(f);
         if frame.id == Id::Sleep {
@@ -157,22 +163,26 @@ impl Engine {
         if !matches!(selected, None | Some(Id::Hearts | Id::Chase)) {
             return selected;
         }
-        let seed = random.wrapping_mul(0x9e3779b9).rotate_right(16);
-        if selected.is_some() && selected != self.last_bonus && seed < u32::MAX / 7 {
+        if selected.is_some()
+            && !matches!(self.last_bonus, Some(Id::Hearts | Id::Chase))
+            && stream(random, 7) < u32::MAX / 7
+        {
             return selected;
         }
         let mut allowed = (1 << ACTIONS.len()) - 1;
         if let Some(i) = ACTIONS.iter().position(|&id| Some(id) == self.last_bonus) {
             allowed &= !(1 << i);
         }
-        let index = draw(&mut self.idle_actions, allowed, seed)?;
+        let feelings = self.idle_feelings();
+        let index = draw(&mut self.idle_actions, allowed, stream(random, 8), |i| {
+            weight(ACTIONS[i], feelings)
+        });
         let id = ACTIONS[index];
-        let style = draw(&mut self.idle_styles[index], 0xff, seed.rotate_left(11))?;
         self.idle = Some(IdleScene::new(
             id,
             self.context,
-            seed.rotate_left(19),
-            style,
+            random,
+            &mut self.idle_styles[index],
         ));
         Some(id)
     }

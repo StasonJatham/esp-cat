@@ -209,6 +209,7 @@ async fn main(spawner: Spawner) -> ! {
     let mut poll_touch = Instant::now();
     let mut contact = esp_cat::notice::Touch::default();
     let mut last_clip = engine.frame.id;
+    let mut observed = None;
     loop {
         let (watching, showing, poll) = net::PRESENTATION.lock(|q| {
             let panel = q.borrow();
@@ -275,7 +276,28 @@ async fn main(spawner: Spawner) -> ! {
                     last_clip = engine.frame.id;
                     debug!("pet clip {}", last_clip.name());
                 }
-                show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                let visible = show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                let scene = engine.scene_seed();
+                if scene != observed {
+                    observed = None;
+                    if visible && scene.is_some() {
+                        let counter = match engine.frame.id {
+                            pet::Id::Lunch => Some(&net::MEALS),
+                            pet::Id::Sleep => Some(&net::NAPS),
+                            _ => None,
+                        };
+                        if let Some(counter) = counter {
+                            counter.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                        }
+                        #[cfg(feature = "debug-api")]
+                        debug!(
+                            "idle {} seed {}",
+                            engine.frame.id.name(),
+                            scene.unwrap_or_default()
+                        );
+                        observed = scene;
+                    }
+                }
                 #[cfg(feature = "debug-api")]
                 debug_sync(now, &view, &engine);
                 continue;
@@ -313,6 +335,7 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 let old_frame = engine.frame;
                 engine.set_bonus_seconds(next.bonus_seconds);
+                engine.set_needs(next.needs);
                 engine.sync(next.context(), now);
                 if engine.frame.id != last_clip {
                     last_clip = engine.frame.id;
@@ -438,7 +461,9 @@ async fn main(spawner: Spawner) -> ! {
                         if engine.touch(view.context(), now) {
                             last_tap = Instant::now();
                             debug!("pet touch");
-                            show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                            if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
+                                net::TAPS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                            }
                             #[cfg(feature = "debug-api")]
                             debug_show(now, &view, &engine, event_start);
                         }

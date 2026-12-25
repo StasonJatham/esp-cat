@@ -31,6 +31,18 @@ PERSONALITY_TRAITS: tuple[str, ...] = (
     "mischievous",
     "fluffy orange pixel cat",
 )
+ACTION_PREFERENCE = {
+    "dance": "play",
+    "jump": "play",
+    "celebrate": "play",
+    "sleep": "rest",
+    "eat": "food",
+    "drink": "food",
+    "purr": "affection",
+    "wave": "affection",
+    "look": "curiosity",
+}
+DEFAULT_PREFERENCES = dict.fromkeys(ACTION_PREFERENCE.values(), 50.0)
 ACTION_ENERGY_COST: dict[str, float] = {
     "dance": 6.0,
     "jump": 7.0,
@@ -73,7 +85,7 @@ def clamp_metric(value: object, default: float) -> float:
         return default
     if not math.isfinite(number):
         return default
-    return round(max(0.0, min(100.0, number)), 2)
+    return max(0.0, min(100.0, number))
 
 
 def _safe_int(value: object, default: int = 0) -> int:
@@ -115,6 +127,7 @@ class PersonalityState:
         self,
         metrics: Mapping[str, object] | None = None,
         *,
+        preferences: Mapping[str, object] | None = None,
         last_updated: float = 0.0,
         last_interaction: float = 0.0,
         recent_actions: list[str] | None = None,
@@ -127,6 +140,10 @@ class PersonalityState:
             for name in METRIC_NAMES:
                 if name in metrics:
                     self.metrics[name] = clamp_metric(metrics[name], DEFAULT_METRICS[name])
+        self.preferences = dict(DEFAULT_PREFERENCES)
+        if isinstance(preferences, Mapping):
+            for key, default in DEFAULT_PREFERENCES.items():
+                self.preferences[key] = clamp_metric(preferences.get(key), default)
         self.last_updated = last_updated if last_updated > 0 else 0.0
         self.last_interaction = last_interaction if last_interaction > 0 else 0.0
         self.recent_actions: list[str] = [
@@ -170,6 +187,9 @@ class PersonalityState:
             metrics = {name: data.get(name) for name in METRIC_NAMES if name in data}
         return cls(
             metrics if isinstance(metrics, Mapping) else None,
+            preferences=data.get("preferences")
+            if isinstance(data.get("preferences"), Mapping)
+            else None,
             last_updated=_safe_float(data.get("last_updated")) or 0.0,
             last_interaction=_safe_float(data.get("last_interaction")) or 0.0,
             recent_actions=data.get("recent_actions")
@@ -189,7 +209,8 @@ class PersonalityState:
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": PERSONALITY_VERSION,
-            "metrics": {name: round(self.metrics[name], 2) for name in METRIC_NAMES},
+            "preferences": dict(self.preferences),
+            "metrics": dict(self.metrics),
             "last_updated": round(self.last_updated, 3),
             "last_interaction": round(self.last_interaction, 3),
             "recent_actions": list(self.recent_actions[-MAX_RECENT:]),
@@ -202,6 +223,7 @@ class PersonalityState:
 
     def snapshot(self) -> dict[str, Any]:
         return {
+            "preferences": dict(self.preferences),
             "metrics": {name: round(self.metrics[name], 2) for name in METRIC_NAMES},
             "recent_actions": list(self.recent_actions),
             "recent_interactions": [dict(item) for item in self.recent_interactions],
@@ -211,6 +233,7 @@ class PersonalityState:
         }
 
     def reset(self, now_ts: float = 0.0) -> None:
+        self.preferences = dict(DEFAULT_PREFERENCES)
         self.metrics = dict(DEFAULT_METRICS)
         self.last_updated = now_ts if now_ts > 0 else 0.0
         self.last_interaction = 0.0
@@ -228,7 +251,7 @@ class PersonalityState:
 
     def _clamp_all(self) -> None:
         for name in METRIC_NAMES:
-            self.metrics[name] = round(max(0.0, min(100.0, self.metrics[name])), 3)
+            self.metrics[name] = max(0.0, min(100.0, self.metrics[name]))
 
     def evolve(self, now_ts: float, facts: Mapping[str, object] | None = None) -> bool:
         if now_ts <= 0:
@@ -237,7 +260,7 @@ class PersonalityState:
             self.last_updated = now_ts
             return False
         delta = now_ts - self.last_updated
-        if delta <= 0:
+        if delta < 1:
             return False
         minutes = min(delta, 86400.0) / 60.0
         self.last_updated = now_ts
@@ -253,37 +276,38 @@ class PersonalityState:
         guard = bool(data.get("guard"))
         stock_up = bool(data.get("stock_up"))
         active_events = any((meeting, door, parcel, rain, stock_up))
-        self.metrics["energy"] += minutes * (-0.04 if not night else 0.03)
+        old_energy = self.metrics["energy"]
+        rate = (0.03 if night else -0.04) - 0.03 * meeting + 0.04 * (coffee - hot)
+        self.metrics["energy"] += minutes * rate
+        tired_minutes = minutes if old_energy < 35 else 0.0
+        if rate:
+            crossing = max(0.0, min(minutes, (35 - old_energy) / rate))
+            tired_minutes = crossing if rate > 0 else minutes - crossing
+        self.metrics["fatigue"] += minutes * 0.02 + tired_minutes * 0.03
         self.metrics["hunger"] += minutes * 0.08
-        self.metrics["happiness"] += (55.0 - self.metrics["happiness"]) * min(1.0, 0.01 * minutes)
-        self.metrics["curiosity"] += (
-            -0.02 if not active_events else 0.05 * min(1.0, minutes)
-        ) * minutes
-        self.metrics["fatigue"] += minutes * (0.05 if self.metrics["energy"] < 35 else 0.02)
+        target = 55.0 + 8 * coffee - 3 * cold + 10 * (parcel or stock_up)
+        self.metrics["happiness"] += (target - self.metrics["happiness"]) * -math.expm1(
+            -0.01 * minutes
+        )
+        self.metrics["curiosity"] += minutes * (0.05 if active_events else -0.02)
         self.metrics["boredom"] += minutes * (0.05 if not active_events else -0.08)
         self.metrics["social_engagement"] -= minutes * 0.02
         if night:
             self.metrics["fatigue"] -= minutes * 0.06
             self.metrics["boredom"] += minutes * 0.02
         if meeting:
-            self.metrics["energy"] -= minutes * 0.03
             self.metrics["social_engagement"] -= minutes * 0.04
             self.metrics["boredom"] += minutes * 0.03
         if coffee:
             self.metrics["hunger"] -= minutes * 0.2
-            self.metrics["happiness"] += minutes * 0.08
-            self.metrics["energy"] += minutes * 0.04
         if cold:
-            self.metrics["happiness"] -= minutes * 0.03
             self.metrics["hunger"] += minutes * 0.04
         if hot:
-            self.metrics["energy"] -= minutes * 0.04
             self.metrics["fatigue"] += minutes * 0.04
         if door or parcel or rain:
             self.metrics["curiosity"] += minutes * 0.1
             self.metrics["boredom"] -= minutes * 0.1
         if parcel or stock_up:
-            self.metrics["happiness"] += minutes * 0.1
             self.metrics["social_engagement"] += minutes * 0.05
         if guard:
             self.metrics["social_engagement"] -= minutes * 0.06
@@ -316,8 +340,28 @@ class PersonalityState:
             self.environment = safe_env
         return True
 
-    def observe_interaction(self, action: str, emotion: str, now_ts: float) -> None:
+    def observe_pet(self, touches: int, meals: int, naps: int, now_ts: float) -> None:
+        for _ in range(min(touches, MAX_RECENT)):
+            self.observe_interaction("purr", "loved", now_ts)
+        self.metrics["hunger"] -= 12 * max(0, min(100, meals))
+        self.metrics["energy"] += 8 * max(0, min(100, naps))
+        self.metrics["fatigue"] -= 4 * max(0, min(100, naps))
+        self._clamp_all()
+
+    def observe_interaction(
+        self, action: str, emotion: str, now_ts: float, *, social: bool = True
+    ) -> None:
         action_name = str(action)[:32]
+        self.recent_actions.append(action_name)
+        self.recent_actions = self.recent_actions[-MAX_RECENT:]
+        self.mark_action_cooldown(action_name, now_ts)
+        if not social:
+            return
+        preference = ACTION_PREFERENCE.get(action_name)
+        if preference:
+            for name, value in self.preferences.items():
+                target = 100.0 if preference == name else 50.0
+                self.preferences[name] = round(value + (target - value) * 0.02, 2)
         emotion_name = str(emotion)[:32]
         self.metrics["social_engagement"] += 8.0
         self.metrics["boredom"] -= 10.0
@@ -327,7 +371,7 @@ class PersonalityState:
         self.metrics["fatigue"] += max(0.0, cost)
         if action_name == "eat":
             self.metrics["hunger"] -= 12.0
-        elif action_name in ("drink", "purr"):
+        elif action_name == "drink":
             self.metrics["hunger"] -= 4.0
         elif action_name in ("sleep", "idle"):
             self.metrics["fatigue"] -= 4.0
@@ -335,19 +379,16 @@ class PersonalityState:
             self.metrics["curiosity"] += 3.0
         self._clamp_all()
         self.last_interaction = now_ts if now_ts > 0 else self.last_interaction
-        self.recent_actions.append(action_name)
-        self.recent_actions = self.recent_actions[-MAX_RECENT:]
         self.recent_interactions.append(
             {"action": action_name, "emotion": emotion_name, "ts": round(now_ts, 3)}
         )
         self.recent_interactions = self.recent_interactions[-MAX_RECENT:]
-        self.action_cooldowns[action_name] = now_ts
-        if len(self.action_cooldowns) > 64:
-            items = sorted(self.action_cooldowns.items(), key=lambda item: item[1])[-64:]
-            self.action_cooldowns = dict(items)
 
     def mark_action_cooldown(self, action: str, now_ts: float) -> None:
         self.action_cooldowns[str(action)[:32]] = now_ts
+        if len(self.action_cooldowns) > 64:
+            oldest = min(self.action_cooldowns, key=self.action_cooldowns.__getitem__)
+            del self.action_cooldowns[oldest]
 
     def is_action_cooling(self, action: str, now_ts: float, cooldown_ms: int) -> bool:
         if cooldown_ms <= 0:
@@ -358,15 +399,29 @@ class PersonalityState:
         return (now_ts - last) * 1000 < cooldown_ms
 
     def recent_penalty(self, action: str) -> float:
-        if action not in self.recent_actions:
-            return 0.0
-        last_index = len(self.recent_actions) - 1 - self.recent_actions[::-1].index(action)
-        distance = len(self.recent_actions) - last_index
-        return min(1.0, 0.35 * distance)
+        for distance, previous in enumerate(reversed(self.recent_actions)):
+            if previous == action:
+                return 1.0 / (1 << distance)
+        return 0.0
+
+    def idle_needs(self) -> tuple[int, int, int, int, int]:
+        def adjusted(value: float, preference: str) -> int:
+            bias = (self.preferences[preference] - 50) * 0.2
+            return round(max(0.0, min(100.0, value + bias)))
+
+        metrics = self.metrics
+        return (
+            adjusted(metrics["hunger"], "food"),
+            adjusted(max(metrics["fatigue"], 100 - metrics["energy"]), "rest"),
+            adjusted(metrics["happiness"], "affection"),
+            adjusted(metrics["curiosity"], "curiosity"),
+            adjusted(metrics["boredom"], "play"),
+        )
 
     def prompt_summary(self) -> dict[str, Any]:
         return {
             "traits": list(PERSONALITY_TRAITS),
+            "preferences": dict(self.preferences),
             "metrics": {name: round(self.metrics[name], 1) for name in METRIC_NAMES},
             "recent_actions": list(self.recent_actions[-6:]),
         }

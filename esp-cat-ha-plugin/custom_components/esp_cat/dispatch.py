@@ -29,7 +29,7 @@ from .capabilities import (
 from .const import (
     RETRY_DELAYS,
 )
-from .director import state_to_reaction
+from .director import select_action, state_to_reaction
 from .reaction import (
     ReactionValidationError,
     build_reaction_path,
@@ -49,9 +49,11 @@ class MeetingActiveError(Exception):
     pass
 
 
-async def _observe_interaction(coordinator: ESPCatCoordinator, action: str, emotion: str) -> None:
+async def _observe_interaction(
+    coordinator: ESPCatCoordinator, action: str, emotion: str, *, social: bool
+) -> None:
     now_ts = dt_util.now().timestamp()
-    coordinator.personality.observe_interaction(action, emotion, now_ts)
+    coordinator.personality.observe_interaction(action, emotion, now_ts, social=social)
     await coordinator._save_personality_if_changed()
 
 
@@ -165,9 +167,7 @@ def _reaction_to_state_input(
     coordinator: ESPCatCoordinator, normalized: Mapping[str, Any]
 ) -> dict[str, Any]:
     caps = coordinator.capabilities
-    action = str(normalized["action"])
-    if action == "auto" or action not in tuple(caps.get("animations", ())):
-        action = select_animation(action, str(normalized["emotion"]), caps)
+    action = select_action(str(normalized["action"]), str(normalized["emotion"]), caps)
     state_input: dict[str, Any] = {
         "version": 2,
         "emotion": normalized["emotion"],
@@ -184,7 +184,11 @@ def _reaction_to_state_input(
 
 
 async def _dispatch_state_v2(
-    coordinator: ESPCatCoordinator, normalized: Mapping[str, Any], *, preview: bool = False
+    coordinator: ESPCatCoordinator,
+    normalized: Mapping[str, Any],
+    *,
+    social: bool,
+    preview: bool = False,
 ) -> dict[str, Any]:
     caps = coordinator.capabilities
     reaction = state_to_reaction(normalized, caps)
@@ -288,6 +292,7 @@ async def _dispatch_state_v2(
                 coordinator,
                 str(normalized.get("action", "idle")),
                 str(normalized.get("emotion", "neutral")),
+                social=social,
             )
         if outcome == "no_reaction":
             result["no_reaction"] = True
@@ -295,7 +300,11 @@ async def _dispatch_state_v2(
 
 
 async def _dispatch_reaction_v1(
-    coordinator: ESPCatCoordinator, normalized: dict[str, Any], *, preview: bool = False
+    coordinator: ESPCatCoordinator,
+    normalized: dict[str, Any],
+    *,
+    social: bool,
+    preview: bool = False,
 ) -> dict[str, Any]:
     path = build_reaction_path(normalized)
     if coordinator.meeting_active():
@@ -369,7 +378,7 @@ async def _dispatch_reaction_v1(
             duration_ms = animation_default_duration(coordinator.capabilities, animation)
         _record_active_window(coordinator, priority, duration_ms, sent_at)
         await _observe_interaction(
-            coordinator, str(normalized["action"]), str(normalized["emotion"])
+            coordinator, str(normalized["action"]), str(normalized["emotion"]), social=social
         )
         return {
             "dispatched": True,
@@ -390,6 +399,7 @@ async def async_dispatch_state(
     state_input: Mapping[str, Any],
     *,
     preview: bool = False,
+    social: bool = False,
 ) -> dict[str, Any]:
     try:
         normalized = normalize_runtime_state(state_input, coordinator.capabilities)
@@ -438,9 +448,9 @@ async def async_dispatch_state(
             "path": None,
         }
     if caps_supports_state_wire(coordinator.capabilities, coordinator.capabilities_negotiated):
-        return await _dispatch_state_v2(coordinator, normalized, preview=preview)
+        return await _dispatch_state_v2(coordinator, normalized, preview=preview, social=social)
     reaction = state_to_reaction(normalized, coordinator.capabilities)
-    return await _dispatch_reaction_v1(coordinator, reaction, preview=preview)
+    return await _dispatch_reaction_v1(coordinator, reaction, preview=preview, social=social)
 
 
 async def async_dispatch_reaction(
@@ -449,6 +459,7 @@ async def async_dispatch_reaction(
     *,
     flat: Mapping[str, Any] | None = None,
     preview: bool = False,
+    social: bool = False,
 ) -> dict[str, Any]:
     normalized = normalize_reaction(merge_reaction(reaction, flat))
     if caps_supports_state_wire(coordinator.capabilities, coordinator.capabilities_negotiated):
@@ -457,5 +468,5 @@ async def async_dispatch_reaction(
             state = normalize_runtime_state(state_input, coordinator.capabilities)
         except AnimationValidationError as err:
             raise ReactionValidationError(err.errors) from err
-        return await _dispatch_state_v2(coordinator, state, preview=preview)
-    return await _dispatch_reaction_v1(coordinator, normalized, preview=preview)
+        return await _dispatch_state_v2(coordinator, state, preview=preview, social=social)
+    return await _dispatch_reaction_v1(coordinator, normalized, preview=preview, social=social)

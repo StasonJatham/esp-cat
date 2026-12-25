@@ -15,6 +15,12 @@ pub struct LivePet {
     day: bool,
 }
 
+fn sprite_area(rect: SlotRect) -> (usize, usize, usize) {
+    let h = rect.h.min(224).min(rect.w * 224 / 240);
+    let w = h * 240 / 224;
+    (rect.x + (rect.w - w) / 2, w, h)
+}
+
 impl LivePet {
     pub const EMPTY: Self = Self {
         painter: Painter::EMPTY,
@@ -24,10 +30,20 @@ impl LivePet {
         day: false,
     };
 
-    pub fn update_room(&self, view: &ViewState, dirty: DirtyColumns, pixels: &mut [u16]) {
+    pub fn update_room(
+        &self,
+        view: &ViewState,
+        dirty: DirtyColumns,
+        pixels: &mut [u16],
+        scratch: &mut [u16],
+        full: bool,
+    ) -> DirtyColumns {
+        let mut compare = dirty != DirtyColumns::all();
+        let mut transfer = DirtyColumns::EMPTY;
         for range in dirty.column_ranges() {
             for x in range.start..range.end {
-                let col = &mut pixels[x * FRAME_HEIGHT..(x + 1) * FRAME_HEIGHT];
+                let cached = &mut pixels[x * FRAME_HEIGHT..(x + 1) * FRAME_HEIGHT];
+                let col = if compare { &mut *scratch } else { &mut *cached };
                 let mut cache = [usize::MAX; 12];
                 column_widgets(
                     &view.data,
@@ -42,7 +58,20 @@ impl LivePet {
                 if view.quiet_bell != Bell::Off && x < 12 {
                     view.quiet_bell.column(view.day, x, col, &mut cache);
                 }
+                if compare && cached != scratch {
+                    cached.copy_from_slice(scratch);
+                    if full {
+                        compare = false;
+                    } else {
+                        transfer.set(x);
+                    }
+                }
             }
+        }
+        if compare {
+            transfer
+        } else {
+            DirtyColumns::all()
         }
     }
 
@@ -82,31 +111,17 @@ impl LivePet {
                 continue;
             }
             drawn = true;
-            let rect = if wide(&view.widgets, i) {
+            let rect = if i == 3
+                && let Some(scene) = view.displayed_room()
+            {
+                room::pet_rect(scene, view.frame)
+            } else if wide(&view.widgets, i) {
                 footer_rect(i)
             } else {
                 SLOT_RECTS[i]
             };
-            if i == 3
-                && let Some(scene) = view.displayed_room()
-            {
-                let rect = room::pet_rect(scene, view.frame);
-                for x in rect.x..rect.x_end() {
-                    dirty.set(x);
-                }
-            } else if i == 3 && changed != u64::MAX {
-                let (left, scale) = if self.bubble == BubbleState::none() {
-                    (32, 5)
-                } else {
-                    (56, 4)
-                };
-                for col in 0..48 {
-                    if changed & (1 << col) != 0 {
-                        for x in 0..scale {
-                            dirty.set(left + col * scale + x);
-                        }
-                    }
-                }
+            if i == 3 && changed != u64::MAX {
+                self.mark_sprite(rect, changed, dirty);
             } else {
                 for x in rect.x..rect.x + rect.w {
                     dirty.set(x);
@@ -114,6 +129,23 @@ impl LivePet {
             }
         }
         drawn && self.active
+    }
+
+    fn mark_sprite(&self, rect: SlotRect, changed: u64, dirty: &mut DirtyColumns) {
+        let (left, w, _) = sprite_area(rect);
+        let (offset, scale) = if self.bubble == BubbleState::none() {
+            (0, 5)
+        } else {
+            (24, 4)
+        };
+        let project = |col: usize| left + ((offset + col * scale) * w).div_ceil(240);
+        for col in 0..48 {
+            if changed & (1 << col) != 0 {
+                for x in project(col)..project(col + 1) {
+                    dirty.set(x);
+                }
+            }
+        }
     }
 
     fn paint(&mut self, view: &ViewState, c: &Composition) -> u64 {
@@ -188,9 +220,7 @@ impl LivePet {
             if !(rect.x..rect.x + rect.w).contains(&x) {
                 continue;
             }
-            let h = rect.h.min(224).min(rect.w * 224 / 240);
-            let w = h * 240 / 224;
-            let left = rect.x + (rect.w - w) / 2;
+            let (left, w, h) = sprite_area(rect);
             if !(left..left + w).contains(&x) {
                 continue;
             }
@@ -200,7 +230,7 @@ impl LivePet {
                 if room.theme.custom() {
                     scenes::backdrop(room, &view.data, x, out);
                 } else {
-                    room::background(room, view.data.weather_tick, x, out);
+                    room::background(room, view.data.weather_tick, &view.data.date, x, out);
                 }
             }
             let u = (x - left) * 240 / w;
