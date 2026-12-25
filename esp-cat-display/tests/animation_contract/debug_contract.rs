@@ -61,9 +61,9 @@ fn debug_json_is_bounded_valid_deterministic_and_reflects_counters() {
     debug::record_animation(Some(5), 3, 2);
     debug::record_clip(Id::Meeting as u8, 2);
     debug::record_state_post(8_500, 204);
-    debug::record_render(1_200, 80);
+    debug::record_render(1_200, 80, 180, 400, 600);
     debug::record_event(2_300);
-    debug::record_render(900, 16);
+    debug::record_render(900, 16, 100, 300, 490);
     debug::record_event(1_100);
     debug::record_skipped_redraw();
     debug::reaction_received();
@@ -146,6 +146,13 @@ fn debug_json_is_bounded_valid_deterministic_and_reflects_counters() {
         find(display, "event_max_us"),
         Some(&json::Json::Num(2300.0))
     );
+    let detail = debug::render(Section::Display);
+    let response = json::parse(core::str::from_utf8(detail.as_bytes()).unwrap()).unwrap();
+    let timing = find(&response, "display").unwrap();
+    for (field, expected) in [("plan_us", 100.0), ("fill_us", 300.0), ("wait_us", 490.0)] {
+        assert_eq!(find(timing, field), Some(&json::Json::Num(expected)));
+        assert!(find(display, field).is_none());
+    }
     let reactions = find(&parsed, "reactions").unwrap();
     assert_eq!(find(reactions, "received"), Some(&json::Json::Num(2.0)));
     assert_eq!(find(reactions, "accepted"), Some(&json::Json::Num(1.0)));

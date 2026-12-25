@@ -1,6 +1,7 @@
 use super::*;
 mod office;
 use crate::state::Idle;
+pub(super) use office::changes;
 
 fn text(asset: Asset, bytes: &[u8], x: usize, left: usize, center: usize, out: &mut [u16]) {
     let Some(mut dx) = x.checked_sub(left) else {

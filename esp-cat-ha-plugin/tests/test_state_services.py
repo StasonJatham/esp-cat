@@ -704,3 +704,24 @@ def test_invalid_last_end_does_not_break_dashboard() -> None:
             }
         )
         assert timers.meeting_fields(now) == ("-", 2)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_reuses_read_only_attributes_until_state_changes(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entity = "sensor.room_temp"
+    entry = await _add_entry(hass, options=_flat_options(temperature_entity=entity))
+    coordinator, _push = await _setup_with_push(hass, entry, monkeypatch)
+    assert coordinator._build_snapshot()[entity]["attributes"] == {}
+    hass.states.async_set(entity, "20", {"unit_of_measurement": "°C"})
+    state = hass.states.get(entity)
+    assert state is not None
+    original = coordinator._build_snapshot()[entity]["attributes"]
+    assert original is state.attributes
+    hass.states.async_set(entity, "68", {"unit_of_measurement": "°F"})
+    await hass.async_block_till_done()
+    updated = coordinator._build_snapshot()[entity]["attributes"]
+    assert updated["unit_of_measurement"] == "°F"
+    assert original["unit_of_measurement"] == "°C"
+    assert await hass.config_entries.async_unload(entry.entry_id)

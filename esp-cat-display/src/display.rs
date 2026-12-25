@@ -356,6 +356,7 @@ impl Panel {
                 .prev
                 .as_ref()
                 .is_some_and(|prev| self.buffered(prev, overlay) && next.stable_room(prev));
+        let draw_start = embassy_time::Instant::now();
         let (strips, fill, active) = self
             .draw(
                 &next,
@@ -372,6 +373,9 @@ impl Panel {
             state.prev = Some(next);
             return false;
         }
+        let draw_us = draw_start.elapsed().as_micros();
+        let plan_us = draw_start.duration_since(now).as_micros();
+        let wait_us = draw_us.saturating_sub(active + fill);
         crate::screen::activity::observe(
             &next,
             composition,
@@ -382,8 +386,11 @@ impl Panel {
         );
         #[cfg(feature = "debug-api")]
         crate::debug::record_render(
-            now.elapsed().as_micros().min(u32::MAX as u64) as u32,
+            (plan_us + draw_us).min(u32::MAX as u64) as u32,
             strips,
+            plan_us as u32,
+            fill as u32,
+            wait_us as u32,
         );
         let visible =
             strips > 0
@@ -453,13 +460,15 @@ impl Panel {
             return visible;
         }
         esp_println::println!(
-            "LCD partial day {} us {} active {} fill {} strips {} bytes {} free {}",
+            "LCD partial day {} us {} active {} fill {} strips {} bytes {} plan {} wait {} free {}",
             next.day,
-            now.elapsed().as_micros(),
+            plan_us + draw_us,
             active + fill,
             fill,
             strips,
             strips * crate::screen::STRIP_BYTES,
+            plan_us,
+            wait_us,
             esp_alloc::HEAP.free_caps(esp_alloc::MemoryCapability::Internal.into())
         );
         visible

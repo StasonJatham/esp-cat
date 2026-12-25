@@ -534,7 +534,7 @@ class ESPCatCoordinator:
             state = self.hass.states.get(entity_id)
             snapshot[entity_id] = {
                 "state": state.state if state else "unknown",
-                "attributes": dict(state.attributes) if state else {},
+                "attributes": state.attributes if state else {},
                 "last_updated": state.last_updated if state else None,
                 "last_changed": state.last_changed if state else None,
             }

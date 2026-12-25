@@ -1,0 +1,80 @@
+use esp_cat::{
+    animation::Composition,
+    pet::{Context, Engine, Gesture, Id},
+    screen::{DirtyColumns, FRAME_BYTES, LivePet, ViewState},
+    state::{self, Weather},
+};
+use std::{hint::black_box, time::Instant};
+
+fn setup() -> (ViewState, Composition) {
+    let path = "POST /21/off/42/151923122026/below_horizon/34/7/disabled/231210301055/69/n/@1SZ/1798095000/0=clock:1519,1=calendar:WXR5_BERLIN,2=room_status:WIFI_RSSI,3=pet:-,4=meeting:- HTTP/1.1\r\nX-Panel-Key: k\r\n";
+    let d = state::parse(path, "k").unwrap().0;
+    let mut engine = Engine::new(d.context(), 0);
+    engine.advance(d.context(), 20000, 8);
+    let mut c = engine.display_composition(20000).unwrap();
+    let scene = c.idle_scene.as_mut().unwrap();
+    scene.beat = Id::ReactCurious;
+    scene.stage = 0;
+    (ViewState::dashboard(d, false, Id::ReactCurious.rest()), c)
+}
+
+#[test]
+fn local_pose_invalidation_matches_fresh_sprite() {
+    let (mut v, mut c) = setup();
+    let mut pet = LivePet::EMPTY;
+    let mut expected = vec![0; FRAME_BYTES / 2];
+    let mut actual = expected.clone();
+    for step in 0..15 {
+        match step {
+            0 => {}
+            1 => v.data.date = *b"23.06.2026",
+            2 => v.data.signals |= Context::FROST,
+            3 => v.data.room.as_mut().unwrap().weather = Weather::Rain,
+            4 => v.frame.index = 2,
+            5 => v.day = true,
+            6 => {
+                c.idle_scene = None;
+                c.gesture = Some(Gesture::Head);
+            }
+            7 => c.gesture = Some(Gesture::Belly),
+            8 => v.data.date = *b"19.12.2026",
+            9 => v.data.holiday_mode = !v.data.holiday_mode,
+            10 => v.data.room.as_mut().unwrap().warning = 2,
+            11 => v.data.room.as_mut().unwrap().warning = 0,
+            12 => c.gesture = None,
+            13 => c.gesture = Some(Gesture::Belly),
+            _ => v.data.active = true,
+        }
+        let mut fresh = LivePet::EMPTY;
+        for (p, pixels) in [(&mut pet, &mut actual), (&mut fresh, &mut expected)] {
+            let mut dirty = DirtyColumns::all();
+            p.prepare(&v, Some(&c), &mut dirty);
+            p.update_room(&v, dirty, pixels, &mut [0; 320], true);
+        }
+        assert!(actual == expected, "step {step}");
+        assert_eq!(pet.visible_gear(), fresh.visible_gear());
+        let mut dirty = DirtyColumns::EMPTY;
+        assert!(!pet.prepare(&v, Some(&c), &mut dirty));
+        assert_eq!(dirty.columns(), 0);
+    }
+}
+
+#[test]
+fn repeated_local_pose_cost() {
+    let (view, mut c) = setup();
+    let mut pet = LivePet::EMPTY;
+    assert!(pet.prepare(&view, Some(&c), &mut DirtyColumns::all()));
+    for mask in [1, 0] {
+        c.channel_mask = mask;
+        let mut dirty = DirtyColumns::EMPTY;
+        let start = Instant::now();
+        for _ in 0..1000 {
+            assert!(!pet.prepare(black_box(&view), Some(black_box(&c)), &mut dirty));
+        }
+        println!(
+            "Idle pose channel_mask={mask} ns/prepare {}",
+            start.elapsed().as_nanos() / 1000
+        );
+        assert_eq!(dirty.columns(), 0);
+    }
+}

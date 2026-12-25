@@ -614,15 +614,7 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
         && a.kind == b.kind
         && matches!(a.kind, b'E' | b'R' | b'F' | b'U')
     {
-        let mut left = [0; 320];
-        let mut right = [0; 320];
-        for x in 0..216 {
-            idle::panel(&prev.data, a, x, &mut left);
-            idle::panel(&next.data, b, x, &mut right);
-            if left[103..230] != right[103..230] {
-                dirty.set(x);
-            }
-        }
+        idle::changes(a, b, &mut dirty);
         before.idle = next.data.idle;
     }
     if !room.theme.custom() && before.idle != next.data.idle {
@@ -633,10 +625,6 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
     }
     let comparable = same_layout && before == next.data;
     let sprite_only = prev.frame != next.frame
-        && prev.frame.id.is_visitor() == next.frame.id.is_visitor()
-        && !prev.frame.id.compact()
-        && !next.frame.id.compact()
-        && pet_rect(room, prev.frame) == pet_rect(room, next.frame)
         && !footer
             .iter()
             .any(|slot| slot.enabled && slot.kind == WidgetKind::Pet);
@@ -647,11 +635,16 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
             mark_readings(&prev.data, &next.data, &mut dirty);
         }
         if sprite_only {
+            let old = pet_rect(room, prev.frame);
             let rect = pet_rect(room, next.frame);
-            if columns::accessories(&prev.data, prev.frame) != [0; 3]
+            if old != rect
+                || prev.frame.id.is_visitor() != next.frame.id.is_visitor()
+                || prev.frame.id.compact()
+                || next.frame.id.compact()
+                || columns::accessories(&prev.data, prev.frame) != [0; 3]
                 || columns::accessories(&next.data, next.frame) != [0; 3]
             {
-                for x in rect.x..rect.x_end() {
+                for x in old.x.min(rect.x)..old.x_end().max(rect.x_end()) {
                     dirty.set(x);
                 }
                 return Some(if full { DirtyColumns::all() } else { dirty });
@@ -677,40 +670,41 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
             }
         }
     } else {
-        let mut left = [0; 320];
-        let mut right = [0; 320];
-        for x in 0..FRAME_COLUMNS {
-            column_widgets(
-                &prev.data,
-                prev.day,
-                x,
-                &mut left,
-                &mut [usize::MAX; 12],
-                prev.frame,
-                &prev.widgets,
-            );
-            column_widgets(
-                &next.data,
-                next.day,
-                x,
-                &mut right,
-                &mut [usize::MAX; 12],
-                next.frame,
-                &next.widgets,
-            );
-            if left != right {
-                if full {
-                    return Some(DirtyColumns::all());
-                }
-                dirty.set(x);
-            }
-        }
+        compare_columns(prev, next, full, &mut dirty);
     }
     Some(if full && dirty != DirtyColumns::EMPTY {
         DirtyColumns::all()
     } else {
         dirty
     })
+}
+
+#[inline(never)]
+fn compare_columns(prev: &ViewState, next: &ViewState, full: bool, dirty: &mut DirtyColumns) {
+    let mut left = [0; FRAME_HEIGHT];
+    let mut right = [0; FRAME_HEIGHT];
+    for x in 0..FRAME_COLUMNS {
+        if dirty.is_dirty(x) {
+            continue;
+        }
+        for (view, out) in [(prev, &mut left), (next, &mut right)] {
+            column_widgets(
+                &view.data,
+                view.day,
+                x,
+                out,
+                &mut [usize::MAX; 12],
+                view.frame,
+                &view.widgets,
+            );
+        }
+        if left != right {
+            dirty.set(x);
+            if full {
+                break;
+            }
+        }
+    }
 }
 
 impl ViewState {

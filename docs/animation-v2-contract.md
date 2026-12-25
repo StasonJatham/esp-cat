@@ -186,6 +186,14 @@ touch and reconnect sequence. Reject any tearing, stale pixels, resets
 or regression in frame spacing. The host test `room_performance` compares
 cached, partial and rebuilt frames. It cannot certify physical scanout.
 
+The serial LCD sample reports microseconds. The total covers planning and
+drawing through the last transfer. The plan field measures invalidation
+and pose preparation. Fill measures rendering and strip copies. Active
+includes fill and SPI polling. Wait is draw time minus active, including
+transfer waits, command overhead and scheduler delays. These wall-clock
+samples are not CPU utilization. Debug firmware includes plan_us, fill_us
+and wait_us in the display-only section to keep the combined response bounded.
+
 ## Office presence
 
 Panels advertising `office_presence_v1` accept `i` in the signals field.

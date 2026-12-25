@@ -4,9 +4,12 @@ fn field(data: &[u8]) -> &[u8] {
     &data[..data.iter().position(|&b| b == 0).unwrap_or(data.len())]
 }
 
-fn value(x: usize, out: &mut [u16], y: usize, color: usize, data: &[u8], unit: &[u8]) {
+fn glyphs<'a>(
+    data: &'a [u8],
+    unit: &'a [u8],
+) -> impl Iterator<Item = (usize, core::ops::Range<usize>)> + 'a {
     let mut right: usize = 198;
-    for &b in unit.iter().chain(data.iter().rev()) {
+    unit.iter().chain(data.iter().rev()).map_while(move |&b| {
         let (index, width) = match b {
             b'0'..=b'9' => (usize::from(b - b'0'), 10),
             b'.' => (10, 5),
@@ -20,21 +23,28 @@ fn value(x: usize, out: &mut [u16], y: usize, color: usize, data: &[u8], unit: &
             b'C' => (18, 13),
             b'o' => (19, 7),
             b'_' => {
-                right -= 4;
-                continue;
+                right = right.saturating_sub(4);
+                return Some((0, right..right));
             }
-            _ => return,
+            _ => return None,
         };
         if right < width + 14 {
-            return;
+            return None;
         }
         right -= width;
-        if (right..right + width).contains(&x) {
-            OFFICE_VALUE
-                .column(false, color * 20 + index, x - right + (16 - width) / 2)
-                .decode(&mut out[308 - y..332 - y]);
-            return;
-        }
+        Some((index, right..right + width))
+    })
+}
+
+fn value(x: usize, out: &mut [u16], y: usize, color: usize, data: &[u8], unit: &[u8]) {
+    if let Some((index, span)) = glyphs(data, unit).find(|(_, span)| span.contains(&x)) {
+        OFFICE_VALUE
+            .column(
+                false,
+                color * 20 + index,
+                x - span.start + (16 - span.len()) / 2,
+            )
+            .decode(&mut out[308 - y..332 - y]);
     }
 }
 
@@ -62,44 +72,137 @@ fn clock(epoch_ms: u64, x: usize, out: &mut [u16]) {
     }
 }
 
-pub(super) fn render(info: &Idle, epoch_ms: u64, x: usize, out: &mut [u16]) {
+struct Power<'a> {
+    rows: [(&'a [u8], &'static [u8], usize); 3],
+    battery: Option<(usize, u16)>,
+    bars: [usize; 2],
+}
+
+fn power(info: &Idle) -> Power<'_> {
     let main = field(&info.main);
     let detail = field(&info.detail);
     let mut parts = detail.split(|&v| v == b'_');
     let first = parts.next().unwrap_or_default();
     let second = parts.next().unwrap_or_default();
-    match info.kind {
-        b'E' | b'F' | b'U' => {
-            let charge = if info.kind == b'E' { main } else { first };
-            let percent = charge
-                .iter()
-                .take_while(|b| b.is_ascii_digit())
-                .fold(0usize, |n, b| (n * 10 + usize::from(*b - b'0')).min(100));
-            let (ink, color) = match percent {
-                0..=19 => (4, rgb565(0xff6961)),
-                20..=49 => (1, rgb565(0xffbc63)),
-                _ => (0, rgb565(0x80e4bf)),
-            };
-            let rows: [(&[u8], &[u8], usize); 3] = match info.kind {
-                b'E' => [(main, b"!_", ink), (first, b"W_", 1), (second, b"W_", 2)],
-                b'F' => [(main, b"hW_", 2), (first, b"hW_", 1), (second, b"", 3)],
-                _ => [(first, b"!_", ink), (second, b"!_", 1), (main, b"", 2)],
-            };
-            for (i, (v, u, c)) in rows.into_iter().enumerate() {
-                value(x, out, 109 + 31 * i, c, v, u);
+    if info.kind == b'R' {
+        let pc = usize::from(info.level);
+        let rack = if first == b"0" {
+            0
+        } else if pc < 9 {
+            9
+        } else {
+            usize::from(second.first().copied().unwrap_or(b'9').saturating_sub(b'0')).min(9)
+        };
+        return Power {
+            rows: [(main, b"W_", 2), (first, b"W_", 1), (b"", b"", 0)],
+            battery: None,
+            bars: [pc, rack],
+        };
+    }
+    let charge = if info.kind == b'E' { main } else { first };
+    let percent = charge
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .fold(0usize, |n, b| (n * 10 + usize::from(*b - b'0')).min(100));
+    let (ink, color) = match percent {
+        0..=19 => (4, rgb565(0xff6961)),
+        20..=49 => (1, rgb565(0xffbc63)),
+        _ => (0, rgb565(0x80e4bf)),
+    };
+    let rows: [(&[u8], &[u8], usize); 3] = match info.kind {
+        b'E' => [(main, b"!_", ink), (first, b"W_", 1), (second, b"W_", 2)],
+        b'F' => [(main, b"hW_", 2), (first, b"hW_", 1), (second, b"", 3)],
+        _ => [(first, b"!_", ink), (second, b"!_", 1), (main, b"", 2)],
+    };
+    Power {
+        rows,
+        battery: (info.kind != b'F').then_some(((percent * 12).div_ceil(100), color)),
+        bars: [0; 2],
+    }
+}
+
+pub(in crate::screen) fn changes(a: &Idle, b: &Idle, dirty: &mut DirtyColumns) {
+    let before = power(a);
+    let after = power(b);
+    if let (Some((a, color)), Some((b, next))) = (before.battery, after.battery) {
+        let range = if color == next {
+            20 + a.min(b)..20 + a.max(b)
+        } else {
+            17..39
+        };
+        for x in range {
+            dirty.set(x);
+        }
+    }
+    for (old, new) in before.bars.into_iter().zip(after.bars) {
+        for x in 18 + 20 * old.min(new)..18 + 20 * old.max(new) {
+            dirty.set(x);
+        }
+    }
+    for (left, right) in before.rows.into_iter().zip(after.rows) {
+        if left == right {
+            continue;
+        }
+        let mut old = glyphs(left.0, left.1);
+        let mut new = glyphs(right.0, right.1);
+        loop {
+            let pair = (old.next(), new.next());
+            if pair == (None, None) {
+                break;
             }
-            if info.kind != b'F' && (17..39).contains(&x) {
+            if left.2 != right.2 || pair.0 != pair.1 {
+                for (_, span) in [pair.0, pair.1].into_iter().flatten() {
+                    for x in span {
+                        dirty.set(x);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn render(info: &Idle, epoch_ms: u64, x: usize, out: &mut [u16]) {
+    match info.kind {
+        b'E' | b'F' | b'U' | b'R' => {
+            let power = power(info);
+            for (i, (v, u, c)) in power.rows.into_iter().enumerate() {
+                let y = if info.kind == b'R' {
+                    132 + 33 * i
+                } else {
+                    109 + 31 * i
+                };
+                value(x, out, y, c, v, u);
+            }
+            if let Some((width, color)) = power.battery
+                && (17..39).contains(&x)
+            {
                 for pixel in &mut out[204..218] {
                     if *pixel == rgb565(0x80e4bf) {
                         *pixel = color;
                     }
                 }
-                if (20..20 + (percent * 12).div_ceil(100)).contains(&x) {
+                if (20..20 + width).contains(&x) {
                     out[207..215].fill(color);
+                }
+            }
+            if info.kind == b'R' && (18..198).contains(&x) {
+                for (v, (y, c)) in power
+                    .bars
+                    .into_iter()
+                    .zip([(144, 0x89d1f6), (179, 0xffbc63)])
+                {
+                    out[320 - y - 3..320 - y].fill(rgb565(if x - 18 < v * 20 {
+                        c
+                    } else {
+                        0x395575
+                    }));
                 }
             }
         }
         b'A' | b'H' => {
+            let main = field(&info.main);
+            let detail = field(&info.detail);
+
             if x < 154 {
                 text(IDLE_BIG, main, x, 18, 140, out);
             }
@@ -112,34 +215,10 @@ pub(super) fn render(info: &Idle, epoch_ms: u64, x: usize, out: &mut [u16]) {
                 }
             }
         }
-        b'R' => {
-            value(x, out, 132, 2, main, b"W_");
-            value(x, out, 165, 1, first, b"W_");
-            let pc = usize::from(info.level);
-            for (v, y, c) in [
-                (pc, 144, 0x89d1f6),
-                (
-                    if first == b"0" {
-                        0
-                    } else if pc < 9 {
-                        9
-                    } else {
-                        usize::from(second.first().copied().unwrap_or(b'9').saturating_sub(b'0'))
-                    },
-                    179,
-                    0xffbc63,
-                ),
-            ] {
-                if (18..198).contains(&x) {
-                    out[320 - y - 3..320 - y].fill(rgb565(if x - 18 < v * 20 {
-                        c
-                    } else {
-                        0x395575
-                    }));
-                }
-            }
-        }
         b'T' => {
+            let main = field(&info.main);
+            let detail = field(&info.detail);
+
             let falling = main.starts_with(b"-");
             let color = if falling { 0x89d1f6 } else { 0xffbc63 };
             if x < 116 {

@@ -72,6 +72,9 @@ static MAC_LO: AtomicU32 = AtomicU32::new(0);
 static HAS_MAC: AtomicBool = AtomicBool::new(false);
 
 static RENDER_CYCLES: AtomicU32 = AtomicU32::new(0);
+static PLAN_US: AtomicU32 = AtomicU32::new(0);
+static FILL_US: AtomicU32 = AtomicU32::new(0);
+static WAIT_US: AtomicU32 = AtomicU32::new(0);
 static RENDER_LAST_US: AtomicU32 = AtomicU32::new(0);
 static RENDER_MAX_US: AtomicU32 = AtomicU32::new(0);
 static SPI_STRIPS: AtomicU32 = AtomicU32::new(0);
@@ -112,6 +115,9 @@ pub fn reset_for_test() {
     MAC_LO.store(0, Relaxed);
     HAS_MAC.store(false, Relaxed);
     RENDER_CYCLES.store(0, Relaxed);
+    PLAN_US.store(0, Relaxed);
+    FILL_US.store(0, Relaxed);
+    WAIT_US.store(0, Relaxed);
     RENDER_LAST_US.store(0, Relaxed);
     RENDER_MAX_US.store(0, Relaxed);
     SPI_STRIPS.store(0, Relaxed);
@@ -201,7 +207,10 @@ pub fn record_state_post_failed(status: u16) {
     STATE_POSTS.fetch_add(1, Relaxed);
 }
 
-pub fn record_render(duration_us: u32, strips: usize) {
+pub fn record_render(duration_us: u32, strips: usize, plan: u32, fill: u32, wait: u32) {
+    PLAN_US.store(plan, Relaxed);
+    FILL_US.store(fill, Relaxed);
+    WAIT_US.store(wait, Relaxed);
     sat_add(&RENDER_CYCLES, 1);
     RENDER_LAST_US.store(duration_us, Relaxed);
     bump_max(&RENDER_MAX_US, duration_us);
@@ -453,7 +462,17 @@ fn write_section(buf: &mut Buf<1024>, section: Section) -> core::fmt::Result {
     }
     if matches!(section, Section::All | Section::Display) {
         buf.try_push_str(",\"display\":")?;
-        write_display(buf, true)?;
+        let detail = matches!(section, Section::Display);
+        write_display(buf, !detail)?;
+        if detail {
+            write!(
+                buf,
+                "\"plan_us\":{},\"fill_us\":{},\"wait_us\":{}}}",
+                PLAN_US.load(Relaxed),
+                FILL_US.load(Relaxed),
+                WAIT_US.load(Relaxed)
+            )?;
+        }
     }
     if matches!(section, Section::All | Section::Reactions) {
         buf.try_push_str(",\"reactions\":")?;

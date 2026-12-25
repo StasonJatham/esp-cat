@@ -4,10 +4,23 @@ use crate::{
         BubbleState, Composition, V2_BUBBLE_ICON_TOKENS, V2_BUBBLE_TYPE_TOKENS, token_str,
     },
     live::Painter,
-    pet::art::*,
+    pet::{Gesture, IdleScene, art::*},
+    state::Room,
 };
 
+#[derive(PartialEq, Eq)]
+struct LocalPose {
+    scene: Option<IdleScene>,
+    gesture: Option<Gesture>,
+    frame: Frame,
+    room: Option<Room>,
+    month: [u8; 2],
+    signals: u16,
+    hat: u8,
+}
+
 pub struct LivePet {
+    last: Option<LocalPose>,
     painter: Painter,
     bubble: BubbleState,
     lift: u8,
@@ -26,6 +39,7 @@ pub(super) fn sprite_area(rect: SlotRect) -> (usize, usize, usize) {
 
 impl LivePet {
     pub const EMPTY: Self = Self {
+        last: None,
         painter: Painter::EMPTY,
         bubble: BubbleState::none(),
         lift: 0,
@@ -72,7 +86,7 @@ impl LivePet {
                         &view.widgets,
                     );
                 }
-                self.overlay(view, x, col, &mut cache, true);
+                self.overlay(view, x, col, &mut cache, scene, true);
                 if view.quiet_bell != Bell::Off && x < 12 {
                     view.quiet_bell.column(view.day, x, col, &mut cache);
                 }
@@ -107,18 +121,36 @@ impl LivePet {
         composition: Option<&Composition>,
         dirty: &mut DirtyColumns,
     ) -> bool {
+        let room = view.displayed_room();
         let current = composition.filter(|_| {
             view.data.online
                 && !view.data.active
                 && !view.frame.id.is_visitor()
-                && view.displayed_room().is_none_or(|r| r.warning == 0)
+                && room.is_none_or(|r| r.warning == 0)
         });
         let changed = match current {
             Some(c) => {
                 let full = !self.active || self.bubble != c.bubble || self.day != view.day;
+                let hat = seasonal_hat(&view.data);
+                let local = ((c.idle_scene.is_some() || c.gesture.is_some())
+                    && c.effect_count == 0
+                    && c.channel_mask == 0)
+                    .then(|| LocalPose {
+                        scene: c.idle_scene,
+                        gesture: c.gesture,
+                        frame: view.frame,
+                        room,
+                        month: [view.data.date[3], view.data.date[4]],
+                        signals: view.data.signals,
+                        hat,
+                    });
+                if !full && local.is_some() && self.last == local {
+                    return false;
+                }
+                self.last = local;
                 let previous_lift = self.lift;
                 let previous_lamp = self.pendant;
-                let mask = self.paint(view, c);
+                let mask = self.paint(view, c, room, hat);
                 if full || previous_lift != self.lift || previous_lamp != self.pendant {
                     u64::MAX
                 } else {
@@ -139,7 +171,7 @@ impl LivePet {
             }
             drawn = true;
             let rect = if i == 3
-                && let Some(scene) = view.displayed_room()
+                && let Some(scene) = room
             {
                 room::pet_rect(scene, view.frame)
             } else if wide(&view.widgets, i) {
@@ -175,11 +207,11 @@ impl LivePet {
         }
     }
 
-    fn paint(&mut self, view: &ViewState, c: &Composition) -> u64 {
+    fn paint(&mut self, view: &ViewState, c: &Composition, room: Option<Room>, hat: u8) -> u64 {
         self.day = view.day;
         self.bubble = c.bubble;
         let mut pose = if let Some(scene) = c.idle_scene {
-            scene.pose(view.frame, seasonal_hat(&view.data) != 0)
+            scene.pose(view.frame, hat != 0)
         } else if let Some(gesture) = c.gesture {
             gesture.pose(view.frame.index)
         } else {
@@ -192,7 +224,7 @@ impl LivePet {
             pose
         };
         if pose.look.hat == Hat::None {
-            match seasonal_hat(&view.data) {
+            match hat {
                 SANTA_HAT => pose.look.hat = Hat::Santa,
                 0 => {}
                 _ => pose.look.hat = Hat::Party,
@@ -201,7 +233,7 @@ impl LivePet {
         let target = c.idle_scene.and_then(|scene| {
             encounter::interact(
                 scene,
-                view.displayed_room(),
+                room,
                 &view.data,
                 &mut pose,
                 usize::from(view.frame.index),
@@ -244,7 +276,9 @@ impl LivePet {
     }
 
     pub fn column(&self, view: &ViewState, x: usize, out: &mut [u16], cache: &mut [usize; 12]) {
-        self.overlay(view, x, out, cache, false);
+        if self.active {
+            self.overlay(view, x, out, cache, view.displayed_room(), false);
+        }
     }
 
     fn overlay(
@@ -253,6 +287,7 @@ impl LivePet {
         x: usize,
         out: &mut [u16],
         cache: &mut [usize; 12],
+        scene: Option<Room>,
         prepared: bool,
     ) {
         if !self.active {
@@ -262,7 +297,7 @@ impl LivePet {
             if !s.enabled || s.kind != WidgetKind::Pet {
                 continue;
             }
-            let scene = room::selected(&view.data, view.frame, &view.widgets);
+
             let rect = if let Some(room) = scene
                 && i == 3
             {

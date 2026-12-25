@@ -62,3 +62,47 @@ def test_meeting_preempts_idle_and_rejected_request_is_not_played() -> None:
     assert summary["interruptions"] == 1
     assert summary["last_rejection"] == "meeting"
     assert summary["visible_seconds"] == {"Meeting": 2.2, "ReactDance": 2}
+
+
+def test_full_window_while_patrolling_and_eviction() -> None:
+    activity = Activity()
+    for i in range(900):
+        activity.read(f"{(i + 1) * 1500},{i + 1},0,0;{i * 1500},Guard,guard,none,{i % 8},000000")
+    summary = activity.snapshot(12)
+    assert summary["visible_seconds"] == {"Guard": 1200}
+    assert summary["longest_episode_seconds"] == {"Guard": 1200}
+    assert summary["movements"] == 8
+    assert summary["movement_repeat_pct"] == 0
+    assert summary["history_truncated"] is False
+    assert len(list_rows(summary)) == 12
+    assert len(list_rows(activity.snapshot())) == 512
+    activity.read("1350200,901,0,0;1350100,Work,idle,none,0,100000")
+    assert activity.snapshot()["visible_seconds"] == {"Guard": 1199.9, "Work": 0.1}
+    activity.read("2550200,901,0,0;1350100,Work,idle,none,0,100000")
+    summary = activity.snapshot()
+    assert summary["visible_seconds"] == {"Work": 1200}
+    assert summary["movements"] == summary["outfits"] == 1
+    assert summary["action_repeat_pct"] == 0
+
+
+def list_rows(snapshot: dict[str, object]) -> list[object]:
+    rows = snapshot["timeline"]
+    assert isinstance(rows, list)
+    return rows
+
+
+def test_history_cap_recovery_and_rejected_gap_does_not_mutate() -> None:
+    activity = Activity()
+    for i in range(4100):
+        activity.read(f"{i + 1},{i + 1},0,0;{i},Work,idle,none,0,000000")
+    initial = activity.snapshot(12)
+    assert initial["history_truncated"] is True
+    activity.read("4200,4110,0,3;3000,Meeting,meeting,none,0,000000")
+    assert activity.snapshot(12) == initial
+    activity.read("1204200,4101,0,0;4200,Meeting,meeting,none,0,000000")
+    summary = activity.snapshot()
+    assert summary["history_truncated"] is False
+    assert summary["interruptions"] == 0
+    assert summary["visible_seconds"] == {"Meeting": 1200}
+    activity.read("200,1,0,0;0,Guard,guard,none,7,000000")
+    assert activity.snapshot()["episodes"] == {"Guard": 1}
