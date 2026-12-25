@@ -52,7 +52,7 @@ labels:
 		cp "$$(jq -er 'select(.reason=="build-script-executed" and (.package_id|contains("#esp-cat@"))).out_dir' target/labels.json.tmp)/labels.raster" build/labels.raster && rm target/labels.json.tmp
 
 ha-venv:
-	cd esp-cat-ha-plugin && $(HA_SYNC)
+	cd esp-cat-ha-plugin && env -u PYTHONWARNINGS $(HA_SYNC)
 
 ha-lint: source-check
 	cd esp-cat-ha-plugin && $(HA_SYNC) --check
