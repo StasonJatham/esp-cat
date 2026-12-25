@@ -53,3 +53,11 @@ fn response_excludes_message_and_buffers_are_cleared() {
         br#"{"id":4294967295,"status":"pending","remaining_ms":86400000}"#
     );
 }
+
+#[test]
+fn shared_request_buffer_survives_until_ota_has_consumed_the_body_prefix() {
+    let source = include_str!("../src/net.rs");
+    let (dispatch, cleanup) = source.split_once("body::clear(&mut buf)").unwrap();
+    assert!(dispatch.contains("ota::serve(&mut sock, &mut device, &buf, upload).await"));
+    assert!(cleanup.contains("body::clear(&mut rx)"));
+}

@@ -443,7 +443,6 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                 crate::visitor::CHANGED.signal(());
                 Some(Request::BadRequest)
             });
-            body::clear(&mut buf);
             match request {
                 Some(Request::Documentation(true)) => {
                     let page = include_bytes!(concat!(env!("OUT_DIR"), "/swagger.html"));
@@ -596,6 +595,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                 _ => sock.close(),
             }
             drop(sock);
+            body::clear(&mut buf);
             body::clear(&mut rx);
         }
         warn!("network config down");
