@@ -26,6 +26,10 @@ impl Context {
     pub const OVERCAST: u16 = 1 << 9;
     pub const WARM: u16 = 1 << 10;
     pub const FROST: u16 = 1 << 11;
+    pub fn is_night(self) -> bool {
+        self.hour < 6 || self.hour >= 21
+    }
+
     pub fn at_desk(self) -> bool {
         self.online
             && !self.meeting

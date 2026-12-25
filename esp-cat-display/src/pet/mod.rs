@@ -132,10 +132,15 @@ impl Engine {
     fn enter(&mut self, id: Id, now: u64) {
         self.consumption = Default::default();
         self.idle = None;
+        let previous = self.frame.id;
         self.base = id;
         self.patrol_move = 0;
         self.frame = id.rest();
-        self.steps = id.spec().enter;
+        self.steps = if id == Id::NightWork && previous != Id::Sleep {
+            &[]
+        } else {
+            id.spec().enter
+        };
         self.due = now + 1100;
         self.next_bonus = now
             + if self.context.at_desk() && id == Id::Work {

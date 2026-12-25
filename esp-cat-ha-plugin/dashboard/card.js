@@ -6,6 +6,7 @@ const scenes = {
   Yawn: ["Yawning", "Gähnt"],
   Lunch: ["Lunch", "Mittagspause"],
   Sleep: ["Sleeping", "Schläft"],
+  NightWork: ["Sleepy typing", "Müde am Laptop"],
   Meeting: ["Meeting", "Meeting"],
   Cold: ["Cold", "Friert"],
   Door: ["Door open", "Tür offen"],
@@ -138,7 +139,9 @@ function choose(config, hass, date) {
   if (state("door") === "on") return "Door";
   if (state("guard") === "on" || state("presence") === "off") return "Guard";
   const minute = localMinutes(hass?.config?.time_zone, date);
-  if (minute < 360 || minute >= 1260) return "Sleep";
+  if (minute < 360 || minute >= 1260) {
+    return ["on", "present"].includes(state("presence")) ? "NightWork" : "Sleep";
+  }
   if (minute < 540) return "Morning";
   if (minute >= 720 && minute < 750) return "Lunch";
   if (minute % 10 === 0) {
@@ -296,6 +299,7 @@ class EspCat extends HTMLElement {
     }
     if (next === this.scene && this.motion === this.reduced.matches) return;
     clearTimeout(this.timer);
+    const waking = next !== "NightWork" || this.scene === "Sleep";
     this.scene = next;
     this.motion = this.reduced.matches;
     const [rest,pause,tracks,enter,weights] = clips[next];
@@ -304,7 +308,7 @@ class EspCat extends HTMLElement {
       let random = Math.random()*weights.reduce((sum,n)=>sum+n,0);
       return tracks[weights.findIndex(weight => (random-=weight)<0)];
     };
-    let track = this.motion ? [] : enter?.length ? enter : pick();
+    let track = this.motion ? [] : waking && enter?.length ? enter : pick();
     let index = 0;
     const draw = () => {
       const [id, delay] = track[index++] ?? [rest,pause];

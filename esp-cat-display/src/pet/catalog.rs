@@ -149,6 +149,7 @@ register! {
     HayFever:hay_fever:"catalog/hay_fever.rs",
     Fright:fright:"catalog/fright.rs",
     Loss:loss:"catalog/loss.rs",
+    NightWork:night_work:"catalog/night_work.rs",
 }
 
 impl Id {

@@ -1,7 +1,7 @@
 use super::*;
 pub const SPEC: Clip = Clip {
     priority: 60,
-    trigger: |c, _| c.hour < 6 || c.hour >= 21,
+    trigger: |c, _| c.is_night() && !c.has(Context::PRESENT),
     enter: &[(10, 350), (11, 230), (1, 180), (2, 250)],
     pause: 1050,
     play: |r, _| {

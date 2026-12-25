@@ -71,6 +71,16 @@ test("meeting overrides all signals and manual poses",()=>{
   assert.equal(play({door:"on",guard:"on"}),"Door");
 });
 
+test("night work requires presence and respects overrides",()=>{
+  for (const at of ["21:00", "00:00", "05:59"]) {
+    assert.equal(play({presence:"on"},"auto",at),"NightWork");
+    assert.equal(play({presence:"present"},"auto",at),"NightWork");
+    assert.equal(play({presence:"unknown"},"auto",at),"Sleep");
+    assert.equal(play({presence:"on",meeting:"on"},"auto",at),"Meeting");
+    assert.equal(play({presence:"on",guard:"on"},"auto",at),"Guard");
+  }
+});
+
 test("local clock, lunch boundaries and occasional weather",()=>{
   for (const [time,scene] of [["05:59","Sleep"],["07:00","Morning"],["11:59","Work"],["12:00","Lunch"],["12:29","Lunch"],["12:30","Work"],["21:00","Sleep"]]) {
     assert.equal(play({},"auto",time),scene);

@@ -353,3 +353,66 @@ fn fatigue_adds_spaced_naps_under_the_same_daily_inputs() {
         assert!(high * a > low * b && high > b / 10 && high * 5 <= b);
     }
 }
+
+#[test]
+fn night_arrival_wakes_once_then_types_until_departure() {
+    use esp_cat::pet::art::{Eyes, Prop};
+    for hour in [21, 23, 0, 5] {
+        let empty = Context { hour, ..office() };
+        let here = Context {
+            signals: Context::PRESENT,
+            ..empty
+        };
+        let mut e = Engine::new(empty, 0);
+        assert_eq!(e.frame.id, Id::Sleep);
+        e.sync(here, 5000);
+        assert_eq!(e.frame.id, Id::NightWork);
+        assert!(
+            Id::NightWork
+                .pose(usize::from(e.frame.index))
+                .curl
+                .is_some()
+        );
+        let mut typing = [false; 2];
+        let mut yawned = false;
+        while e.due < 125_000 {
+            let now = e.due;
+            e.advance(here, now, 3);
+            assert_eq!(e.frame.id, Id::NightWork);
+            let p = e.frame.id.pose(usize::from(e.frame.index));
+            yawned |= p.mouth > 0;
+            if now > 9000 {
+                assert_eq!(p.prop, Prop::Laptop);
+                if p.typing != 0 {
+                    assert_eq!(p.eyes, Eyes::Half);
+                    typing[usize::from(p.typing > 0)] = true;
+                }
+            }
+            assert!(e.due > now);
+        }
+        assert!(yawned && typing == [true, true]);
+        e.sync(empty, 126_000);
+        assert_eq!(e.frame.id, Id::Sleep);
+        e.sync(here, 127_000);
+        e.sync(
+            Context {
+                meeting: true,
+                ..here
+            },
+            127_001,
+        );
+        assert_eq!(e.frame.id, Id::Meeting);
+        e.sync(here, 128_000);
+        assert_eq!(e.frame, Id::NightWork.rest());
+        e.sync(
+            Context {
+                guard: true,
+                ..here
+            },
+            129_000,
+        );
+        assert_eq!(e.frame.id, Id::Guard);
+        e.sync(Context { hour: 6, ..here }, 130_000);
+        assert_eq!(e.frame.id, Id::Work);
+    }
+}

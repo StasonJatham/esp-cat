@@ -68,7 +68,7 @@ impl Scene {
             "api"
         } else if id == Id::Guard {
             "guard"
-        } else if id == Id::Work && view.data.context().at_desk() {
+        } else if id == Id::NightWork || (id == Id::Work && view.data.context().at_desk()) {
             "office"
         } else {
             match id.spec().mode {

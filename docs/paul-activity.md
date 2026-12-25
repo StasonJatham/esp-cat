@@ -45,3 +45,7 @@ Download integration diagnostics and inspect `personality.habits` to export the 
 ## Extending Paul
 
 Register story eligibility and ordered beats in `esp-cat-display/src/pet/idle/adventure.rs`. Add room-specific objects to the theme inventory in `src/screen/encounter/objects.rs` and reuse pose anchors. Props are drawn in Paul’s local scene. The dedicated gesture recognizer lives in `src/screen/gestures.rs`. The engine still owns priority and interruption. The standalone browser card does not execute these new firmware stories.
+
+## Night work
+
+From 21:00 until 06:00 local time, confirmed office presence selects `NightWork` with the `office` reason. Paul uncurls and yawns once when waking from sleep. He types slowly, nods off briefly and occasionally looks up. While presence continues, returning from a meeting resumes the laptop directly. Without confirmed presence the usual night schedule applies. Meetings, guard and other higher-priority states still take precedence.
