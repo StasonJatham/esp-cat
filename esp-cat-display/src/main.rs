@@ -318,6 +318,7 @@ async fn main(spawner: Spawner) -> ! {
         };
         match result {
             Either5::Fifth(()) => {
+                engine.alert_guard(Instant::now().as_millis());
                 show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
             }
             Either5::First(mut next) => {

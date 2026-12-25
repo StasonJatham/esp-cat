@@ -1,5 +1,7 @@
 mod consumption;
+mod watch;
 pub use consumption::EffectCredit;
+pub use watch::GUARD_NAP;
 mod gesture;
 pub use gesture::Gesture;
 mod idle;
@@ -52,6 +54,7 @@ pub struct Engine {
     scene_seed: u32,
     scene_random: u32,
     last_bonus: Option<Id>,
+    watch: watch::Watch,
     patrol: u16,
     pub patrol_move: u8,
     idle_actions: u16,
@@ -85,6 +88,7 @@ impl Engine {
             scene_seed: 0,
             scene_random: 0,
             last_bonus: None,
+            watch: watch::Watch::default(),
             patrol: 0,
             patrol_move: 0,
             idle_actions: 0,
@@ -134,6 +138,7 @@ impl Engine {
         self.idle = None;
         let previous = self.frame.id;
         self.base = id;
+        self.watch = watch::Watch::default();
         self.patrol_move = 0;
         self.frame = id.rest();
         self.steps = if id == Id::NightWork && previous != Id::Sleep {
@@ -433,6 +438,9 @@ impl Engine {
     }
     pub fn advance(&mut self, c: Context, now: u64, random: u32) {
         self.sync(c, now);
+        if self.frame.id == Id::Guard && self.night_watch(now, random) {
+            return;
+        }
         if now < self.due {
             return;
         }

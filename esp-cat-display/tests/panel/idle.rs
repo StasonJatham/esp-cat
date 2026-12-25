@@ -258,6 +258,14 @@ fn fixed_scenes_survive_random_bonus_deadlines() {
         (Context { guard: true, ..c }, Id::Guard),
         (
             Context {
+                guard: true,
+                hour: 23,
+                ..c
+            },
+            Id::Guard,
+        ),
+        (
+            Context {
                 meeting: true,
                 guard: true,
                 ..c
@@ -284,7 +292,11 @@ fn fixed_scenes_survive_random_bonus_deadlines() {
         }
         assert_eq!(wrong, 0, "{expected:?}");
         if expected == Id::Guard {
-            assert_eq!(frames.count_ones(), u32::from(expected.spec().frames));
+            if state.is_night() {
+                assert_eq!(frames.count_ones(), u32::from(expected.spec().frames));
+            } else {
+                assert_eq!(frames, (1 << 10) - 1);
+            }
         }
     }
 }

@@ -2,7 +2,7 @@ use super::*;
 
 pub const SPEC: Clip = Clip {
     priority: REACTION_PRIORITY - 2,
-    frames: 10,
+    frames: 16,
     trigger: |c, _| c.guard,
     enter: &[(0, 620), (8, 120), (9, 720), (8, 140), (0, 850)],
     pause: 1650,
@@ -31,12 +31,24 @@ pub fn pose(f: usize) -> Pose {
             5 | 6 => 1,
             _ => 0,
         },
-        head_dy: i32::from(f == 7),
+        head_dy: match f {
+            7 | 11 | 13 => 1,
+            12 => 2,
+            14 => -1,
+            _ => 0,
+        },
         paint: uniform,
         y: 5,
-        eyes: if f == 2 { Eyes::Closed } else { Eyes::Open },
-        twitch: f == 6,
-        tail: [0, 1, 0, 2, 1, 2, 4, 1, 2, 4][f],
+        eyes: match f {
+            10 | 11 => Eyes::Half,
+            2 | 12 | 13 => Eyes::Closed,
+            14 => Eyes::Wide,
+            _ => Eyes::Open,
+        },
+        mouth: i32::from(f == 14) * 2,
+        ear_r: i32::from(f == 13),
+        twitch: matches!(f, 6 | 15),
+        tail: [0, 1, 0, 2, 1, 2, 4, 1, 2, 4, 1, 2, 2, 1, 4, 2][f],
         look: CatLook {
             hat: Hat::Cap,
             ..CatLook::DEFAULT

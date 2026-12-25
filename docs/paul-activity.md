@@ -49,3 +49,9 @@ Register story eligibility and ordered beats in `esp-cat-display/src/pet/idle/ad
 ## Night work
 
 From 21:00 until 06:00 local time, confirmed office presence selects `NightWork` with the `office` reason. Paul uncurls and yawns once when waking from sleep. He types slowly, nods off briefly and occasionally looks up. While presence continues, returning from a meeting resumes the laptop directly. Without confirmed presence the usual night schedule applies. Meetings, guard and other higher-priority states still take precedence.
+
+## Night patrol
+
+From 21:00 through 05:59 an active guard signal without confirmed office presence keeps Paul in uniform. During uninterrupted patrol the display chooses a random 75–165 second nap and spends four times as long on duty first. Paul finishes his current motion before nodding off, so the exact times can vary slightly. The activity timeline identifies these seated naps as `GuardNap` with reason `guard`. The cap stays on. Camera and doorbell events interrupt the nap and restart the patrol interval. Meetings always take priority. Interrupted shifts can therefore show more than 80% active duty.
+
+Use a continuous guard sensor during night hours. A helper that toggles the guard signal off for breaks also removes Paul's uniform. The nap scheduler only controls the animation and never changes security monitoring.

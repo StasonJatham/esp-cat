@@ -154,6 +154,9 @@ mod device {
         let mut scene = Scene::visible(view, c, gear, requested, notice);
         if scene.reason == "guard" {
             scene.motion = patrol_move;
+            if patrol_move == crate::pet::GUARD_NAP {
+                scene.action = "GuardNap";
+            }
         }
         EVENTS.lock(|q| q.borrow_mut().push(Instant::now().as_millis(), scene));
     }

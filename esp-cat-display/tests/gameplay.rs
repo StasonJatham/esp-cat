@@ -416,3 +416,103 @@ fn night_arrival_wakes_once_then_types_until_departure() {
         assert_eq!(e.frame.id, Id::Work);
     }
 }
+
+fn night_guard() -> Context {
+    Context {
+        guard: true,
+        hour: 21,
+        ..office()
+    }
+}
+
+#[test]
+fn patrol_ratio_is_measured_in_visible_time_across_thirty_nights() {
+    let mut random = 17_u32;
+    let mut durations = std::collections::BTreeSet::new();
+    let mut naps = 0;
+    let mut total = 0;
+    let mut wake_frames = std::collections::BTreeSet::new();
+    for _ in 0..30 {
+        let mut engine = Engine::new(night_guard(), 0);
+        let mut nap_ms = 0;
+        let mut last_wake = 0;
+        let mut start = None;
+        let mut now = 0;
+        let end = 9 * 3_600_000;
+        while now < end {
+            let c = Context {
+                hour: ((21 + now / 3_600_000) % 24) as u8,
+                ..night_guard()
+            };
+            random = random.wrapping_mul(1664525).wrapping_add(1013904223);
+            engine.advance(c, now, random);
+            assert_eq!(engine.frame.id, Id::Guard);
+            let next = (engine.due + u64::from(random % 35)).min(end);
+            assert!(next > now);
+            if engine.patrol_move == esp_cat::pet::GUARD_NAP {
+                if start.is_none() {
+                    assert!((300_000..=670_000).contains(&(now - last_wake)));
+                }
+                nap_ms += next - now;
+                start.get_or_insert(now);
+            } else if let Some(at) = start.take() {
+                let elapsed = now - at;
+                assert!((75_000..=168_000).contains(&elapsed));
+                last_wake = now;
+                wake_frames.insert(engine.frame.index);
+                durations.insert(elapsed / 1000);
+                naps += 1;
+            }
+            now = next;
+        }
+        assert!((195..=201).contains(&(nap_ms * 1000 / end)), "{nap_ms} ms");
+        total += nap_ms;
+    }
+    assert_eq!(wake_frames.into_iter().collect::<Vec<_>>(), [10, 14]);
+    assert!(durations.len() >= 85);
+    assert!((198..=201).contains(&(total * 1000 / (30 * 9 * 3_600_000))));
+    println!(
+        "30 nights, {naps} naps, {total} ms asleep of {} ms",
+        30 * 9 * 3_600_000
+    );
+}
+
+#[test]
+fn guard_naps_are_interruptible_and_never_run_by_day() {
+    let c = night_guard();
+    let mut e = Engine::new(c, 0);
+    while e.frame.index != 12 {
+        assert!(e.due < 315_000);
+        e.advance(c, e.due, 0);
+    }
+    let now = e.due - 1;
+    e.alert_guard(now);
+    assert_eq!(e.frame.index, 14);
+    for hour in [6, 12, 20] {
+        let day = Context { hour, ..c };
+        for _ in 0..1000 {
+            e.advance(day, e.due, 1);
+            assert!(e.frame.index < 10 || e.frame.index == 15);
+        }
+    }
+    for (interrupt, expected) in [
+        (Context { meeting: true, ..c }, Id::Meeting),
+        (Context { online: false, ..c }, Id::Disconnected),
+        (
+            Context {
+                guard: false,
+                signals: Context::PRESENT,
+                ..c
+            },
+            Id::NightWork,
+        ),
+    ] {
+        let mut e = Engine::new(c, 0);
+        while e.frame.index != 12 {
+            assert!(e.due < 315_000);
+            e.advance(c, e.due, 0);
+        }
+        e.sync(interrupt, e.due - 1);
+        assert_eq!(e.frame.id, expected);
+    }
+}
