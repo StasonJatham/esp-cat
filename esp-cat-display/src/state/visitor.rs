@@ -13,20 +13,7 @@ pub fn visitor_length(head: &str) -> Option<usize> {
         "POST /v2/watch HTTP/1.1" | "POST /v2/bell HTTP/1.1" | "POST /v2/bell/quiet HTTP/1.1" => 0,
         _ => return None,
     };
-    let mut size = None;
-    for line in lines.take_while(|line| !line.is_empty()) {
-        let (key, value) = line.split_once(':')?;
-        if key.trim() != key || key.eq_ignore_ascii_case("transfer-encoding") {
-            return None;
-        }
-        if key.eq_ignore_ascii_case("content-length") {
-            if size.is_some() || !value.trim().bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            size = Some(value.trim().parse::<usize>().ok()?);
-        }
-    }
-    size.filter(|&n| n == 0 || n == max)
+    super::framing::content_length(head, false).filter(|&n| n == 0 || n == max)
 }
 
 pub fn valid_token(token: &[u8]) -> bool {

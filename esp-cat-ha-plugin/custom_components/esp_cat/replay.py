@@ -87,7 +87,7 @@ def _match(after: object, camera: str, zone: str) -> tuple[str, int, int] | None
     ):
         return None
     stop = math.ceil(end) + 2
-    return key, max(0, int(start) - 2, stop - 60), stop
+    return key, max(0, int(start) - 2), stop
 
 
 async def perimeter_preview(hass: HomeAssistant, camera: str, stamp: int) -> bytes | None:

@@ -146,7 +146,7 @@ fn operation(e: &Endpoint) -> String {
             )
         }
         "/v2/state" | "/v2/notify" => {
-            let limit = if e.path == "/v2/state" { 1024 } else { 470 };
+            let limit = if e.path == "/v2/state" { 1024 } else { 474 };
             format!(
                 r#""requestBody":{{"required":true,"content":{{"text/plain":{{"schema":{{"type":"string","maxLength":{limit}}},"example":"{}"}}}}}},"#,
                 e.example

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.esp_cat.api import PanelConnectionError
+from custom_components.esp_cat.api import PanelConnectError, PanelConnectionError
 from custom_components.esp_cat.const import (
     CONF_AI_API_KEY,
     CONF_AI_BASE_URL,
@@ -19,6 +20,8 @@ from custom_components.esp_cat.const import (
     DOMAIN,
 )
 from custom_components.esp_cat.diagnostics import async_get_config_entry_diagnostics
+from custom_components.esp_cat.dispatch import _send_v2_state_payload
+from custom_components.esp_cat.protocol import PanelTimers
 from custom_components.esp_cat.widgets import default_profile
 
 from .integration_support import (
@@ -666,3 +669,38 @@ async def test_theme_recovers_after_capability_outage(
     assert coordinator.capabilities_negotiated
     assert _last_path(push).split("/")[12].startswith("@M")
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.expected_log("coordinator", "WARNING", "ESP Cat panel ", 1)
+async def test_lost_ack_does_not_replay_post(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    coordinator, _, post = await _setup_with_caps(hass, entry, monkeypatch, _caps_payload())
+    post.side_effect = [PanelConnectionError("ack lost"), (204, "")]
+    with pytest.raises(PanelConnectionError):
+        await _send_v2_state_payload(coordinator, "dance")
+    post.assert_awaited_once()
+    post.reset_mock()
+    post.side_effect = [PanelConnectError("refused"), (204, "")]
+    assert await _send_v2_state_payload(coordinator, "dance") == (204, "")
+    assert post.await_count == 2
+    legacy = AsyncMock(side_effect=[PanelConnectionError("ack lost"), None])
+    monkeypatch.setattr(coordinator.client, "async_push", legacy)
+    with pytest.raises(PanelConnectionError):
+        await coordinator._post_with_retry("/react/wave")
+    legacy.assert_awaited_once()
+
+
+def test_invalid_last_end_does_not_break_dashboard() -> None:
+    now = datetime.now(UTC)
+    for end in (1e100, now.timestamp() + 60):
+        timers = PanelTimers.from_dict(
+            {
+                "day": now.date().isoformat(),
+                "last_session": {"start": now.timestamp() - 120, "end": end},
+                "total_seconds": 120,
+            }
+        )
+        assert timers.meeting_fields(now) == ("-", 2)

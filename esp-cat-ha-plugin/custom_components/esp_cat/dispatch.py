@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 from .api import (
     AUTH_STATUSES,
     PanelAuthError,
+    PanelConnectError,
     PanelConnectionError,
     PanelResponseError,
 )
@@ -88,6 +89,14 @@ def _suppressed_result(
     return result
 
 
+def can_retry(
+    coordinator: ESPCatCoordinator, err: PanelConnectionError | PanelResponseError
+) -> bool:
+    if coordinator.meeting_active():
+        raise MeetingActiveError from err
+    return isinstance(err, PanelConnectError)
+
+
 async def _send_v2_state_payload(coordinator: ESPCatCoordinator, payload: str) -> tuple[int, str]:
     last_error: PanelConnectionError | PanelResponseError | None = None
     for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
@@ -103,6 +112,8 @@ async def _send_v2_state_payload(coordinator: ESPCatCoordinator, payload: str) -
             raise
         except (PanelConnectionError, PanelResponseError) as err:
             last_error = err
+            if not can_retry(coordinator, err):
+                break
             _LOGGER.debug(
                 "ESP Cat panel %s v2 state attempt %s failed: %s",
                 coordinator.host_port,
@@ -123,6 +134,7 @@ async def _send_v2_state_payload(coordinator: ESPCatCoordinator, payload: str) -
             coordinator._handle_push_success()
             raise PanelResponseError(f"HTTP {status}")
         last_error = PanelResponseError(f"HTTP {status}")
+        break
     if last_error is None:
         raise PanelConnectionError("No panel request attempted")
     kind = "connection" if isinstance(last_error, PanelConnectionError) else "response"

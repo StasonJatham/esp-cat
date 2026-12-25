@@ -143,6 +143,7 @@ function choose(config, hass, date) {
   if (minute >= 720 && minute < 750) return "Lunch";
   if (minute % 10 === 0) {
     const sky = state("weather");
+    if (!sky || sky === "unknown" || sky === "unavailable") return "Work";
     if (["rainy", "pouring", "lightning-rainy"].includes(sky)) return "Rain";
     if (["snowy", "snowy-rainy"].includes(sky)) return "Snow";
     if (["cloudy","partlycloudy","fog"].includes(sky)) return "Overcast";

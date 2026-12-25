@@ -34,6 +34,17 @@ retry the entry. A failed capability probe due to a connection error is eligible
 for another attempt after 30 seconds. OTA releases the dashboard lock before
 the post-boot resync.
 
+A reaction is a one-shot command. Both legacy and v2 dispatch retry only when
+the connection failed before transmission. A lost response leaves playback
+uncertain. HA reports the failure and avoids a second POST. A meeting still
+preempts a retry. The v2 parser rejects inconsistent playback flags and reasons.
+
+The notification body supports up to 474 UTF-8 bytes including its envelope.
+Upgrade firmware before sending maximum-length multibyte messages. If a panel
+rejects an individual message with HTTP 400 or 413, HA logs its ID, removes
+that message and continues with the next. Transport and decoding errors keep
+the queue intact and schedule another poll.
+
 Keep panel traffic on a trusted network. [Transport risks](security.md)
 apply to the API key and local sensor data.
 

@@ -44,11 +44,19 @@ class PanelConnectionError(PanelError):
     pass
 
 
+class PanelConnectError(PanelConnectionError):
+    pass
+
+
 class PanelAuthError(PanelError):
     pass
 
 
 class PanelResponseError(PanelError):
+    pass
+
+
+class NoticeRejectedError(PanelResponseError):
     pass
 
 
@@ -103,6 +111,10 @@ class PanelClient:
                 timeout=request_timeout,
             ) as response:
                 return response.status, await response.text()
+        except UnicodeError:
+            raise PanelResponseError("invalid_response_encoding") from None
+        except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError) as err:
+            raise PanelConnectError(type(err).__name__) from None
         except (aiohttp.ClientError, TimeoutError, OSError) as err:
             raise PanelConnectionError(type(err).__name__) from None
 
@@ -170,6 +182,8 @@ class PanelClient:
         )
         if status in AUTH_STATUSES:
             raise PanelAuthError(f"HTTP {status}")
+        if status in (400, 413):
+            raise NoticeRejectedError("notification_rejected")
         if status != 200 or len(body) > 256:
             raise PanelResponseError("invalid_notification_response")
         try:

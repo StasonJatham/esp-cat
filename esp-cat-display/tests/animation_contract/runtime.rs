@@ -166,6 +166,11 @@ fn v2_rich_pipe_state_tracks_parallel_sequence_delay_repeat_speed_intensity_tran
     assert_eq!(comp0.effect_kind(0), Some("coin_rain"));
     assert_eq!(comp0.expression_strength, 85);
     assert_eq!(comp0.transition_progress, 0);
+    assert!(
+        (0..comp0.values.len()).all(|i| animation::channel_is_token(i as u8)
+            || !comp0.channel_present(i as u8)
+            || comp0.values[i] == animation::channel_rest(i as u8))
+    );
     assert!(comp100.transition_progress > 0);
     assert_ne!(comp100.values, comp0.values);
     assert_ne!(comp100.values, comp500.values);
@@ -326,5 +331,31 @@ fn menu_items_drive_the_eating_sequence() {
                 .apply_pose(&mut pose);
             assert_eq!(pose.prop, Prop::Meal(dish, ((step % 11 + 6) % 16) as u8));
         }
+    }
+}
+
+#[test]
+fn simple_drinks_obey_registry_deadline() {
+    for name in ["espresso", "latte"] {
+        let mut engine = Engine::new(ctx(10), 0);
+        let state = parse_simple_react(&[name, "50", "1000", "100", "-"]).unwrap();
+        assert_eq!(engine.react_v2(state, 0), V2Outcome::Accepted);
+        assert_eq!(
+            engine.react_v2(state, 999),
+            V2Outcome::Rejected(V2Reason::Cooldown)
+        );
+        assert_eq!(engine.react_v2(state, 1000), V2Outcome::Accepted);
+    }
+}
+
+#[test]
+fn only_live_compositions_can_be_restored() {
+    for now in [999, 1000, 1001] {
+        let mut engine = Engine::new(ctx(10), 0);
+        for (name, t) in [("dance", 0), ("espresso", now)] {
+            let state = parse_simple_react(&[name, "50", "1000", "100", "-"]).unwrap();
+            assert_eq!(engine.react_v2(state, t), V2Outcome::Accepted);
+        }
+        assert_eq!(engine.v2_active().unwrap().previous_set, now < 1000);
     }
 }

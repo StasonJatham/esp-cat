@@ -79,3 +79,10 @@ test("local clock, lunch boundaries and occasional weather",()=>{
   assert.equal(play({weather:"rainy"},"auto","15:00"),"Rain");
   assert.equal(play({weather:"rainy"},"auto","15:01"),"Work");
 });
+
+test("ignore stale weather attributes",()=>{
+  for (const state of ["unknown","unavailable","sunny"]) {
+    const hass={config:{time_zone:"Europe/Berlin"}, states:{sky:{state,attributes:{temperature:35}}}};
+    assert.equal(choose({scene:"auto",weather:"sky"},hass,new Date("2026-03-01T15:00:00+01:00")),state==="sunny"?"Heat":"Work");
+  }
+});

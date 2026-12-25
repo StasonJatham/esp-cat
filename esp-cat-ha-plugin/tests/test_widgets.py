@@ -38,6 +38,31 @@ from .widgets_support import (
 
 
 class DefaultProfileTests(unittest.TestCase):
+    def test_internet_outside_network_slots(self) -> None:
+        cfg = {
+            "wan_down_entity": "sensor.down",
+            "wan_up_entity": "sensor.up",
+            "latency_entity": "sensor.ping",
+            "panel_widgets": {
+                "1": {"type": "internet", "enabled": True},
+                "7": {
+                    "type": "sensor",
+                    "entity_id": "sensor.watt",
+                    "unit": "w",
+                    "icon": "generic",
+                    "enabled": True,
+                },
+                "8": {"type": "sensor", "entity_id": "sensor.another", "enabled": False},
+            },
+        }
+        snapshot = {
+            f"sensor.{k}": {"state": str(v)}
+            for k, v in {"watt": 640, "down": 300, "up": 150, "ping": 8, "another": 45}.items()
+        }
+        self.assertFalse(validate_widgets_settings(cfg))
+        self.assertIn("1=calendar:N_300_150_8", format_widget_segment(cfg, snapshot))
+        self.assertEqual(widgets.widget_entity_ids(cfg), ["sensor.watt"])
+
     def test_default_profile_matches_current_layout(self) -> None:
         profile = default_profile()
         self.assertEqual(default_widget_config(), profile)

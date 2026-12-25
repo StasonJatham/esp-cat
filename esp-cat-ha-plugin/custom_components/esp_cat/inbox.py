@@ -10,7 +10,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from .api import PanelClient, PanelConnectionError, PanelError, PanelResponseError
+from .api import (
+    NoticeRejectedError,
+    PanelClient,
+    PanelConnectionError,
+    PanelError,
+    PanelResponseError,
+)
 from .const import DOMAIN
 from .validation import vol
 
@@ -154,10 +160,20 @@ class Inbox:
         try:
             for _ in range(CAPACITY + 2):
                 try:
-                    identifier, status, remaining = await self._client.async_notify(command)
-                except PanelConnectionError:
-                    await asyncio.sleep(0.25)
-                    identifier, status, remaining = await self._client.async_notify(command)
+                    try:
+                        identifier, status, remaining = await self._client.async_notify(command)
+                    except PanelConnectionError:
+                        await asyncio.sleep(0.25)
+                        identifier, status, remaining = await self._client.async_notify(command)
+                except NoticeRejectedError:
+                    if not self._items or command in ("?", "0"):
+                        raise
+                    _LOGGER.exception("ESP Cat panel rejected notification %s, skipping", self._id)
+                    self._items.pop(0)
+                    self._next_id()
+                    await self._save()
+                    command = self._command()
+                    continue
                 if not self._items:
                     if status != "empty":
                         raise PanelResponseError("notification_clear_failed")

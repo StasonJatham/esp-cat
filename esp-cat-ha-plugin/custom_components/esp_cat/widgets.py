@@ -678,8 +678,10 @@ def format_widget_segment(
             elif source == "internet" and latency:
                 values = []
                 for key in (
-                    cfg["7"]["entity_id"] or config.get("wan_down_entity"),
-                    cfg["8"]["entity_id"] or config.get("wan_up_entity"),
+                    (cfg["7"]["entity_id"] if combine_wan and slot == 7 else "")
+                    or config.get("wan_down_entity"),
+                    (cfg["8"]["entity_id"] if combine_wan and slot == 7 else "")
+                    or config.get("wan_up_entity"),
                     latency,
                 ):
                     entry = _entry(snapshot, str(key))
@@ -712,7 +714,7 @@ def widget_entity_ids(config: Mapping[str, object]) -> list[str]:
     cfg = clean_widgets_settings(config)
     entities: set[str] = set()
     for item in cfg.values():
-        if item["type"] == "wifi_rssi":
+        if not item["enabled"] or item["type"] == "wifi_rssi":
             continue
         for field in ("entity_id", "alert_entity"):
             value = str(item.get(field) or "")

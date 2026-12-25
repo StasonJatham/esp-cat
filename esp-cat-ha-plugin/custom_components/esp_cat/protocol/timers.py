@@ -90,7 +90,7 @@ class PanelTimers:
                 if (
                     last_start is not None
                     and last_end is not None
-                    and last_end >= last_start
+                    and last_start <= last_end <= now_ts
                     and 0 <= now_ts - last_start <= LAST_SESSION_MAX_AGE
                 ):
                     start_dt = datetime.fromtimestamp(last_start, tz=now.tzinfo)

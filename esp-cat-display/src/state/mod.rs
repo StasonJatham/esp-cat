@@ -1,5 +1,6 @@
 mod auth;
 mod data;
+pub mod framing;
 mod parse;
 mod timer;
 pub mod visitor;

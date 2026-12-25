@@ -42,7 +42,7 @@ def test_replay_configuration_and_window() -> None:
         SETTINGS, "invalid_replay"
     )
     assert replay.review(event(), "front", "door") == ("test", 98, 103)
-    assert replay.review(event(end_time=500), "front", "door") == ("test", 442, 502)
+    assert replay.review(event(end_time=500), "front", "door") == ("test", 98, 502)
     for payload in (
         "{}",
         "bad",
@@ -83,6 +83,25 @@ async def test_exact_mqtt_subscription(hass: HomeAssistant) -> None:
         assert deliveries.empty()
         unsubscribe()
         detach.assert_called_once_with()
+
+
+async def test_long_event_already_played_never_fetches(hass: HomeAssistant) -> None:
+    hass.config.components.add("mqtt")
+    with (
+        patch("homeassistant.components.mqtt.async_subscribe", return_value=MagicMock()) as attach,
+        patch.object(replay, "preview") as fetch,
+    ):
+        stop = await replay.subscribe(
+            hass, SETTINGS, MagicMock(), lambda start, end: start <= 101 <= end
+        )
+        assert attach.await_args is not None
+        receive: Callable[[ReceiveMessage], None] = attach.await_args.args[2]
+        receive(
+            ReceiveMessage("home/reviews", event(end_time=180), 0, False, "home/reviews", 180.0)
+        )
+        await asyncio.sleep(0)
+        fetch.assert_not_called()
+        stop()
 
 
 async def test_preview_uses_only_configured_frigate() -> None:

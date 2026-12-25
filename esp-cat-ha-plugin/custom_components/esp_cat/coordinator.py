@@ -646,7 +646,7 @@ class ESPCatCoordinator:
                 if queued and attempt == 0 and self.connected and outgoing == self._last_dashboard:
                     return
             else:
-                if path.startswith("/react/") and self.meeting_active():
+                if self.meeting_active():
                     raise dispatch.MeetingActiveError
                 outgoing = path
             if self._stopped:
@@ -659,6 +659,8 @@ class ESPCatCoordinator:
             except PanelAuthError:
                 raise
             except (PanelConnectionError, PanelResponseError) as err:
+                if path is not None and not dispatch.can_retry(self, err):
+                    raise
                 last_error = err
                 _LOGGER.debug("ESP Cat %s attempt %s failed: %s", self.host_port, attempt + 1, err)
         if last_error is None:

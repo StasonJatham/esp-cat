@@ -219,3 +219,30 @@ def test_notification_form_requires_duration_without_a_default() -> None:
     assert duration["required"] is True and "default" not in duration
     limits = duration["selector"]["number"]
     assert (limits["min"], limits["max"], limits["step"]) == (1, 86400, 1)
+
+
+@pytest.mark.expected_log(
+    "inbox", "ERROR", "ESP Cat panel rejected notification 4294967295, skipping", 1
+)
+async def test_max_notice_and_permanent_rejection(hass: HomeAssistant) -> None:
+    client = PanelClient(_FakeRequestSession(), "panel", 8080, "test")
+    inbox = Inbox(hass, "bounds", client)
+    with (
+        patch.object(
+            client,
+            "_request",
+            side_effect=[
+                (200, '{"id":4294967295,"status":"blocked","remaining_ms":86400000}'),
+                (200, '{"id":0,"status":"empty","remaining_ms":0}'),
+                (400, ""),
+                (200, '{"id":1,"status":"showing","remaining_ms":5000}'),
+            ],
+        ) as send,
+        patch("secrets.randbelow", return_value=4294967294),
+    ):
+        await inbox.enqueue("€" * 150, 86400, True)
+        assert len(send.call_args.kwargs["data"]) == 474
+        await inbox.enqueue("next", 5, False)
+        await inbox.sync()
+        assert send.call_args.kwargs["data"] == b"1|1|5000|0|next"
+    await inbox.stop()

@@ -308,3 +308,36 @@ def test_hidden_first_frame_is_accepted_without_playback() -> None:
     assert result["accepted"] is True
     assert result["played"] is False
     assert result["outcome"] == "suppressed"
+
+
+@pytest.mark.parametrize(
+    ("status", "received", "accepted", "played", "reason"),
+    [
+        (200, False, True, True, "started"),
+        (409, True, True, True, "started"),
+        (200, True, False, True, "started"),
+        (200, True, True, True, "suppressed"),
+        (200, True, True, False, "no_reaction"),
+        (200, True, True, True, "meeting"),
+        (200, True, True, False, "meeting"),
+    ],
+)
+def test_bad_ack(status: int, received: bool, accepted: bool, played: bool, reason: str) -> None:
+    with pytest.raises(AckParseError):
+        parse_v2_ack(
+            status,
+            json.dumps(
+                {"received": received, "accepted": accepted, "played": played, "reason": reason}
+            ),
+        )
+
+
+@pytest.mark.real_panel_api
+async def test_invalid_unicode_response() -> None:
+    with (
+        patch.object(
+            _FakeRequestResponse, "text", side_effect=UnicodeDecodeError("utf8", b"x", 0, 1, "bad")
+        ),
+        pytest.raises(PanelResponseError),
+    ):
+        await PanelClient(_FakeRequestSession(), "10.0.0.5", 8080, "k").async_notify("?")

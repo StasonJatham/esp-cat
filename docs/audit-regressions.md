@@ -22,3 +22,22 @@ Run `make check` for the host checks and `make release-check` for both ESP32 bui
 | 16 Signals | Registry labels did not verify emitted signals | test_protocol checks all coffee letters and expiry in a combined signal. Strict typing requires string emitters. |
 
 Host tests use synthetic frames and simulated events. Physical touch, Wi-Fi throughput and LCD transfers require a device check after deployment.
+
+## Follow-up audit of 87fcd1f
+
+| Finding | Regression check |
+| --- | --- |
+| 1 Notification length | test_notifications, notice_http and animation_contract/wire cover a 474-byte envelope, rejection at 475, published limit and progress after rejection. |
+| 2 WAN source | test_widgets moves Internet away from slots 7 and 8 with unrelated readings and checks the wire values. |
+| 3 Playback flags | test_panel_api checks receipt, acceptance, playback, status and reason consistency. |
+| 4 Duplicate actions | test_state_services counts legacy and v2 POSTs after a lost reply and allows retry before transmission. test_device_controls checks meeting preemption. |
+| 5 Meeting history | test_state_services injects a future and an overflowing end time while preserving the daily total. |
+| 6 Replay overlap | test_replay checks overlap before trimming and caps the preview request at 60 seconds. |
+| 7 Cooldown | animation_contract/runtime checks espresso and latte at 0, 999 and 1000 ms. |
+| 8 Restore | animation_contract/runtime checks the preceding composition just before, at and after expiry without an intervening tick. |
+| 9 No-op | animation_contract/wire rejects invalid intensity, duration, speed and text even for no_reaction. |
+| 10 Stale weather | card.test.mjs checks unavailable, unknown and valid weather with the same temperature. |
+| 11 Disabled inputs | test_widget_validation and test_widgets check subscription lists including active alerts and hidden sensors. |
+| 12 First transition | animation_contract/runtime checks numeric rest positions at entry and motion during playback. |
+| 13 Response encoding | test_panel_api injects a decoding error and checks the exception type used by inbox recovery. |
+| 14 HTTP framing | notice_http feeds the same ambiguous headers to both parsers. |

@@ -729,11 +729,7 @@ pub fn evaluate(active: &V2ActiveView, now: u64) -> Composition {
     if trans_ms > 0 {
         if (elapsed as u64) < trans_ms && !transition_is_none(comp.transition_enter) {
             let pct = ((elapsed as u64) * 100 / trans_ms).min(100) as u8;
-            if active.previous_set {
-                comp = blend(&active.previous, &comp, pct);
-            } else {
-                comp.transition_progress = pct;
-            }
+            comp = blend(&active.previous, &comp, pct);
         } else if (active.duration_ms as u64) > (elapsed as u64) {
             let remaining = (active.duration_ms as u64) - (elapsed as u64);
             if remaining < trans_ms && !transition_is_none(comp.transition_exit) {

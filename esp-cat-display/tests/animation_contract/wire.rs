@@ -285,3 +285,28 @@ fn openapi_visitor_accepts_empty_or_hex_in_both_media_types() {
         assert!(schema.contains(r#""pattern":"^([0-9a-f]{64})?$""#));
     }
 }
+
+#[test]
+fn noop_validates_all_parameters() {
+    for (i, value) in [(1, "101"), (2, "abc"), (3, "0"), (4, "%")] {
+        let mut parts = ["no_reaction", "50", "0", "100", "-"];
+        parts[i] = value;
+        assert!(parse_simple_react(&parts).is_err());
+    }
+}
+
+#[test]
+fn notify_schema_matches_parser_limit() {
+    let spec = include_str!(concat!(env!("OUT_DIR"), "/openapi.json"));
+    let body = spec
+        .split_once(r#""/v2/notify":"#)
+        .unwrap()
+        .1
+        .split_once(r#""responses":"#)
+        .unwrap()
+        .0;
+    assert!(body.contains(&format!(
+        r#""maxLength":{}"#,
+        state::framing::MAX_NOTICE_BYTES
+    )));
+}

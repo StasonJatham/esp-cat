@@ -220,8 +220,9 @@ impl Engine {
         }
         let duration = state.resolved_duration_ms();
         state.duration_ms = duration;
-        let previous = self.v2_composition(now).unwrap_or_else(Composition::base);
-        let previous_set = self.v2.is_some();
+        let previous = self.v2_composition(now);
+        let previous_set = previous.is_some();
+        let previous = previous.unwrap_or_else(Composition::base);
         self.reaction = None;
         let clip = if matches!(anim.clip, Id::ReactDrink | Id::Espresso | Id::Latte)
             && state.look[2].is_some_and(|item| {
@@ -232,6 +233,9 @@ impl Engine {
             anim.clip
         };
         self.start(clip, now, now as u32);
+        if state.signature == 0 {
+            self.ready[anim.clip as usize] = now.saturating_add(u64::from(state.cooldown_ms));
+        }
         let until = now.saturating_add(duration as u64);
         self.v2 = Some(V2ActiveView {
             state,
@@ -279,6 +283,7 @@ impl Engine {
 
     pub fn v2_composition(&self, now: u64) -> Option<Composition> {
         self.v2
+            .filter(|active| now < active.until)
             .map(|active| crate::animation::evaluate(&active, now))
     }
 

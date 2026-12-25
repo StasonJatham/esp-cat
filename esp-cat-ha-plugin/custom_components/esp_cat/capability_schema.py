@@ -351,6 +351,34 @@ def parse_v2_ack(status: int, body: str) -> dict[str, Any]:
     if result["received"] is None:
         result["received"] = True
     reason_code = str(result["reason"])
+    accepted, played = result["accepted"], result["played"]
+    if not result["received"] or (played and not accepted):
+        raise AckParseError("inconsistent_ack")
+    if status == 409:
+        if accepted is not False or reason_code in (
+            "started",
+            "played",
+            "accepted",
+            "queued",
+            "suppressed",
+            "no_reaction",
+        ):
+            raise AckParseError("inconsistent_ack")
+    elif status != 200:
+        raise AckParseError("invalid_ack_status")
+    elif reason_code != "received":
+        expected = {
+            "started": (True, True),
+            "played": (True, True),
+            "queued": (True, False),
+            "accepted": (True, False),
+            "suppressed": (True, False),
+            "no_reaction": (False, False),
+        }
+        if expected.get(reason_code) != (accepted, played):
+            raise AckParseError("inconsistent_ack")
+    elif accepted is False:
+        raise AckParseError("inconsistent_ack")
     if reason_code == "no_reaction":
         result["outcome"] = "no_reaction"
     elif result["accepted"] is False:
@@ -361,6 +389,4 @@ def parse_v2_ack(status: int, body: str) -> dict[str, Any]:
         result["outcome"] = "suppressed" if reason_code == "suppressed" else "accepted"
     elif status == 200 and result["received"] is True:
         result["outcome"] = "received"
-    if status >= 400 and result["accepted"] is not False:
-        result["outcome"] = "rejected" if status == 409 else result["outcome"]
     return result

@@ -255,15 +255,6 @@ fn parse_track_token(tokens: &[&str], s: &str) -> Result<u8, V2ParseError> {
 
 pub fn parse_simple_react(parts: &[&str; 5]) -> Result<V2State, V2ParseError> {
     let [animation, intensity, duration, speed, text] = parts;
-    if *animation == "no_reaction" {
-        let mut st = V2State::defaults();
-        st.no_reaction = true;
-        st.animation = V2_DEFAULT_ANIMATION;
-        st.intensity = 50;
-        st.duration_ms = 0;
-        st.speed_pct = 100;
-        return Ok(st);
-    }
     if animation.is_empty()
         || animation.len() > 32
         || !animation.bytes().all(safe_path_text_char)
@@ -271,8 +262,6 @@ pub fn parse_simple_react(parts: &[&str; 5]) -> Result<V2State, V2ParseError> {
     {
         return Err(V2ParseError::Malformed);
     }
-    let anim_idx =
-        lookup_animation(animation).ok_or(V2ParseError::Reject(V2Reason::UnknownAnimation))?;
     let intensity_n = parse_dec(intensity).ok_or(V2ParseError::Malformed)?;
     if intensity_n > 100 {
         return Err(V2ParseError::Malformed);
@@ -291,6 +280,22 @@ pub fn parse_simple_react(parts: &[&str; 5]) -> Result<V2State, V2ParseError> {
     } else {
         duration_n.clamp(100, 600_000) as u32
     };
+    if *text != "-"
+        && (text.is_empty() || text.len() > 24 || !text.bytes().all(safe_path_text_char))
+    {
+        return Err(V2ParseError::Malformed);
+    }
+    if *animation == "no_reaction" {
+        let mut st = V2State::defaults();
+        st.no_reaction = true;
+        st.animation = V2_DEFAULT_ANIMATION;
+        st.intensity = 50;
+        st.duration_ms = 0;
+        st.speed_pct = 100;
+        return Ok(st);
+    }
+    let anim_idx =
+        lookup_animation(animation).ok_or(V2ParseError::Reject(V2Reason::UnknownAnimation))?;
     let mut st = V2State::defaults();
     st.animation = anim_idx;
     st.intensity = intensity_n as u8;
@@ -300,9 +305,6 @@ pub fn parse_simple_react(parts: &[&str; 5]) -> Result<V2State, V2ParseError> {
     st.cooldown_ms = V2_ANIMATIONS[anim_idx as usize].cooldown_ms;
     if *text != "-" {
         let b = text.as_bytes();
-        if b.is_empty() || b.len() > 24 || !b.iter().all(|c| safe_path_text_char(*c)) {
-            return Err(V2ParseError::Malformed);
-        }
         let mut out = [0u8; 24];
         for (i, c) in b.iter().enumerate() {
             out[i] = if *c == b'_' { b' ' } else { *c };

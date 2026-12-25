@@ -6,7 +6,7 @@ use body::content_length;
 #[test]
 fn notification_envelope_bounds_and_framing() {
     let line = "POST /v2/notify HTTP/1.1\r\n";
-    for n in [1, 470] {
+    for n in [1, 470, 474] {
         let head =
             format!("{line}content-type: text/plain; charset=utf-8\r\nContent-Length: {n}\r\n\r\n");
         assert_eq!(content_length(&head, true), Some(n));
@@ -18,7 +18,7 @@ fn notification_envelope_bounds_and_framing() {
     for headers in [
         "",
         "Content-Length: 0",
-        "Content-Length: 471",
+        "Content-Length: 475",
         "Content-Length: +5",
         "Content-Length: 18446744073709551616",
         "Content-Length: 5\r\ncontent-length: 5",
@@ -60,4 +60,26 @@ fn shared_request_buffer_survives_until_ota_has_consumed_the_body_prefix() {
     let (dispatch, cleanup) = source.split_once("body::clear(&mut buf)").unwrap();
     assert!(dispatch.contains("ota::serve(&mut sock, &mut device, &buf, upload).await"));
     assert!(cleanup.contains("body::clear(&mut rx)"));
+}
+
+#[test]
+fn shared_framing_rejects_ambiguous_headers() {
+    for h in [
+        "Content-Length: 0\r\ncontent-length: 0",
+        "transfer-encoding: chunked\r\nContent-Length: 0",
+        "Content-Length: +0",
+        "Content-Length : 0",
+        "Content-Length: ",
+    ] {
+        let request = format!("POST /v2/visitor HTTP/1.1\r\n{h}\r\n\r\n");
+        assert_eq!(content_length(&request, false), None);
+        assert_eq!(esp_cat::state::visitor::visitor_length(&request), None);
+    }
+    let body = format!("4294967295|4|86400000|1|{}", "€".repeat(150));
+    assert_eq!(body.len(), 474);
+    assert!(
+        esp_cat::notice::Presentation::new()
+            .command(&body, 0)
+            .is_some()
+    );
 }

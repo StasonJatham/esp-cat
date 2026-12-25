@@ -347,7 +347,6 @@ class GrammarAndCapsTests(unittest.TestCase):
                 "binary_sensor.room_online",
                 "binary_sensor.window_open_recommended",
                 "sensor.co2",
-                "sensor.hidden",
             ],
         )
         self.assertEqual(widget_entity_ids({}), [])
