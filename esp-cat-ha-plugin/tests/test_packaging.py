@@ -354,6 +354,7 @@ class PackagingTests(unittest.TestCase):
             "hot_threshold",
             "stock_gain_threshold",
             "stock_loss_threshold",
+            "firmware_auto_update",
             "push_interval",
         }
         found_fields = set()
@@ -436,4 +437,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.24.0")
+        self.assertEqual(manifest["version"], "2.25.0")

@@ -268,6 +268,9 @@ def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
         groups["coffee"][vol.Required(field, default=str(values.get(field, DEFAULTS[field])))] = (
             selector.TextSelector()
         )
+    groups["advanced"][
+        vol.Optional("firmware_auto_update", default=values.get("firmware_auto_update") is True)
+    ] = selector.BooleanSelector()
     for section, field, minimum, maximum, unit, step in (
         ("security", CONF_DOOR_DELAY_MINUTES, *PANEL_TIMINGS[CONF_DOOR_DELAY_MINUTES], 1),
         ("stocks", "stock_gain_threshold", 0, 100, "%", 0.1),
@@ -489,6 +492,7 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
         cleaned[field] = str(user_input.get(field) or "").strip()
     for field in REPLAY_FIELDS:
         cleaned[field] = str(user_input.get(field) or DEFAULTS[field]).strip()
+    cleaned["firmware_auto_update"] = user_input.get("firmware_auto_update") is True
     cleaned["idle_widget"] = user_input.get("idle_widget", "default")
     cleaned["idle_slides"] = user_input.get("idle_slides", [])
     cleaned["slide_seconds"] = parse_int(user_input.get("slide_seconds")) or 60

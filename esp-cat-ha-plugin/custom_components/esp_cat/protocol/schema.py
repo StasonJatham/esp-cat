@@ -152,6 +152,7 @@ DEFAULTS: dict[str, Any] = {
     "port": 8080,
     "api_key": "",
     "push_interval": 5,
+    "firmware_auto_update": False,
     "coffee_trigger_state": "on",
     "bonus_seconds": 60,
     "coffee_window_minutes": 10,

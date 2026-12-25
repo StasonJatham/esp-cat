@@ -76,6 +76,7 @@ from .widgets import clean_widgets_settings, format_widget_segment, widget_entit
 
 _LOGGER = logging.getLogger(__name__)
 CAPABILITY_RECHECK_SECONDS = 30
+MAX_HEARTBEAT_SECONDS = 20
 
 PERSONALITY_STORE_VERSION = 1
 
@@ -125,6 +126,7 @@ class ESPCatCoordinator:
         self.last_director: dict[str, Any] = {}
         self._last_personality_saved: dict[str, object] | None = None
         self._lock = asyncio.Lock()
+        self._last_dashboard: str | None = None
         self.sent_slide = ""
         self._slide_timer = idle_history.SlideTimer()
         self._unsubs: list[Callable[[], None]] = []
@@ -145,6 +147,10 @@ class ESPCatCoordinator:
         self._active_until: float | None = None
         self._reaction_timer: asyncio.TimerHandle | None = None
         self._reaction_cooldowns: dict[str, float] = {}
+
+    @property
+    def transfer_lock(self) -> asyncio.Lock:
+        return self._lock
 
     @property
     def connected(self) -> bool:
@@ -411,7 +417,7 @@ class ESPCatCoordinator:
             async_track_time_interval(
                 self.hass,
                 self._handle_interval,
-                timedelta(seconds=self.config["push_interval"]),
+                timedelta(seconds=min(self.config["push_interval"], MAX_HEARTBEAT_SECONDS)),
             )
         )
 
@@ -551,7 +557,7 @@ class ESPCatCoordinator:
         try:
             while self._push_requested and not self._stopped:
                 self._push_requested = False
-                await self.async_push()
+                await self.async_push(queued=True)
         finally:
             self._push_task = None
             if self._push_requested and not self._stopped:
@@ -561,20 +567,12 @@ class ESPCatCoordinator:
         snapshot: dict[str, dict[str, object]] = {}
         for entity_id in self._entity_ids:
             state = self.hass.states.get(entity_id)
-            if state is None:
-                snapshot[entity_id] = {
-                    "state": "unknown",
-                    "attributes": {},
-                    "last_updated": None,
-                    "last_changed": None,
-                }
-            else:
-                snapshot[entity_id] = {
-                    "state": state.state,
-                    "attributes": dict(state.attributes),
-                    "last_updated": state.last_updated,
-                    "last_changed": state.last_changed,
-                }
+            snapshot[entity_id] = {
+                "state": state.state if state else "unknown",
+                "attributes": dict(state.attributes) if state else {},
+                "last_updated": state.last_updated if state else None,
+                "last_changed": state.last_changed if state else None,
+            }
         return snapshot
 
     async def _save_timers_if_changed(self) -> None:
@@ -587,28 +585,82 @@ class ESPCatCoordinator:
         except (OSError, ValueError, TypeError) as err:
             _LOGGER.warning("Could not save ESP Cat panel timers: %s", err)
 
-    async def _post_with_retry(self, path: str) -> None:
+    async def _dashboard_path(self) -> str:
+        now = dt_util.now()
+        snapshot = self._build_snapshot()
+        meeting_entity = self.config.get("meeting_entity")
+        if not sensor_meeting(self.config) and meeting_entity and self.timers.last_session is None:
+            attrs = snapshot.get(meeting_entity, {}).get("attributes")
+            if isinstance(attrs, Mapping):
+                start = parse_float(attrs.get("last_meeting_start"))
+                end = parse_float(attrs.get("last_meeting_end"))
+                ts = now.timestamp()
+                if (
+                    start is not None
+                    and end is not None
+                    and ts - LAST_SESSION_MAX_AGE <= start < end <= ts
+                ):
+                    self.timers.last_session = {"start": start, "end": end}
+        await self.async_evolve_personality(now.timestamp(), self.personality_facts(now))
+        features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
+        rooms = room_supported(self.config.get("room_theme"), features)
+        segment = ""
+        if caps_supports_widgets(self.capabilities, self.capabilities_negotiated):
+            segment = format_widget_segment(
+                self.config,
+                snapshot,
+                now,
+                self.capabilities,
+                rooms=rooms,
+                profile=self.config["panel_widgets"],
+            )
+        path = build_panel_url(
+            self.config,
+            snapshot,
+            now,
+            self.timers,
+            widget_segment=segment,
+            seasonal_hats="seasonal_hats" in features,
+            internet_status="internet_status" in features,
+            rooms=rooms,
+            idle_widgets=idle_history.idle_features(self.config) in features,
+            weather_effects="weather_fx_v1" in features,
+            quote_labels="quote_label_v1" in features,
+            quote_precision="quote_pct_v2" in features,
+            normalized=True,
+        )
+        if self._unsubs and not self._stopped:
+            self._slide_timer.schedule(self.timers.slide_until, self._request_push)
+        await self._save_timers_if_changed()
+        return path
+
+    async def _post_with_retry(self, path: str | None, *, queued: bool = False) -> None:
         last_error: PanelConnectionError | PanelResponseError | None = None
         for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
             if delay:
                 await asyncio.sleep(delay)
+            if path is None:
+                if queued:
+                    self._push_requested = False
+                outgoing = await self._dashboard_path()
+                if queued and attempt == 0 and self.connected and outgoing == self._last_dashboard:
+                    return
+            else:
+                if path.startswith("/react/") and self.meeting_active():
+                    raise dispatch.MeetingActiveError
+                outgoing = path
             if self._stopped:
                 raise PanelConnectionError("stopped")
-            if path.startswith("/react/") and self.meeting_active():
-                raise dispatch.MeetingActiveError
             try:
-                await self.client.async_push(path)
+                await self.client.async_push(outgoing)
+                if path is None:
+                    self._last_dashboard = outgoing
                 return
             except PanelAuthError:
                 raise
             except (PanelConnectionError, PanelResponseError) as err:
                 last_error = err
-                _LOGGER.debug(
-                    "ESP Cat panel %s push attempt %s failed: %s",
-                    self.host_port,
-                    attempt + 1,
-                    err,
-                )
+                _LOGGER.debug("ESP Cat %s attempt %s failed: %s", self.host_port, attempt + 1, err)
         if last_error is None:
             raise PanelConnectionError("No panel request attempted")
         raise last_error
@@ -635,9 +687,9 @@ class ESPCatCoordinator:
             _LOGGER.debug("ESP Cat panel %s push still failing: %s", self.host_port, error)
         self._set_connected(False)
 
-    async def _send_path(self, path: str) -> None:
+    async def _send_path(self, path: str | None, *, queued: bool = False) -> None:
         try:
-            await self._post_with_retry(path)
+            await self._post_with_retry(path, queued=queued)
         except PanelAuthError as err:
             self._handle_push_failure("auth", str(err))
             if not self._reauth_started:
@@ -651,64 +703,14 @@ class ESPCatCoordinator:
         else:
             self._handle_push_success()
 
-    async def async_push(self, *, raise_errors: bool = False) -> None:
+    async def async_push(self, *, raise_errors: bool = False, queued: bool = False) -> None:
         async with self._lock:
             if self._stopped:
                 return
             if self._caps_retry_at is not None and time.monotonic() >= self._caps_retry_at:
                 await self.async_refresh_capabilities()
-            now = dt_util.now()
-            snapshot = self._build_snapshot()
-            meeting_entity = self.config.get("meeting_entity")
-            if (
-                not sensor_meeting(self.config)
-                and meeting_entity
-                and self.timers.last_session is None
-            ):
-                attrs = snapshot.get(meeting_entity, {}).get("attributes")
-                if isinstance(attrs, Mapping):
-                    start = parse_float(attrs.get("last_meeting_start"))
-                    end = parse_float(attrs.get("last_meeting_end"))
-                    ts = now.timestamp()
-                    if (
-                        start is not None
-                        and end is not None
-                        and ts - LAST_SESSION_MAX_AGE <= start < end <= ts
-                    ):
-                        self.timers.last_session = {"start": start, "end": end}
-            await self.async_evolve_personality(now.timestamp(), self.personality_facts(now))
-            features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
-            rooms = room_supported(self.config.get("room_theme"), features)
-            segment = ""
-            if caps_supports_widgets(self.capabilities, self.capabilities_negotiated):
-                segment = format_widget_segment(
-                    self.config,
-                    snapshot,
-                    now,
-                    self.capabilities,
-                    rooms=rooms,
-                    profile=self.config["panel_widgets"],
-                )
-            path = build_panel_url(
-                self.config,
-                snapshot,
-                now,
-                self.timers,
-                widget_segment=segment,
-                seasonal_hats="seasonal_hats" in features,
-                internet_status="internet_status" in features,
-                rooms=rooms,
-                idle_widgets=idle_history.idle_features(self.config) in features,
-                weather_effects="weather_fx_v1" in features,
-                quote_labels="quote_label_v1" in features,
-                quote_precision="quote_pct_v2" in features,
-                normalized=True,
-            )
-            if self._unsubs and not self._stopped:
-                self._slide_timer.schedule(self.timers.slide_until, self._request_push)
-            await self._save_timers_if_changed()
             try:
-                await self._send_path(path)
+                await self._send_path(None, queued=queued)
                 if self.sent_slide != self.timers.slide_name:
                     self.sent_slide = self.timers.slide_name
                     self._notify_listeners()

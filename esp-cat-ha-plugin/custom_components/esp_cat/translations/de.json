@@ -282,12 +282,14 @@
             "name": "Aktualisierung und Anzeigedauer",
             "description": "Änderungen werden unabhängig vom Intervall sofort übertragen.",
             "data": {
+              "firmware_auto_update": "Firmware automatisch installieren",
               "bonus_seconds": "Mindestdauer für Zufallsanimationen",
               "push_interval": "Sendeintervall"
             },
             "data_description": {
+              "firmware_auto_update": "Signierte lokale Updates außerhalb von Meetings installieren. Das Display startet dabei neu. Standardmäßig aus.",
               "bonus_seconds": "Sekunden pro Wetter-, Feiertags- oder anderer Zufallsanimation (1–900, Standard 60). Meetings und Warnungen haben Vorrang.",
-              "push_interval": "Periodischer Heartbeat in Sekunden (2-300)."
+              "push_interval": "Intervall in Sekunden (2–300). Damit das Display online bleibt, sendet Home Assistant spätestens alle 20 Sekunden ein Lebenszeichen."
             }
           },
           "sources": {
@@ -580,6 +582,7 @@
     }
   },
   "entity": {
+    "update": {"firmware": {"name": "Display-Firmware"}},
     "binary_sensor": {
       "connected": {"name": "Verbunden"},
       "meeting": {"name": "Meetingmodus"},
@@ -609,6 +612,7 @@
     }
   },
   "exceptions": {
+    "firmware_failed": {"message": "Firmware-Update fehlgeschlagen ({reason}). Prüfe Display und Firmware-Datei vor einem erneuten Versuch."},
     "inbox_full": {"message": "Der Posteingang ist voll. Bitte zuerst eine Nachricht am Display bestätigen oder den Ablauf abwarten."},
     "not_loaded": {"message": "Kein ESP-Cat-Panel-Eintrag ist geladen."},
     "multiple_entries": {"message": "Mehrere ESP-Cat-Panel-Einträge vorhanden; gib entry_id an."},

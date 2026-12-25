@@ -64,6 +64,7 @@ class PanelClient:
         port: int,
         api_key: str,
     ) -> None:
+        self.ota_lock = asyncio.Lock()
         self._session = session
         self._host = host
         self._port = port
@@ -86,6 +87,9 @@ class PanelClient:
         data: str | bytes | None = None,
         content_type: str | None = None,
     ) -> tuple[int, str]:
+        if path != "/ota" and self.ota_lock.locked():
+            async with self.ota_lock:
+                pass
         headers = dict(self._headers)
         if content_type:
             headers["Content-Type"] = content_type
@@ -101,6 +105,45 @@ class PanelClient:
                 return response.status, await response.text()
         except (aiohttp.ClientError, TimeoutError, OSError) as err:
             raise PanelConnectionError(type(err).__name__) from None
+
+    async def async_ota_status(self) -> tuple[str, bool, bool, str]:
+        status, body = await self._request("GET", "/ota", PUSH_TIMEOUT)
+        if status != 200 or len(body) > 256:
+            raise PanelResponseError(f"ota_status_{status}")
+        try:
+            data = json.loads(body)
+        except ValueError, RecursionError:
+            raise PanelResponseError("invalid_ota_status") from None
+        if isinstance(data, dict):
+            version, ready, key = data.get("version"), data.get("ready"), data.get("key_id")
+            confirmed = data.get("confirmed")
+            if (
+                isinstance(confirmed, bool)
+                and isinstance(version, str)
+                and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", version)
+                and isinstance(ready, bool)
+                and isinstance(key, str)
+                and re.fullmatch(r"[0-9a-f]{16}", key)
+            ):
+                return version, ready, confirmed, key
+        raise PanelResponseError("invalid_ota_status")
+
+    async def async_ota_install(self, payload: bytes) -> None:
+        status, body = await self._request(
+            "POST",
+            "/ota",
+            aiohttp.ClientTimeout(total=180),
+            data=payload,
+            content_type="application/octet-stream",
+        )
+        if status != 200 or len(body) > 256:
+            raise PanelResponseError(f"ota_install_{status}")
+        try:
+            ack = json.loads(body)
+        except ValueError, RecursionError:
+            raise PanelResponseError("invalid_ota_ack") from None
+        if not isinstance(ack, dict) or ack.get("accepted") is not True:
+            raise PanelResponseError("invalid_ota_ack")
 
     async def async_validate(self) -> None:
         status, _ = await self._request("GET", "/logs?level=error", LOG_TIMEOUT)

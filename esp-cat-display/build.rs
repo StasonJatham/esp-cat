@@ -296,6 +296,31 @@ fn main() {
     let dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     openapi::generate(&dir);
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("xtensa") {
+        for name in ["ESP_CAT_OTA_KEY_FILE", "ESP_CAT_OTA_PUB_FILE"] {
+            println!("cargo:rerun-if-env-changed={name}");
+        }
+        let keys = match (
+            env::var_os("ESP_CAT_OTA_KEY_FILE"),
+            env::var_os("ESP_CAT_OTA_PUB_FILE"),
+        ) {
+            (None, None) => "const KEYS:Option<Keys>=None;",
+            (Some(secret), Some(public)) => {
+                let key = fs::read(secret).expect("Cannot read OTA encryption key");
+                let public = fs::read(public).expect("Cannot read OTA signing public key");
+                assert!(
+                    key.len() == 32
+                        && public.len() == 32
+                        && key != public
+                        && key != [0; 32]
+                        && public != [0; 32],
+                    "OTA requires distinct 32-byte keys"
+                );
+
+                r#"const KEYS:Option<Keys>=Some((include_bytes!(env!("ESP_CAT_OTA_KEY_FILE")),include_bytes!(env!("ESP_CAT_OTA_PUB_FILE"))));"#
+            }
+            _ => panic!("both OTA key files are required"),
+        };
+        fs::write(dir.join("ota.rs"), keys).unwrap();
         for key in ["WIFI_SSID", "HA_IP", "HA_PORT"] {
             println!("cargo:rerun-if-env-changed={key}");
         }

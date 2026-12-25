@@ -282,12 +282,14 @@
             "name": "Refresh and duration",
             "description": "Changes are sent immediately regardless of the interval.",
             "data": {
+              "firmware_auto_update": "Install firmware automatically",
               "bonus_seconds": "Minimum duration for random animations",
               "push_interval": "Push interval"
             },
             "data_description": {
+              "firmware_auto_update": "Install signed local updates outside meetings. The display restarts during installation. Off by default.",
               "bonus_seconds": "Seconds per weather, holiday or other random scene (1–900, default 60). Meetings and alerts take priority.",
-              "push_interval": "Periodic heartbeat in seconds (2-300)."
+              "push_interval": "Seconds between updates (2–300). The panel gets a heartbeat at least every 20 seconds to keep it online."
             }
           },
           "sources": {
@@ -580,6 +582,7 @@
     }
   },
   "entity": {
+    "update": {"firmware": {"name": "Display firmware"}},
     "binary_sensor": {
       "connected": {"name": "Connected"},
       "meeting": {"name": "Meeting mode"},
@@ -609,6 +612,7 @@
     }
   },
   "exceptions": {
+    "firmware_failed": {"message": "Firmware update failed ({reason}). Check the panel and firmware file before retrying."},
     "inbox_full": {"message": "The Home Assistant inbox for this panel is full. Acknowledge a message on the display or wait for one to expire."},
     "not_loaded": {"message": "No ESP Cat Panel entry is loaded."},
     "multiple_entries": {"message": "Multiple ESP Cat Panel entries exist; pass entry_id to choose one."},

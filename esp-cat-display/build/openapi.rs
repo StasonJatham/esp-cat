@@ -10,6 +10,20 @@ struct Endpoint {
 
 const ENDPOINTS: &[Endpoint] = &[
     Endpoint {
+        method: "get",
+        path: "/ota",
+        status: 200,
+        docstring: "Read firmware status\nReturns version, ready, confirmed and key_id. An empty key_id indicates that OTA was not provisioned. The panel must receive and render HA state before installation.",
+        example: "",
+    },
+    Endpoint {
+        method: "post",
+        path: "/ota",
+        status: 200,
+        docstring: "Install signed firmware\nSend one encrypted ESPCAT01 package with an explicit Content-Length. A successful response means staged for restart. Resume state updates and check GET /ota for the new version and confirmed=true.",
+        example: "",
+    },
+    Endpoint {
         method: "post",
         path: "/v2/state",
         status: 200,
@@ -124,6 +138,7 @@ fn operation(e: &Endpoint) -> String {
     }
     let params = params.join(",");
     let body = match e.path {
+        "/ota" if e.method=="post" => r#""requestBody":{"required":true,"content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"#.into(),
         "/v2/visitor" => {
             let token = r#"{"schema":{"type":"string","pattern":"^([0-9a-f]{64})?$","maxLength":64},"example":""}"#;
             format!(
@@ -139,7 +154,9 @@ fn operation(e: &Endpoint) -> String {
         }
         _ => String::new(),
     };
-    let conflict = if e.method == "post" && e.status == 200 && e.path != "/v2/notify" {
+    let conflict = if e.method == "post" && e.path == "/ota" {
+        r#","409":{"description":"Not ready or version is not newer."},"500":{"description":"Flash verification failed."}"#
+    } else if e.method == "post" && e.status == 200 && e.path != "/v2/notify" {
         r#","409":{"description":"Animation rejected. Inspect reason for meeting, priority, limits or unsupported tokens."}"#
     } else {
         ""
@@ -150,15 +167,21 @@ fn operation(e: &Endpoint) -> String {
         r#"{"description":"Success","content":{"application/json":{"schema":{"type":"object"}}}}"#
     };
     format!(
-        r#""{}":{{"{}":{{"summary":"{summary}","description":"{description}","parameters":[{params}],{body}"responses":{{"{}":{success},"400":{{"description":"Malformed request"}},"403":{{"description":"Check client address and X-Panel-Key"}}{conflict}}}}}}}"#,
-        e.path, e.method, e.status
+        r#""{}":{{"summary":"{summary}","description":"{description}","parameters":[{params}],{body}"responses":{{"{}":{success},"400":{{"description":"Malformed request"}},"403":{{"description":"Check client address and X-Panel-Key"}}{conflict}}}}}"#,
+        e.method, e.status
     )
 }
 
 pub fn generate(dir: &Path) {
     let paths = ENDPOINTS
-        .iter()
-        .map(operation)
+        .chunk_by(|a, b| a.path == b.path)
+        .map(|group| {
+            format!(
+                r#""{}":{{{}}}"#,
+                group[0].path,
+                group.iter().map(operation).collect::<Vec<_>>().join(",")
+            )
+        })
         .collect::<Vec<_>>()
         .join(",");
     let version = env!("CARGO_PKG_VERSION");
@@ -183,8 +206,7 @@ const spec=$SPEC;
 const state=spec.paths["/v2/state"].post.requestBody.content["text/plain"].example;
 document.getElementById("sample").textContent='curl -i -H "X-Panel-Key: $PANEL_KEY" -H "Content-Type: text/plain" --data-binary \''+state+'\' '+location.origin+'/v2/state';
 const local=document.getElementById("local");
-for(const [path,item] of Object.entries(spec.paths)){
- const [method,op]=Object.entries(item)[0];
+for(const [path,item] of Object.entries(spec.paths))for(const [method,op] of Object.entries(item)){
  const row=document.createElement("details");
  const title=document.createElement("summary");
  title.textContent=method.toUpperCase()+" "+path+" — "+op.summary;

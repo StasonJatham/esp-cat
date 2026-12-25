@@ -1,5 +1,7 @@
 # ESP Cat Panel — Home Assistant integration
 
+[Pair a panel for manual or automatic firmware updates](../docs/ota/README.md). Manual installation is the default.
+
 Paul is the same orange tabby on the physical display and the standalone dashboard card.
 
 `custom_components/esp_cat` is a Python custom integration for Home Assistant that maps
@@ -195,7 +197,7 @@ the gain data the firmware needs:
 
 | Field | Default | Semantics |
 |---|---|---|
-| `push_interval` | `5` | Heartbeat interval in seconds (2–300). Any configured entity state change triggers an immediate push regardless of this interval. |
+| `push_interval` | `5` | Update interval in seconds (2–300). Heartbeat scheduling is capped at 20 seconds. Watched changes trigger updates independently. |
 
 ### Panel widgets and dashboard layout (`panel_widgets`)
 
@@ -302,10 +304,11 @@ does not require that helper.
 
 ## Data updates and legacy timers
 
-The integration is `local_push`: it listens for state changes on every configured entity
-and also sends a periodic heartbeat every `push_interval` seconds. Each push builds the
-firmware path from the current entity snapshot and wall clock, then `POST`s it with
-`X-Panel-Key`; the panel must reply `204 No Content`.
+The integration uses `local_push`. It listens for changes to mapped sensors and
+active widget sources. It also schedules a [heartbeat](../docs/connectivity.md)
+every `min(push_interval, 20)` seconds. Each dashboard attempt builds the firmware
+path from the current entity snapshot and wall clock, then sends a `POST` with
+`X-Panel-Key`. The panel acknowledges acceptance with `204 No Content`.
 
 - **Meeting:** only when all four time mappings are empty, the integration tracks elapsed and total time. While active it sends
   `s<seconds>`; after a session it sends the last session as `DDMMHHMMHHMM`, and the daily
@@ -346,6 +349,37 @@ Any ESP32-S3 ESP Cat panel running the `esp-cat-display/` in this repository tha
 `POST /<segments…>` state route and `GET /logs` on port 8080. The panel itself is not
 discovered; add it by host and port. The integration can manage multiple panels, one
 config entry per unique `host:port`.
+
+## Display firmware over Wi-Fi
+
+Use the native **Display firmware** update entity under the panel device.
+An existing single-slot panel first needs a USB installation with OTA partitions,
+recovery bootloader and matching keys. The integration does not repartition a
+running panel. Keep the signing private key on the build host.
+
+For each panel, stage the raw 32-byte signing public key and its encrypted,
+signed package under the Home Assistant configuration directory. Use the
+config entry ID from the integration, not the device ID.
+
+```text
+esp_cat/firmware/<entry_id>.pub
+esp_cat/firmware/<entry_id>.ota
+```
+
+Restrict access to administrators. Publish each file with an atomic rename.
+Never put firmware under `www`. HA checks on startup and every five minutes.
+Use `homeassistant.update_entity` to check immediately. Without a public key,
+the update entity stays unavailable and makes no network requests.
+
+Choose **Install** manually or opt in per display under **Configure → Assign
+sensors → Refresh and duration → Install firmware automatically**. Automatic installation
+is off by default. HA checks the signed header, connected panel key ID, readiness,
+version and meeting state before upload. Dashboard pushes pause during upload.
+After reboot HA sends fresh data and checks the panel reports the new version
+and confirmed boot. A failed transfer requires a manual retry or a newly
+signed package, preventing repeated automatic reboot attempts. The panel
+verifies the encrypted image itself. The local HTTP status channel is not
+authenticated by the panel to HA and is not remote attestation.
 
 ## Device controls
 

@@ -27,6 +27,7 @@ htmlcov/
 secrets.yaml
 *.pem
 *.key
+*.ota
 *.elf
 *.log
 *.pcap*

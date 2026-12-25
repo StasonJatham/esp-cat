@@ -1,5 +1,7 @@
 # ESP Cat
 
+[Signed Wi-Fi updates and dual-slot USB provisioning](../docs/ota/README.md)
+
 ESP32-S3 desk panel for the office: a 480×320 LCD with Paul, our orange pixel cat, live room climate, WAN rates with optional HA ping (orange from 50 ms, red from 100 ms), clock/date, meeting timer, and Home Assistant mood/reaction events.
 
 ![Panel preview: night and day](docs/preview.png)

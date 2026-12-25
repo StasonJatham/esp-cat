@@ -234,6 +234,9 @@ fn openapi_examples_match_firmware() {
     let spec = include_str!(concat!(env!("OUT_DIR"), "/openapi.json"));
     let page = include_str!(concat!(env!("OUT_DIR"), "/swagger.html"));
     assert!(page.contains(spec));
+    assert_eq!(spec.matches(r#""/ota":"#).count(), 1);
+    assert!(spec.contains("Read firmware status"));
+    assert!(spec.contains("Install signed firmware"));
     assert!(page.contains("supportedSubmitMethods:[]"));
     assert_eq!(spec.contains("\"/debug\""), cfg!(feature = "debug-api"));
     for path in [

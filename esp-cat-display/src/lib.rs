@@ -9,6 +9,7 @@ pub mod animation;
 pub mod live;
 pub mod logbuf;
 pub mod notice;
+pub mod ota;
 pub mod pet;
 pub mod reconnect;
 pub mod screen;

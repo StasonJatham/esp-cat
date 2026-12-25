@@ -17,6 +17,7 @@ use esp_cat::{debug, info, logbuf, state, warn};
 use esp_println::println;
 use esp_radio::wifi::Interface;
 mod body;
+pub(crate) mod ota;
 pub(crate) mod wifi;
 
 include!(concat!(env!("OUT_DIR"), "/network.rs"));
@@ -42,6 +43,7 @@ pub(crate) fn ack_v2(ack: V2Ack) {
 }
 
 enum Request {
+    Ota(Option<(usize, usize, usize)>),
     Documentation(bool),
     NoContent,
     Notification(Status),
@@ -93,7 +95,12 @@ async fn send_json_body(sock: &mut embassy_net::tcp::TcpSocket<'_>, status: u16,
         &mut head,
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status,
-        if status == 200 { "OK" } else { "Conflict" },
+        match status {
+            200 => "OK",
+            400 => "Bad Request",
+            500 => "Internal Server Error",
+            _ => "Conflict",
+        },
         body.len()
     );
     if !tcp_send(sock, head.as_bytes()).await || !tcp_send(sock, body).await {
@@ -164,7 +171,7 @@ async fn serve_logs(sock: &mut embassy_net::tcp::TcpSocket<'_>, level: logbuf::L
 }
 
 #[embassy_executor::task]
-pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
+pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Option<ota::Device>) {
     let log_client = match state::parse_log_client(option_env!("LOG_CLIENT_IP")) {
         Ok(ip) => ip,
         Err(_) => {
@@ -196,6 +203,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
         let mut rates = Data::OFF.wan;
         let mut sampled = Instant::now();
         while stack.is_config_up() {
+            ota::confirm(&mut device);
             if announce || last_seen.elapsed().as_secs() > 25 {
                 if !announce {
                     if !silent {
@@ -258,6 +266,12 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                         let mut parts = first_line.split_ascii_whitespace();
                         let method = parts.next().unwrap_or("");
                         let target = parts.next().unwrap_or("");
+                        if target == "/ota" {
+                            if remote != Some(ha) || !state::authorized(head, PANEL_KEY) {
+                                return Some(Request::Forbidden);
+                            }
+                            return Some(ota::request(method, head, end + 4, n));
+                        }
                         if method == "GET" && matches!(target, "/" | "/openapi.json") {
                             return Some(Request::Documentation(target == "/"));
                         }
@@ -444,6 +458,9 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     }
                     sock.close();
                     let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
+                }
+                Some(Request::Ota(upload)) => {
+                    ota::serve(&mut sock, &mut device, &buf, upload).await
                 }
                 Some(Request::Documentation(false)) => {
                     let spec = include_bytes!(concat!(env!("OUT_DIR"), "/openapi.json"));

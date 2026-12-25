@@ -83,6 +83,7 @@ from .director import (
     summarize_input,
 )
 from .inbox import inbox_store
+from .ota import attempt_store
 from .panel_services import panel_error, register_panel_services, resolve_entry
 from .personality import METRIC_NAMES
 from .protocol import migrate_entry, normalize_config
@@ -640,5 +641,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: ESPCatConfigEntry) -> N
         pass
     finally:
         await store.async_remove()
+        await attempt_store(hass, entry.entry_id).async_remove()
         for state_store in entry_stores(hass, entry.entry_id):
             await state_store.async_remove()

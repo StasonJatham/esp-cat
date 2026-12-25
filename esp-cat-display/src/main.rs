@@ -134,6 +134,7 @@ async fn show_view(
 #[esp_hal::main]
 async fn main(spawner: Spawner) -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    let ota = net::ota::Device::new(p.FLASH, p.RTC_TIMER);
     esp_alloc::heap_allocator!(size: 60 * 1024);
     let psram = esp_hal::psram::Psram::new(p.PSRAM, Default::default());
     if psram.size() > 0 {
@@ -198,7 +199,7 @@ async fn main(spawner: Spawner) -> ! {
     );
     spawner.spawn(net::wifi::connect(p.WIFI, stack).unwrap());
     spawner.spawn(net::runner(runner).unwrap());
-    spawner.spawn(net::receive(stack).unwrap());
+    spawner.spawn(net::receive(stack, ota).unwrap());
     spawner.spawn(visitor::pull(stack).unwrap());
     let mut clock_at = Instant::now().as_millis();
     let mut meeting_timer = state::Timer::default();
@@ -332,6 +333,7 @@ async fn main(spawner: Spawner) -> ! {
                         debug_sync(now, &view, &engine);
                     }
                 }
+                net::ota::displayed(view.online, view.active);
             }
             Either5::Second(reaction) => {
                 #[cfg(feature = "debug-api")]

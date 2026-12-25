@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
@@ -715,3 +716,68 @@ async def test_remove_stores_after_unload(
         await hass.config_entries.async_remove(entry.entry_id)
     for store in stores:
         assert await store.async_load() is None
+
+
+async def test_pending_dashboard_coalesces_during_transfer(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    coordinator, push = await _setup_with_push(hass, entry, monkeypatch)
+    async with coordinator.transfer_lock:
+        for i in range(10):
+            hass.states.async_set("sensor.temp", str(20 + i))
+            await asyncio.sleep(0)
+        push.assert_not_awaited()
+    await hass.async_block_till_done()
+    push.assert_awaited_once()
+    assert _last_path(push).split("/")[1] == "29.0"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_dashboard_retry_sends_latest_meeting_state(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    coordinator, push = await _setup_with_push(hass, entry, monkeypatch)
+    attempts: list[str] = []
+
+    async def send(path: str) -> None:
+        attempts.append(path.split("/")[2])
+        if len(attempts) == 1:
+            hass.states.async_set("binary_sensor.meeting", "on")
+            await asyncio.sleep(0)
+            raise PanelConnectionError("offline")
+
+    push.side_effect = send
+    hass.states.async_set("sensor.temp", "20.5")
+    await hass.async_block_till_done()
+    assert attempts == ["off", "on"]
+    assert coordinator.connected
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_identical_payloads_once_per_second(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    _, push = await _setup_with_push(hass, entry, monkeypatch)
+    for i in range(3):
+        hass.states.async_set("sensor.temp", "20.5", {"sequence": i})
+        await hass.async_block_till_done()
+    push.assert_awaited_once()
+    freezer.tick(timedelta(seconds=1))
+    hass.states.async_set("sensor.temp", "20.5", {"sequence": 4})
+    await hass.async_block_till_done()
+    assert push.await_count == 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(("interval", "seconds"), [(2, 2), (5, 5), (300, 20)])
+async def test_heartbeat_precedes_panel_offline_timeout(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, interval: int, seconds: int
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options(push_interval=interval))
+    with patch("custom_components.esp_cat.coordinator.async_track_time_interval") as schedule:
+        await _setup_with_push(hass, entry, monkeypatch)
+    assert schedule.call_args.args[2] == timedelta(seconds=seconds)
+    assert await hass.config_entries.async_unload(entry.entry_id)
