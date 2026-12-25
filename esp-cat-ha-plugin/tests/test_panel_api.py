@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from typing import override
 from unittest.mock import AsyncMock, patch
 
@@ -332,12 +333,43 @@ def test_bad_ack(status: int, received: bool, accepted: bool, played: bool, reas
         )
 
 
+async def _broken_bytes() -> AsyncIterator[bytes]:
+    yield b"\xff"
+
+
 @pytest.mark.real_panel_api
 async def test_invalid_unicode_response() -> None:
     with (
-        patch.object(
-            _FakeRequestResponse, "text", side_effect=UnicodeDecodeError("utf8", b"x", 0, 1, "bad")
-        ),
+        patch.object(_FakeRequestResponse, "iter_chunked", return_value=_broken_bytes()),
         pytest.raises(PanelResponseError),
     ):
         await PanelClient(_FakeRequestSession(), "10.0.0.5", 8080, "k").async_notify("?")
+
+
+@pytest.mark.real_panel_api
+async def test_panel_stops_reading_at_byte_limit() -> None:
+    async def response() -> AsyncIterator[bytes]:
+        yield b"x" * 256
+        yield b"y"
+        pytest.fail("read beyond the OTA reply limit")
+
+    client = PanelClient(_FakeRequestSession(), "panel", 8080, "test")
+    with (
+        patch.object(_FakeRequestResponse, "iter_chunked", return_value=response()),
+        pytest.raises(PanelResponseError, match="panel_response_too_large"),
+    ):
+        await client.async_ota_status()
+
+
+@pytest.mark.real_panel_api
+async def test_bad_json_and_auth_errors_stay_typed() -> None:
+    client = PanelClient(_FakeRequestSession(200, "[" * 5000), "panel", 8080, "test")
+    with pytest.raises(PanelResponseError, match="invalid_caps_json"):
+        await client.async_get_caps()
+    with pytest.raises(PanelResponseError, match="invalid_debug_json"):
+        await client.async_fetch_debug()
+    denied = PanelClient(_FakeRequestSession(403, "x" * 300), "panel", 8080, "test")
+    with pytest.raises(PanelAuthError):
+        await denied.async_ota_status()
+    with pytest.raises(PanelAuthError):
+        await denied.async_ota_install(b"test")

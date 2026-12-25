@@ -34,6 +34,7 @@ pub struct Engine {
     base: Id,
     steps: Steps,
     minute_at: u64,
+    work_since: u64,
     next_bonus: u64,
     bonus_until: u64,
     idle: Option<IdleScene>,
@@ -61,6 +62,7 @@ impl Engine {
             feelings,
             steps: &[],
             minute_at: now,
+            work_since: now,
             next_bonus: 0,
             bonus_until: 0,
             idle: None,
@@ -133,18 +135,12 @@ impl Engine {
         self.steps = &self.steps[1..];
         self.frame.index = index;
         self.due = now + delay as u64;
-        if self.idle.is_some() {
-            self.due = self.due.min(self.bonus_until);
-        }
     }
     fn resume_steps(&mut self, now: u64) {
-        for _ in 0..8 {
+        while !self.steps.is_empty() {
             self.step(self.due);
             if self.due > now {
                 return;
-            }
-            if self.steps.is_empty() {
-                break;
             }
         }
         self.due = now.saturating_add(1);
@@ -166,6 +162,7 @@ impl Engine {
             self.feelings.curious /= 2;
         }
         if id == Id::Break {
+            self.work_since = now;
             self.feelings.work_minutes = 0;
         }
         self.step(now);
@@ -245,9 +242,10 @@ impl Engine {
         if playing.mode == Mode::Tap {
             return V2Outcome::Rejected(V2Reason::Touch);
         }
-        if (self.idle.is_none()
-            && playing.mode != Mode::React
-            && u16::from(playing.priority) > state.priority)
+        if u16::from(self.base.spec().priority) > state.priority
+            || (self.idle.is_none()
+                && playing.mode != Mode::React
+                && u16::from(playing.priority) > state.priority)
             || self
                 .v2
                 .as_ref()
@@ -349,6 +347,11 @@ impl Engine {
         self.minute_at += mins * 60000;
         self.feelings.update(c, mins.min(65535) as u16);
         let id = base(c, self.feelings);
+        if !c.at_desk() || arrived || id != Id::Work || self.base != Id::Work {
+            self.work_since = now;
+        }
+        self.feelings.work_minutes =
+            (now.saturating_sub(self.work_since) / 60_000).min(u64::from(u16::MAX)) as u16;
         let v1_live = self
             .reaction
             .is_some_and(|r| now < r.until && c.online && !c.meeting);
@@ -430,16 +433,20 @@ impl Engine {
             }
             return;
         }
-        if self.idle.is_some() && now >= self.bonus_until {
+        let clip = self.frame.id.spec();
+        let bonus = clip.mode == Mode::Bonus || self.idle.is_some();
+        if bonus && now >= self.bonus_until {
             self.idle = None;
             self.steps = &[];
         }
         if !self.steps.is_empty() {
             self.resume_steps(now);
+            if bonus {
+                self.due = self.due.min(self.bonus_until);
+            }
             return;
         }
-        let clip = self.frame.id.spec();
-        if (clip.mode == Mode::Bonus || self.idle.is_some()) && now < self.bonus_until {
+        if bonus && now < self.bonus_until {
             self.frame = self.frame.id.rest();
             let random = if self.idle.is_some() {
                 self.scene_random = self
@@ -499,6 +506,7 @@ impl Engine {
                     self.bonus_glasses = idle::bonus_glasses(id, random);
                     self.ready[id as usize] += duration;
                 }
+                self.due = self.due.min(self.bonus_until);
                 return;
             }
         }
@@ -548,11 +556,6 @@ impl Feelings {
             self.tired = 0;
         }
         self.happy = self.happy.saturating_sub(m.saturating_mul(4));
-        if c.has(Context::PRESENT) && c.online {
-            self.work_minutes = self.work_minutes.saturating_add(minutes);
-        } else {
-            self.work_minutes = 0;
-        }
         if c.meeting || c.guard || !c.online || c.hour < 6 || c.hour >= 21 {
             self.bored = 0;
             self.curious = 0;

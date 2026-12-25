@@ -327,7 +327,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="ai_context_too_large"
                 ) from err
-            binding_values = collect_binding_values(entities)
+            binding_values = collect_binding_values(context["entities"])
             caps = coordinator.capabilities
             provider_key = (
                 f"{settings['base_url']}|{settings['model']}|"
@@ -336,12 +336,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 else f"fallback|caps:{','.join(caps.get('animations', ()))}"
             )
             fingerprint = context_fingerprint(context, provider_key)
-            mono_now = time.monotonic()
+            cache_enabled = not preview and ATTR_API_KEY not in call.data
             cache_status: str = "miss"
             cached_decision: dict[str, Any] | None = None
-            if not preview and allow_fallback:
+            if cache_enabled and allow_fallback:
                 cache_status, cached_decision = coordinator.director_cache.check(
-                    fingerprint, mono_now
+                    fingerprint, time.monotonic()
                 )
             decision: dict[str, Any] | None = None
             ai_error_code: str | None = None
@@ -434,8 +434,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     )
                     generated_decision["fallback_reason"] = ai_error_code or "ai_not_configured"
                 decision = generated_decision
-                if not preview:
-                    coordinator.director_cache.store(fingerprint, decision, mono_now)
+                if cache_enabled:
+                    coordinator.director_cache.store(fingerprint, decision, time.monotonic())
             if decision is None:
                 raise HomeAssistantError("Missing director decision")
             fallback = decision.get("source") == "fallback"
@@ -486,7 +486,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                         translation_key="ai_invalid_reaction",
                         translation_placeholders={"error": str(err)},
                     ) from err
-            if not preview and result.get("dispatched"):
+            if cache_enabled and result.get("dispatched"):
                 coordinator.director_cache.mark_dispatched(fingerprint, time.monotonic())
             status = result.get("status")
             if not isinstance(status, int):

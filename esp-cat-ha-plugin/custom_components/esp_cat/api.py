@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from typing import Final, Protocol
 
@@ -17,10 +18,15 @@ CAPS_TIMEOUT: Final = aiohttp.ClientTimeout(total=PUSH_TIMEOUT_SECONDS)
 AUTH_STATUSES: Final = frozenset({401, 403})
 
 
+class PanelContent(Protocol):
+    def iter_chunked(self, size: int, /) -> AsyncIterator[bytes]: ...
+
+
 class PanelResponse(Protocol):
     @property
     def status(self) -> int: ...
-    async def text(self) -> str: ...
+    @property
+    def content(self) -> PanelContent: ...
 
 
 class PanelSession(Protocol):
@@ -98,7 +104,8 @@ class PanelClient:
             return
         taps, meals, naps = (new - old for new, old in zip(current, previous, strict=True))
         if min(taps, meals, naps) >= 0:
-            self._pet_delta = (taps, meals, naps)
+            pending = self._pet_delta or (0, 0, 0)
+            self._pet_delta = (pending[0] + taps, pending[1] + meals, pending[2] + naps)
 
     def take_pet_events(self) -> tuple[int, int, int] | None:
         events = self._pet_delta
@@ -129,7 +136,17 @@ class PanelClient:
                 data=data,
                 timeout=request_timeout,
             ) as response:
-                body = await response.text()
+                if response.status in AUTH_STATUSES:
+                    raise PanelAuthError(f"HTTP {response.status}")
+                limit = 32768 if path.startswith("/logs?") else MAX_CAPS_BYTES
+                if path in ("/ota", "/v2/notify"):
+                    limit = 256
+                raw = bytearray()
+                async for chunk in response.content.iter_chunked(4096):
+                    if len(raw) + len(chunk) > limit:
+                        raise PanelResponseError("panel_response_too_large")
+                    raw.extend(chunk)
+                body = raw.decode()
                 if response.status == 204:
                     self._read_pet_events(getattr(response, "headers", {}).get("X-Paul-Events"))
                 return response.status, body
@@ -142,7 +159,7 @@ class PanelClient:
 
     async def async_ota_status(self) -> tuple[str, bool, bool, str]:
         status, body = await self._request("GET", "/ota", PUSH_TIMEOUT)
-        if status != 200 or len(body) > 256:
+        if status != 200:
             raise PanelResponseError(f"ota_status_{status}")
         try:
             data = json.loads(body)
@@ -154,7 +171,8 @@ class PanelClient:
             if (
                 isinstance(confirmed, bool)
                 and isinstance(version, str)
-                and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", version)
+                and re.fullmatch(r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}", version)
+                and all(int(part) <= 65535 for part in version.split("."))
                 and isinstance(ready, bool)
                 and isinstance(key, str)
                 and re.fullmatch(r"[0-9a-f]{16}", key)
@@ -170,7 +188,7 @@ class PanelClient:
             data=payload,
             content_type="application/octet-stream",
         )
-        if status != 200 or len(body) > 256:
+        if status != 200:
             raise PanelResponseError(f"ota_install_{status}")
         try:
             ack = json.loads(body)
@@ -183,8 +201,6 @@ class PanelClient:
         status, _ = await self._request("GET", "/logs?level=error", LOG_TIMEOUT)
         if status == 200:
             return
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         raise PanelResponseError(f"HTTP {status}")
 
     async def async_push(self, path: str) -> None:
@@ -202,11 +218,9 @@ class PanelClient:
         status, body = await self._request(
             "POST", "/v2/notify", PUSH_TIMEOUT, data=payload.encode(), content_type="text/plain"
         )
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         if status in (400, 413):
             raise NoticeRejectedError("notification_rejected")
-        if status != 200 or len(body) > 256:
+        if status != 200:
             raise PanelResponseError("invalid_notification_response")
         try:
             data = json.loads(body)
@@ -247,8 +261,6 @@ class PanelClient:
         )
         if status == 204:
             return
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         raise PanelResponseError(f"HTTP {status}")
 
     async def async_negotiate(self, *, retry: bool) -> dict[str, object]:
@@ -262,15 +274,11 @@ class PanelClient:
 
     async def async_get_caps(self) -> dict[str, object]:
         status, body = await self._request("GET", "/v2/caps", CAPS_TIMEOUT)
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         if status != 200:
             raise PanelResponseError(f"HTTP {status}")
-        if len(body.encode("utf-8")) > MAX_CAPS_BYTES:
-            raise PanelResponseError("caps_too_large")
         try:
             parsed = json.loads(body)
-        except ValueError as err:
+        except (ValueError, RecursionError) as err:
             raise PanelResponseError("invalid_caps_json") from err
         if not isinstance(parsed, dict):
             raise PanelResponseError("invalid_caps")
@@ -296,17 +304,13 @@ class PanelClient:
             raise PanelResponseError("invalid_debug_section")
         path = "/debug" if section == "all" else f"/debug?section={section}"
         status, body = await self._request("GET", path, LOG_TIMEOUT)
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         if status in (404, 501):
             raise PanelDebugDisabledError(f"HTTP {status}")
         if status != 200:
             raise PanelResponseError(f"HTTP {status}")
-        if len(body.encode("utf-8")) > MAX_CAPS_BYTES:
-            raise PanelResponseError("debug_too_large")
         try:
             parsed = json.loads(body)
-        except ValueError as err:
+        except (ValueError, RecursionError) as err:
             raise PanelResponseError("invalid_debug_json") from err
         if not isinstance(parsed, dict):
             raise PanelResponseError("invalid_debug")
@@ -318,6 +322,4 @@ class PanelClient:
         status, body = await self._request("GET", f"/logs?level={level}", LOG_TIMEOUT)
         if status == 200:
             return body
-        if status in AUTH_STATUSES:
-            raise PanelAuthError(f"HTTP {status}")
         raise PanelResponseError(f"HTTP {status}")

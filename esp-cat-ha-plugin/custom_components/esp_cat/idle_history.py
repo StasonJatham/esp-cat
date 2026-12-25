@@ -24,7 +24,9 @@ def remember(timers: PanelTimers, key: str, source: str, states: Sequence[State]
             if index + 1 >= len(states) or states[index + 1].state not in ("off", "closed"):
                 continue
             end = states[index + 1].last_changed.timestamp()
-        timers.idle_events[key] = (source, start, end)
+        prior = timers.idle_events.get(key)
+        if not prior or prior[0] != source or end >= prior[2]:
+            timers.idle_events[key] = (source, start, end)
         return
 
 
@@ -75,11 +77,12 @@ OFFICE_FIELDS = frozenset(k for fields in EXTRA_IDLE.values() for k in fields)
 
 
 def track_office(
-    config: Mapping[str, object], timers: PanelTimers, entity: str, state: State
+    config: Mapping[str, object], timers: PanelTimers, entity: str, state: State | None
 ) -> None:
     for mode in selected_slides(config):
         if mode in ("office_time", "climate_trend") and entity == config[EXTRA_IDLE[mode][0]]:
-            timers.office.record(mode, dt_util.as_local(state.last_changed), state.state)
+            when = dt_util.as_local(state.last_changed) if state else dt_util.now()
+            timers.office.record(mode, when, state.state if state else "unavailable")
 
 
 async def load_office(

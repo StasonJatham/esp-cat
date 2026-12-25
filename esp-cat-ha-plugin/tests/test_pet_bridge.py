@@ -81,3 +81,13 @@ def test_office_presence_requires_confirmed_sensor_and_capability(value: str) ->
     legacy = build_panel_url(cfg, snapshot, now, PanelTimers())
     current = build_panel_url(cfg, snapshot, now, PanelTimers(), office_presence=True)
     assert current == (legacy.replace("//", "/i/") if value in ("present", "on") else legacy)
+
+
+@pytest.mark.real_panel_api
+async def test_multiple_heartbeats_pending_before_observation() -> None:
+    client = PanelClient(_FakeRequestSession(204, ""), "panel", 8080, "test")
+    for raw in ("0" * 24, "000000010000000100000000", "000000030000000100000001"):
+        with patch.object(_FakeRequestResponse, "headers", {"X-Paul-Events": raw}, create=True):
+            await client.async_push("/21/off")
+    assert client.take_pet_events() == (3, 1, 1)
+    assert client.take_pet_events() is None

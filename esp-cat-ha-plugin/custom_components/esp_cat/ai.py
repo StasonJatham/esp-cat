@@ -124,7 +124,12 @@ class AiClient:
         return status, body
 
     async def async_generate_object(
-        self, context: Mapping[str, object], *, repair: str = "", previous: str = ""
+        self,
+        context: Mapping[str, object],
+        *,
+        repair: str = "",
+        previous: str = "",
+        meeting_active: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         self.last_usage = {}
         messages = [
@@ -159,6 +164,8 @@ class AiClient:
             }
         status, body = await self._post(payload)
         if status in (400, 422) and use_schema and _unsupported_schema(body):
+            if meeting_active is not None and meeting_active():
+                raise AiRequestError("meeting")
             fallback = payload.copy()
             del fallback["response_format"]
             status, body = await self._post(fallback)
@@ -199,7 +206,9 @@ class AiClient:
                 return None
             raw: dict[str, Any] | None = None
             try:
-                raw = await self.async_generate_object(context, repair=repair, previous=previous)
+                raw = await self.async_generate_object(
+                    context, repair=repair, previous=previous, meeting_active=meeting_active
+                )
                 if meeting_active():
                     return None
                 decision = parse_ai_decision(raw, caps, binding_values)
@@ -232,6 +241,8 @@ class AiClient:
                 if len(previous) > 4096:
                     previous = ""
             except AiRequestError as err:
+                if meeting_active():
+                    return None
                 if self.validation_failures:
                     self.validation_failures.append(f"repair request failed: {err}")
                     self._log_failure()

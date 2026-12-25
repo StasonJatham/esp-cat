@@ -459,10 +459,20 @@ class AiProtocolTests(unittest.TestCase):
         )
         self.assertTrue(ai_protocol.validate_ai_base_url("http://192.168.1.20:11434/v1"))
         self.assertTrue(ai_protocol.validate_ai_base_url("http://[::1]:11434/v1"))
+        self.assertTrue(ai_protocol.validate_ai_base_url("http://local-ai:11434/v1"))
+        self.assertTrue(ai_protocol.validate_ai_base_url("https://[2606:4700:4700::1111]/v1"))
         for invalid in (
             "",
             "ftp://host/v1",
             "http://api.example.com/v1",
+            "http://[2606:4700:4700::1111]/v1",
+            "http://localhost:65536/v1",
+            "http://0x08080808/v1",
+            "http://134744072/v1",
+            "http://example\u3002com/v1",
+            "https://local host/v1",
+            "https://localhost:0/v1",
+            "https://example.com:bad/v1",
             "http://user:pass@localhost:11434/v1",
             "http://localhost:11434/v1?key=x",
             "http://localhost:11434/v1#frag",

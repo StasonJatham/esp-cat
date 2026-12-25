@@ -398,13 +398,13 @@ class ESPCatCoordinator:
         new_state: State | None = event.data.get("new_state")
         now = dt_util.now()
         old = event.data.get("old_state")
-        if entity_id and new_state and (not old or old.state != new_state.state):
+        if entity_id and (not old or not new_state or old.state != new_state.state):
             idle_history.track_office(self.config, self.timers, entity_id, new_state)
-        if entity_id and old and new_state and old.state != new_state.state:
-            if entity_id == self.config["window_entity"]:
+            if entity_id == self.config["window_entity"] and old and new_state:
                 idle_history.remember(self.timers, "window", entity_id, [old, new_state])
             if entity_id == self.config["hall_cat_entity"]:
-                idle_history.remember(self.timers, "cat", entity_id, [new_state])
+                states = [state for state in (old, new_state) if state is not None]
+                idle_history.remember(self.timers, "cat", entity_id, states)
         if (
             not self.config["coffee_kind_entity"]
             and self.config.get("coffee_entity") == entity_id

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from .schema import EXTRA_IDLE
+from .schema import EXTRA_IDLE, MAX_TEMP
 from .values import as_datetime, parse_float, snapshot_attributes, snapshot_state, truthy
 
 
@@ -35,7 +35,10 @@ class OfficeHistory:
         if mode == "climate_trend":
             if self.samples and int(self.samples[-1][0] // 30) == int(stamp // 30):
                 self.samples.pop()
-            self.samples.append((stamp, parse_float(value)))
+            temperature = parse_float(value)
+            if temperature is not None and abs(temperature) > MAX_TEMP:
+                temperature = None
+            self.samples.append((stamp, temperature))
         elif mode == "office_time":
             self.rollover(now)
             if self.since is not None:

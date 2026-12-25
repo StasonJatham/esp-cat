@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -54,12 +55,13 @@ def _is_local_host(hostname: str) -> bool:
     host = hostname.strip().lower().rstrip(".")
     if not host:
         return False
-    if host == "localhost" or host.endswith(".local") or "." not in host:
-        return True
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        return host.endswith(".local") or (
+            re.fullmatch(r"[a-z0-9_-]+", host) is not None
+            and not re.fullmatch(r"0x[0-9a-f]+|[0-9]+", host)
+        )
     return bool(address.is_private or address.is_loopback or address.is_link_local)
 
 
@@ -71,6 +73,8 @@ def validate_ai_base_url(base_url: object) -> bool:
         return False
     try:
         parts = urlsplit(text)
+        if parts.port == 0 or any(char.isspace() for char in parts.netloc):
+            return False
     except ValueError:
         return False
     if parts.scheme not in ("http", "https") or not parts.hostname:

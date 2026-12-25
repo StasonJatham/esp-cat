@@ -270,19 +270,7 @@ def _widget_caps_payload(**extra: object) -> dict[str, Any]:
     return payload
 
 
-class _FakeRequestResponse:
-    def __init__(self, status: int, body: str) -> None:
-        self.status = status
-        self._body = body
-
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(self, *args: object) -> bool:
-        return False
-
-    async def text(self) -> str:
-        return self._body
+_FakeRequestResponse = _FakeResponse
 
 
 class _FakeRequestSession:

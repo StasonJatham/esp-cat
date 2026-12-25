@@ -190,3 +190,99 @@ fn patrol_uses_eight_distinct_moves_before_repeating() {
         }
     }
 }
+
+#[test]
+fn break_requires_continuous_desk_presence() {
+    let desk = Context {
+        signals: Context::PRESENT,
+        ..office()
+    };
+    for away in [
+        office(),
+        Context {
+            guard: true,
+            ..desk
+        },
+        Context { hour: 18, ..desk },
+        Context { hour: 12, ..desk },
+    ] {
+        let mut engine = Engine::new(away, 0);
+        engine.sync(away, 90 * 60_000);
+        assert_eq!(engine.feelings.work_minutes, 0);
+        engine.sync(desk, 91 * 60_000 - 1);
+        assert_eq!(engine.frame.id, Id::Work);
+        engine.sync(desk, 181 * 60_000 - 2);
+        assert_eq!(engine.feelings.work_minutes, 89);
+        engine.sync(desk, 181 * 60_000 - 1);
+        assert_eq!(engine.frame.id, Id::Break);
+    }
+}
+
+#[test]
+fn break_plays_after_its_counter_resets() {
+    let desk = Context {
+        signals: Context::PRESENT,
+        ..office()
+    };
+    let mut engine = Engine::new(desk, 0);
+    engine.sync(desk, 90 * 60_000);
+    engine.advance(desk, engine.due, 0);
+    assert_eq!((engine.frame.id, engine.frame.index), (Id::Break, 1));
+    engine.sync(office(), engine.due);
+    assert_eq!(engine.frame.id, Id::Work);
+}
+
+#[test]
+fn short_bonus_expires_even_mid_step() {
+    let c = Context {
+        gain: true,
+        signals: Context::RAIN | Context::HOT,
+        hour: 10,
+        ..office()
+    };
+    let mut engine = Engine::new(c, 0);
+    engine.set_bonus_seconds(1);
+    engine.advance(c, 20_000, 27);
+    assert_eq!(engine.frame.id, Id::Gain);
+    while engine.due < 21_000 {
+        engine.advance(c, engine.due, 27);
+    }
+    assert_eq!(engine.due, 21_000);
+    engine.advance(c, 21_000, 27);
+    assert_eq!(engine.frame.id, Id::Work);
+}
+
+#[test]
+fn late_gust_matches_an_on_time_door_sequence() {
+    let c = Context {
+        door: true,
+        ..office()
+    };
+    let mut slow = Engine::new(c, 0);
+    let mut reference = Engine::new(c, 0);
+    slow.advance(c, slow.due, 2);
+    let now = slow.due + 900;
+    while reference.due <= now {
+        reference.advance(c, reference.due, 2);
+    }
+    slow.advance(c, now, 2);
+    assert_eq!((slow.frame, slow.due), (reference.frame, reference.due));
+}
+
+#[test]
+fn reaction_cannot_hide_guard_priority_from_a_second_request() {
+    use esp_cat::animation::{V2Outcome, V2Reason, parse_simple_react};
+    let c = Context {
+        guard: true,
+        ..office()
+    };
+    let mut engine = Engine::new(c, 0);
+    assert!(engine.react(esp_cat::pet::Reaction::default(), 10));
+    let mut state = parse_simple_react(&["dance", "50", "0", "100", "-"]).unwrap();
+    state.priority = 25;
+    assert_eq!(
+        engine.react_v2(state, 20),
+        V2Outcome::Rejected(V2Reason::Priority)
+    );
+    assert!(engine.reaction.is_some());
+}

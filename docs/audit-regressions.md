@@ -41,3 +41,26 @@ Host tests use synthetic frames and simulated events. Physical touch, Wi-Fi thro
 | 12 First transition | animation_contract/runtime checks numeric rest positions at entry and motion during playback. |
 | 13 Response encoding | test_panel_api injects a decoding error and checks the exception type used by inbox recovery. |
 | 14 HTTP framing | notice_http feeds the same ambiguous headers to both parsers. |
+
+## Display 0.17.7 and Home Assistant 2.25.6
+
+| Area and failure | Change and regression coverage |
+| --- | --- |
+| Rust credited time before arrival or across interruptions | Measure elapsed desk time from the actual transition. `break_requires_continuous_desk_presence` checks the 90-minute boundary. |
+| Resetting the counter cancelled the break | Use elapsed minutes to select a break and presence to sustain it. `break_plays_after_its_counter_resets` checks the next frame and departure. |
+| Short bonuses outlasted the selected duration | Clamp initial and subsequent frame deadlines. `short_bonus_expires_even_mid_step` checks a one-second limit. |
+| Delayed wakeups left long animations behind | Consume elapsed steps up to the end of the finite clip. `late_gust_matches_an_on_time_door_sequence` compares frames and deadlines. |
+| A second API command bypassed guard priority | Check the base state even during a reaction. `reaction_cannot_hide_guard_priority_from_a_second_request` mixes both API versions. |
+| HA missed a first positive cat detection | Record the initial state and its departure. `test_first_cat_detection_survives_departure`. |
+| Sensor removal kept office time running | Close the interval on removal. `test_removing_presence_sensor_stops_office_time`. |
+| Recorder results replaced newer live events | Compare source and timestamp before replacing history. `test_recorder_lag_cannot_replace_newer_event` covers cat and window. |
+| Extreme temperature broke dashboard serialization | Reject out-of-range readings before aggregation. `test_extreme_temperature_does_not_break_push`. |
+| AI schema fallback continued after meeting start | Check again before the next request. `test_meeting_preempts_schema_retry`. |
+| One-off provider credentials shared cached decisions | Skip cache reads and writes for overrides. `test_api_key_override_isolated_from_saved_director_cache`. |
+| Value binding included omitted entities | Bind only entities included in the prompt budget. `test_binding_excludes_entities_outside_prompt_budget`. |
+| Invalid ports and public IPv6 addresses passed local HTTP checks | Parse IP addresses first and validate ports. `test_reactions.py` checks valid and rejected URLs. |
+| Unbounded panel responses loaded before validation | Read bounded chunks through one client and stop immediately at overflow. `test_panel_stops_reading_at_byte_limit`. |
+| Malformed nested JSON and authorization errors lost their type | Translate parser recursion failures and classify 401/403 before body processing. `test_bad_json_and_auth_errors_stay_typed`. |
+| OTA accepted versions outside the image format | Validate three canonical unsigned 16-bit components. `test_ota_transport`. |
+| Connection setup failure consumed an OTA attempt | Restore prior state only on confirmed pre-transfer failure or meeting deferral. Preserve the retry lock for ambiguous transfers. `test_manual_install_after_rejection_and_boot_confirmation`. |
+| Pending feedback disappeared between heartbeats | Accumulate counter deltas until consumed. `test_multiple_heartbeats_pending_before_observation`. |

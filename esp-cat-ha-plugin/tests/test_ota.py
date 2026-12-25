@@ -14,7 +14,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import async_update_entity
 
-from custom_components.esp_cat.api import PanelClient, PanelConnectionError, PanelResponseError
+from custom_components.esp_cat.api import (
+    PanelClient,
+    PanelConnectError,
+    PanelConnectionError,
+    PanelResponseError,
+)
 from custom_components.esp_cat.config_schema import clean_entities
 from custom_components.esp_cat.ota import HEADER, MAX_IMAGE, attempt_store, read_release
 from custom_components.esp_cat.update import SCAN_INTERVAL
@@ -73,6 +78,10 @@ async def test_ota_transport() -> None:
     session = _FakeRequestSession(200, json.dumps(status))
     client = PanelClient(session, "panel", 8080, "test-key")
     assert await client.async_ota_status() == ("0.17.0", True, True, "ab" * 8)
+    for version in ("65536.0.0", "1.02.3", "2.0.99999"):
+        bad = _FakeRequestSession(200, json.dumps({**status, "version": version}))
+        with pytest.raises(PanelResponseError, match="invalid_ota_status"):
+            await PanelClient(bad, "panel", 8080, "test-key").async_ota_status()
     with pytest.raises(PanelResponseError, match="invalid_ota_ack"):
         await client.async_ota_install(b"test")
     session = _FakeRequestSession(200, '{"accepted":true}')
@@ -135,8 +144,16 @@ async def test_manual_install_after_rejection_and_boot_confirmation(
                 await install()
         upload.assert_not_awaited()
         hass.states.async_set("binary_sensor.meeting", "off")
+        attempts = attempt_store(hass, entry.entry_id)
+        upload.side_effect = PanelConnectError("connect")
         with pytest.raises(HomeAssistantError):
             await install()
+        assert await attempts.async_load() is None
+        upload.reset_mock()
+        upload.side_effect = PanelResponseError("ota_install_500")
+        with pytest.raises(HomeAssistantError):
+            await install()
+        assert await attempts.async_load()
         upload.assert_awaited_once_with(payload)
         assert not coordinator.transfer_lock.locked()
         upload.side_effect = None

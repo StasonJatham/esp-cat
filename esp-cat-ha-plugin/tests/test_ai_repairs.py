@@ -147,3 +147,72 @@ def test_typed_v2_and_duplicate_effects() -> None:
         parse_ai_decision({**request, "intensity": "50"}, caps)
     with pytest.raises(DirectorError, match="duplicate_effect"):
         parse_ai_decision({**request, "effects": [{"type": "coin_rain"}] * 2}, caps)
+
+
+@pytest.mark.asyncio
+async def test_meeting_preempts_schema_retry(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, _, state = await _prepare(hass, monkeypatch)
+
+    async def meeting(_: object) -> tuple[int, str]:
+        hass.states.async_set("binary_sensor.meeting", "on")
+        return 400, '{"error":{"param":"response_format","code":"unsupported_parameter"}}'
+
+    post = AsyncMock(side_effect=meeting)
+    with patch.object(AiClient, "_post", post):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": "hello", "fallback": False},
+            blocking=True,
+            return_response=True,
+        )
+    assert result is not None
+    assert result["reason"] == "meeting"
+    post.assert_awaited_once()
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+async def test_api_key_override_isolated_from_saved_director_cache(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, _, state = await _prepare(hass, monkeypatch)
+    post = AsyncMock(return_value=_reply('{"no_reaction":true}'))
+    with patch.object(AiClient, "_post", post):
+        for overrides, cached in (({}, False), ({"api_key": "temporary"}, False), ({}, True)):
+            result = await hass.services.async_call(
+                DOMAIN,
+                "react",
+                {"input": "hello", **overrides},
+                blocking=True,
+                return_response=True,
+            )
+            assert result is not None
+            assert isinstance(result["director"], dict)
+            assert result["director"]["cached"] is cached
+    assert post.await_count == 2
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+async def test_binding_excludes_entities_outside_prompt_budget(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, _, state = await _prepare(hass, monkeypatch)
+    entities = [f"sensor.sample_{index:02}" for index in range(25)]
+    hass.states.async_set(entities[-1], "omitted")
+    generate = AsyncMock(return_value={"no_reaction": True})
+    with patch.object(AiClient, "async_generate_decision", generate):
+        await hass.services.async_call(
+            DOMAIN, "react", {"entities": entities}, blocking=True, return_response=True
+        )
+    assert generate.await_args is not None
+    context, _, bindings, _ = generate.await_args.args
+    assert entities[-1] not in context["entities"]
+    assert "omitted" not in bindings
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)

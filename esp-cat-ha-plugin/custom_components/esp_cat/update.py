@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from asyncio import sleep
 from datetime import timedelta
@@ -14,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import PanelConnectionError, PanelError
+from .api import PanelConnectError, PanelConnectionError, PanelError
 from .const import DOMAIN
 from .coordinator import ESPCatConfigEntry
 from .entity import ESPCatEntity
@@ -166,6 +165,12 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
             self._attr_in_progress = False
             self.async_write_ha_state()
 
+    async def _restore_attempt(self, previous: dict[str, str] | None) -> None:
+        if previous is None:
+            await self._attempt.async_remove()
+        else:
+            await self._attempt.async_save(previous)
+
     async def _install(self, version: str | None) -> None:
         coordinator = self._coordinator
         client = coordinator.client
@@ -192,13 +197,15 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
                 raise ValueError("meeting")
             await self._attempt.async_save({"signature": release.signature})
             if self._meeting_blocked():
-                if previous is None:
-                    await self._attempt.async_remove()
-                else:
-                    await self._attempt.async_save(previous)
+                await self._restore_attempt(previous)
                 raise ValueError("meeting")
-            with contextlib.suppress(PanelConnectionError):
+            try:
                 await client.async_ota_install(release.payload)
+            except PanelConnectError:
+                await self._restore_attempt(previous)
+                raise
+            except PanelConnectionError:
+                pass
         await sleep(4)
         await coordinator.async_push()
         async with asyncio.timeout(90):
