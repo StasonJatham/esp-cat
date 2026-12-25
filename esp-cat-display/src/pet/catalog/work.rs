@@ -16,6 +16,10 @@ pub const SPEC: Clip = Clip {
 pub fn pose(f: usize) -> Pose {
     Pose {
         prop: Prop::Laptop,
+        head_dx: -i32::from(f == 6),
+        ear_r: i32::from(f == 10),
+        breath: i32::from(f == 9),
+        tail_curl: i32::from(f == 9) - i32::from(f == 11),
         typing: match f {
             6 | 8 => -1,
             7 => 1,

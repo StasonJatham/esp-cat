@@ -1,5 +1,6 @@
 mod gear;
 mod motion;
+mod story;
 use super::{Context, Engine, Feelings, Frame, Id, art::*};
 use crate::animation::Composition;
 
@@ -94,7 +95,11 @@ impl IdleScene {
     fn new(id: Id, c: Context, random: u32, styles: &mut u16) -> Self {
         let gear = gear::Wardrobe::new(c);
         Self {
-            beat: id,
+            beat: if id == Id::ReactDrink && !(6..18).contains(&c.hour) {
+                Id::Latte
+            } else {
+                id
+            },
             dish: (id == Id::Lunch).then(|| Dish::snack(c.hour, stream(random, 1))),
             hat: gear.hat(id, stream(random, 2)),
             glasses: gear.glasses(id, styles, stream(random, 3)),
@@ -114,27 +119,27 @@ impl IdleScene {
     }
 
     pub fn pose(self, frame: Frame, seasonal: bool) -> Pose {
+        let action = frame.id;
         let frame = Frame {
             id: self.beat,
             ..frame
         };
         let f = usize::from(frame.index);
-        let mut p = frame.id.pose(f);
+        let pose = self.story_pose(action, f);
+        let mut p = pose.unwrap_or_else(|| frame.id.pose(f));
         if frame.id == Id::Sleep {
             return p;
         }
         if let Some(dish) = self.dish {
             dish.serve(&mut p, f);
         } else {
-            if frame.id == Id::ReactDrink {
-                p = Id::Coffee.pose(f);
-            } else {
+            if pose.is_none() {
                 self.motion.apply(frame, &mut p);
             }
             if self.scarf {
                 p.look.neck = Neck::Scarf;
             }
-            if self.eyes == Eyes::Happy {
+            if self.eyes == Eyes::Happy && pose.is_none() {
                 p.look.mouth = Mouth::Smile;
             }
         }

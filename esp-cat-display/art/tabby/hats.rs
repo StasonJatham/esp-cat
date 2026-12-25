@@ -6,22 +6,31 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
     let top = y - pose.look.hat.headroom();
     match pose.look.hat {
         Hat::None => {}
-        Hat::Santa => p.stamp(
-            x - 9,
-            top,
-            1,
-            &[
-                ".........#######",
-                ".......##ppPPPPP##",
-                ".....##ppPPPPPPPpp##",
-                "....#ppPPPPPPPPP##pp#",
-                "...#pPPPPPPPPPPPP#.###",
-                "..#################www#",
-                ".#wwwwwwwwwwwwwwww#www#",
-                ".#wwwwwwwwwwwwwwww####",
-                "..################",
-            ],
-        ),
+        Hat::Santa => {
+            p.stamp(
+                x - 9,
+                top,
+                1,
+                &[
+                    ".........#######",
+                    ".......##ppPPPPP##",
+                    ".....##ppPPPPPPPpp##",
+                    "....#ppPPPPPPPPP##pp#",
+                    "...#pPPPPPPPPPPPP#.##",
+                    "..#################",
+                    ".#wwwwwwwwwwwwwwww#",
+                    ".#wwwwwwwwwwwwwwww#",
+                    "..################",
+                ],
+            );
+            let lag = i32::from(pose.head_dx < 0);
+            p.stamp(
+                x + 9 + lag,
+                top + 4 - lag,
+                1,
+                &[".###.", "#www#", "#www#", "####."],
+            );
+        }
         Hat::Wizard => p.stamp(
             x - 11,
             top,

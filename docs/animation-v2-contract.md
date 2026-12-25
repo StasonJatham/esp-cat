@@ -154,7 +154,26 @@ choices, including during meetings. For replay in host tests, preserve the
 starting engine state, elapsed times, context changes and random inputs.
 The debug seed alone cannot reconstruct earlier draws.
 
+The display advances one idle story at a time. The root clip owns the deadline,
+equipment and meal or nap counters. The current beat selects the pose.
+`pet/idle/story.rs` chooses successors from local time, needs and the scene
+random stream. Keep pose indices within the root clip's bounds when mapping a
+longer action. A higher priority state discards the story, including its props.
+An idle drink can start at the laptop during office hours and settle without
+it in the evening. No extra network calls are required.
+
+For curious beats, `screen/encounter.rs` selects a target from the visible room,
+season and weather. Keep the four contact stages in order. The moving target
+uses the same wrist coordinates as the paw and is included in the live pixel
+mask. Classic and the door sign skip these targets. Butterflies and fireflies
+appear only April through September without frost or snow signals. Door gusts
+also move the room lights or foliage. Extend the column invalidation and
+restoration tests when a new object extends beyond the sprite.
+
 Run the host gameplay test for thirty simulated days and interruption coverage.
+For 270 days and 100,000 meeting interruptions run
+`PAUL_SOAK=1 cargo test --locked --target "$(rustc -vV | sed -n 's/^host: //p')" --test gameplay -- --nocapture`
+from the display directory.
 The panel idle tests compare rendered variants. The buffered display benchmark
 models LCD traffic for repeated identical pixels. It does not measure SPI timing.
 Production still sends a continuous full frame when visible pixels change.

@@ -478,7 +478,7 @@ fn wardrobe_slots_mix_and_gestures_keep_paws_attached() {
             for side in [-1, 1] {
                 let (x, y) = p.paw_anchor(side);
                 assert!(
-                    (9..=23).contains(&x) && (15..=21).contains(&(y - p.y)),
+                    (4..=36).contains(&x) && (17..=32).contains(&y) && x.abs_diff(20) >= 5,
                     "seed={seed} id={id:?}"
                 );
             }

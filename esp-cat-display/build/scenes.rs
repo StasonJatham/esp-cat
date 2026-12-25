@@ -21,13 +21,6 @@ fn shelf(c: &mut Canvas, y: usize, h: usize) {
 }
 fn plant(c: &mut Canvas, x: usize, y: usize) {
     for (dx, dy, w, h, col) in [
-        (0, 9, 10, 14, 0x337055),
-        (5, 4, 8, 11, 0x83a34a),
-        (13, 0, 8, 23, 0x24574a),
-        (16, 2, 4, 11, 0xaac359),
-        (23, 9, 10, 14, 0x3e7340),
-        (24, 7, 6, 9, 0x9cba56),
-        (9, 14, 17, 12, 0x4c883f),
         (4, 24, 26, 17, INK),
         (2, 22, 30, 7, INK),
         (7, 29, 20, 9, 0xf5a353),

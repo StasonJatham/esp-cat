@@ -73,7 +73,7 @@ fn paint_layer(painter: &mut Painter, pose: &Pose, f: usize, layer: Layer) {
             }
         }
         Layer::Body => body::draw(painter, pose, sleep, motion),
-        Layer::Arms => arms::draw(painter, pose, work, meal),
+        Layer::Arms => arms::draw(painter, pose),
         Layer::Head => head::draw(painter, pose),
         Layer::Face => face::draw(painter, pose),
         Layer::Eyes => eyes::draw(painter, pose),

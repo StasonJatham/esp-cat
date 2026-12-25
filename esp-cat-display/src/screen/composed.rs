@@ -169,6 +169,13 @@ impl LivePet {
                 _ => pose.look.hat = Hat::Party,
             }
         }
+        let target = c
+            .idle_scene
+            .filter(|scene| scene.beat == Id::ReactCurious)
+            .and_then(|_| view.displayed_room())
+            .and_then(|room| {
+                encounter::reach(room, &view.data, &mut pose, usize::from(view.frame.index))
+            });
         let missing = (pose.look.hat.headroom() - pose.head_origin().1).max(0);
         let lift = if self.bubble == BubbleState::none() {
             missing.min(2)
@@ -196,7 +203,7 @@ impl LivePet {
         if let Some(effect) = c.channel_token(38).and_then(Effect::parse) {
             pose.push_effect(effect);
         }
-        self.painter.draw(&pose, f, self.day)
+        self.painter.draw_with(&pose, f, self.day, target)
     }
 
     pub fn column(&self, view: &ViewState, x: usize, out: &mut [u16], cache: &mut [usize; 12]) {
@@ -228,9 +235,9 @@ impl LivePet {
                 && i == 3
             {
                 if room.theme.custom() {
-                    scenes::backdrop(room, &view.data, x, out);
+                    scenes::backdrop(room, &view.data, view.frame, x, out);
                 } else {
-                    room::background(room, view.data.weather_tick, &view.data.date, x, out);
+                    room::background(room, &view.data, view.frame, x, out);
                 }
             }
             let u = (x - left) * 240 / w;

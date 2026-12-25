@@ -23,7 +23,7 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize) {
         return;
     }
     p.stamp(
-        x - 12,
+        x - 12 + pose.tail_curl.clamp(-1, 1),
         26 + br,
         1,
         &[

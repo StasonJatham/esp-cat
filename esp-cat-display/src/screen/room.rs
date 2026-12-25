@@ -26,7 +26,8 @@ pub(super) fn selected(data: &Data, frame: Frame, widgets: &WidgetProfile) -> Op
     Some(room)
 }
 
-pub(super) fn background(room: Room, tick: u8, day: &[u8; 10], x: usize, out: &mut [u16]) {
+pub(super) fn background(room: Room, data: &Data, frame: Frame, x: usize, out: &mut [u16]) {
+    let tick = data.weather_tick;
     let mut line = [0; 140];
     let x = storm::shake(room.warning, tick, x);
     INTERIOR.column(false, 0, x / 2).decode(&mut line);
@@ -43,7 +44,7 @@ pub(super) fn background(room: Room, tick: u8, day: &[u8; 10], x: usize, out: &m
             .decode(&mut line[22..]);
         let pane = x / 2 - 114;
         if !(61..65).contains(&pane) {
-            super::sky::paint(room, day, pane, &mut line);
+            super::sky::paint(room, &data.date, pane, &mut line);
             let mut bar = [0; 4];
             bar.copy_from_slice(&line[79..83]);
             if room.warning < 2 && (room.warning == 1 || room.weather.windy()) {
@@ -68,7 +69,7 @@ pub(super) fn background(room: Room, tick: u8, day: &[u8; 10], x: usize, out: &m
             }
             line[79..83].copy_from_slice(&bar);
         }
-        storm::lights(room, tick, x / 2 - 114, &mut line);
+        storm::lights(room, tick, x / 2 - 114, &mut line, storm::draft(frame));
     }
     for (pixels, c) in out[40..320].chunks_exact_mut(2).zip(line) {
         pixels.fill(c);
@@ -273,10 +274,10 @@ pub(super) fn render(
     out: &mut [u16],
 ) {
     if room.theme.custom() {
-        scenes::panel(room, d, widgets, x, out);
+        scenes::panel(room, d, frame, widgets, x, out);
     } else {
         out.copy_within(12..44, 2);
-        background(room, d.weather_tick, &d.date, x, out);
+        background(room, d, frame, x, out);
         out[34..40].fill(FOOTER);
         for p in &mut out[..34] {
             if *p == NIGHT_BG || *p == NIGHT_CARD {
@@ -485,6 +486,16 @@ pub(super) fn dirty(prev: &ViewState, next: &ViewState, full: bool) -> Option<Di
     let mut dirty = DirtyColumns::EMPTY;
     let mut before = prev.data;
     before.needs = next.data.needs;
+    if storm::draft(prev.frame) != storm::draft(next.frame) {
+        let range = match scenes::planter(room.theme) {
+            Some((left, _)) => left - 2..left + 35,
+            None if room.theme == Theme::Sign => 0..0,
+            None => 228..FRAME_COLUMNS,
+        };
+        for x in range {
+            dirty.set(x);
+        }
+    }
     if !room.theme.custom() && before.date != next.data.date {
         for x in 228..FRAME_COLUMNS {
             dirty.set(x);

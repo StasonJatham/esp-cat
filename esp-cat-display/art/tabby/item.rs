@@ -111,13 +111,11 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize) {
             p.stamp(x - 3 + drift, iy - 5, 1, &[".v..", "v..l", ".l..", "..v."]);
         }
         p.stamp(ix, iy, 1, rows);
-        if drink {
+        if drink && pose.look.arms == Arms::Hold {
             let gy = iy + rows.len() as i32 - 5;
-            if pose.look.arms == Arms::Hold {
-                for (ax, side) in [(ix - 1, -1), (ix + width - 1, 1)] {
-                    for j in gy + 2..y + 29 {
-                        p.stamp(ax + side * ((j - gy) / 3), j, side, &["ygo#"]);
-                    }
+            for (ax, side) in [(ix - 1, -1), (ix + width - 1, 1)] {
+                for j in gy + 2..y + 29 {
+                    p.stamp(ax + side * ((j - gy) / 3), j, side, &["ygo#"]);
                 }
             }
             p.stamp(ix - 4, gy, 1, GRIP);

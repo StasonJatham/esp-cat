@@ -17,10 +17,9 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize, work: bool, meal: boo
                 "..###########################..",
             ],
         );
-        for i in 0..2 {
-            let extra = if i == 0 { pose.paw_l } else { pose.paw_r }.clamp(0, 3);
-            let lift = (if pose.typing == i * 2 - 1 { 2 } else { 0 }) + extra;
-            p.stamp(5 + i * 23, 29 - lift, 1, PAW);
+        for s in [-1, 1] {
+            let (ax, ay) = pose.paw_anchor(s);
+            p.stamp(ax - 3, ay, 1, PAW);
         }
         p.stamp(
             11,

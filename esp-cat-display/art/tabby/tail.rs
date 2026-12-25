@@ -2,15 +2,16 @@ use super::Painter;
 use crate::pet::art::*;
 
 pub(super) fn draw(p: &mut Painter, pose: &Pose) {
-    let sway = (pose.tail + pose.tail_curl).clamp(-2, 9);
+    let sway = pose.tail.clamp(-2, 9);
     let (last, border_radius, fill_radius) = match pose.look.tail {
         TailStyle::Classic => (17, 4, 3),
         TailStyle::Fluffy => (17, 5, 4),
         TailStyle::Short => (9, 4, 3),
     };
     for border in [true, false] {
-        for i in 0..=last {
-            let v = 33 - (17 - sway) * i * i / 289;
+        for i in 0i32..=last {
+            let bend = (i - (last - 4)).max(0) * pose.tail_curl.clamp(-2, 2) / 4;
+            let v = 33 - (17 - sway) * i * i / 289 + bend;
             let arc = [
                 30, 31, 32, 34, 35, 37, 38, 39, 40, 40, 41, 41, 41, 41, 41, 41, 40, 40,
             ][i as usize];

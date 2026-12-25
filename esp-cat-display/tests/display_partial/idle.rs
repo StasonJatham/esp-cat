@@ -338,3 +338,41 @@ fn sunrise_has_a_centered_arrow_and_an_unbroken_sun_above_the_horizon() {
         assert_ne!(pixel(7, 9), pixel(7, 12));
     }
 }
+
+#[test]
+fn door_draft_moves_lights_and_plants_without_stale_pixels() {
+    for theme in ["", "M", "O", "P"] {
+        let mut v = view(theme, "", false).unwrap();
+        v.frame = Id::Door.rest();
+        let initial = full_widget_pixels(v);
+        let mut prev = v;
+        let mut pixels = initial.clone();
+        for index in [8, 12, 17, 20, 21, 28, 31, 0] {
+            v.frame.index = index;
+            let dirty = DirtyColumns::dashboard(&prev, &v, false, false);
+            let fresh = full_widget_pixels(v);
+            for (x, col) in pixels.chunks_exact_mut(320).enumerate() {
+                let expected = &fresh[x * 320..(x + 1) * 320];
+                if dirty.is_dirty(x) {
+                    col.copy_from_slice(expected);
+                }
+                assert_eq!(col, expected, "draft {index} column {x}");
+            }
+            if index == 12 {
+                let (columns, rows) = match theme {
+                    "O" => (225..262, 99..121),
+                    "P" => (32..69, 147..169),
+                    _ => (228..480, 276..320),
+                };
+                assert!(
+                    columns
+                        .into_iter()
+                        .any(|x| pixels[x * 320 + rows.start..x * 320 + rows.end]
+                            != initial[x * 320 + rows.start..x * 320 + rows.end])
+                );
+            }
+            prev = v;
+        }
+        assert!(pixels == initial);
+    }
+}

@@ -240,7 +240,6 @@ impl Composition {
         }
         if let Some(tok) = self.channel_token(8) {
             match tok {
-                "wave" | "up" | "tap" => pose.look.arms = Arms::Wave,
                 "hold" | "reach" => pose.look.arms = Arms::Hold,
                 "down" => pose.look.arms = Arms::Down,
                 _ => {}

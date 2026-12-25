@@ -39,12 +39,19 @@ fn overdue_guard_frames_catch_up_without_extending_the_clip() {
 }
 
 #[test]
-fn thirty_days_of_interleaved_sensor_ticks_and_late_frames() {
+fn interleaved_sensor_ticks_and_late_frames() {
+    let days = if std::env::var_os("PAUL_SOAK").is_some() {
+        270
+    } else {
+        30
+    };
     let mut engine = Engine::new(office(), 0);
     let mut now = 0;
     let mut scenes = 0;
+    let mut branched = 0;
+    let mut previous = None;
     let mut seed = 17_u32;
-    while now < 30 * 86400000_u64 {
+    while now < days * 86400000_u64 {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let minute = now / 60000;
         let c = Context {
@@ -66,24 +73,47 @@ fn thirty_days_of_interleaved_sensor_ticks_and_late_frames() {
         assert!(engine.frame.index < engine.frame.id.spec().frames);
         assert!(engine.due > now, "{now} {:?}", engine.frame);
         scenes += usize::from(before.is_none() && engine.scene_seed().is_some());
+        if let Some(scene) = engine.idle_scene() {
+            if scene.beat != engine.frame.id && previous != engine.scene_seed() {
+                branched += 1;
+                previous = engine.scene_seed();
+            }
+            let pose = scene.pose(engine.frame, true);
+            assert!(pose.paw_l <= 6 && pose.paw_r <= 6);
+        }
         now = engine.due + u64::from(seed % 140);
     }
     assert!(scenes > 1000);
-    println!("30 simulated days: {scenes} idle scenes");
+    if days > 30 {
+        assert!(branched >= 50_000);
+    }
+    assert!(branched > scenes / 2);
+    println!("{days} simulated days: {scenes} idle scenes, {branched} branched");
 }
 
 #[test]
 fn meeting_preempts_even_when_every_need_is_maxed() {
-    for seed in 0..10_000 {
+    let count = if std::env::var_os("PAUL_SOAK").is_some() {
+        100_000
+    } else {
+        10_000
+    };
+    for seed in 0..count {
         let c = office();
         let mut engine = Engine::new(c, 0);
         engine.set_needs(Some([100; 5]));
         engine.advance(c, 20000, seed);
         let meeting = Context { meeting: true, ..c };
-        engine.advance(meeting, 20001, seed);
+        let mut now = 20000;
+        for _ in 0..seed % 18 {
+            now = engine.due;
+            engine.advance(c, now, seed);
+        }
+        engine.advance(meeting, now + 1, seed);
+        assert!(engine.idle_scene().is_none());
         assert_eq!(engine.frame.id, Id::Meeting);
-        assert!(!engine.touch(meeting, 20002));
-        assert!(engine.display_composition(20002).is_none());
+        assert!(!engine.touch(meeting, now + 2));
+        assert!(engine.display_composition(now + 2).is_none());
     }
 }
 

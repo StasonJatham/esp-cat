@@ -328,13 +328,48 @@ impl Pose {
     pub fn head_origin(&self) -> (i32, i32) {
         (self.x + self.head_dx, self.y + self.head_dy + self.breath)
     }
-    pub fn paw_anchor(&self, side: i32) -> (i32, i32) {
-        let lift = if side < 0 { self.paw_l } else { self.paw_r };
+    pub fn paw_lift(&self, side: i32) -> i32 {
         if side < 0 {
-            (self.x - 11, self.y + 21 - lift)
+            self.paw_l
+        } else if self.look.arms == Arms::Wave && self.paw_r == 0 {
+            3
         } else {
-            (self.x + 3, self.y + 21 - lift)
+            self.paw_r
         }
+        .clamp(0, 6)
+    }
+    pub fn paw_anchor(&self, side: i32) -> (i32, i32) {
+        let lift = self.paw_lift(side);
+        if self.prop == Prop::Laptop {
+            let tap = i32::from(self.typing == side) * 2;
+            return (if side < 0 { 8 } else { 31 }, 29 - tap - lift.min(3));
+        }
+        if self.look.arms == Arms::Hold {
+            let (x, y) = self.head_origin();
+            return (x + 6 * side, y + 22 - lift.min(4));
+        }
+        if self.stretch > 0 {
+            let reach = 3 * self.stretch.min(3);
+            return (20 + side * (7 + reach), 26 - reach);
+        }
+        if self.prop == Prop::Butterfly && side > 0 && lift > 0 {
+            return [(25, 29), (30, 26), (35, 23), (37, 20), (33, 23)][lift.min(5) as usize - 1];
+        }
+        let rest = if matches!(self.prop, Prop::Bowl | Prop::Meal(..)) {
+            12
+        } else {
+            5
+        };
+        let (distance, y) = [
+            (rest, 32),
+            (10, 23),
+            (12, 22),
+            (14, 21),
+            (15, 20),
+            (14, 19),
+            (12, 19),
+        ][lift as usize];
+        (20 + side * distance, y)
     }
     pub fn tail_anchor(&self) -> (i32, i32) {
         (self.x + 10, self.y + 31)

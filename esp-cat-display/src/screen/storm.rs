@@ -207,13 +207,26 @@ fn sag(x: usize, swing: i32) -> usize {
     4 + (height as i32 + height as i32 * swing / 10) as usize
 }
 
-pub(super) fn lights(room: crate::state::Room, tick: u8, x: usize, line: &mut [u16]) {
+pub(super) fn draft(frame: Frame) -> i32 {
+    if frame.id != Id::Door {
+        return 0;
+    }
+    match frame.index {
+        8..=11 | 17..=19 => -1,
+        12..=16 => -2,
+        21..=25 => 1,
+        28..=30 => -1,
+        _ => 0,
+    }
+}
+
+pub(super) fn lights(room: crate::state::Room, tick: u8, x: usize, line: &mut [u16], draft: i32) {
     let t = usize::from(tick);
     let wave = [
         0, 0, 0, 0, -1, -2, -3, -3, -2, 0, 1, 2, 1, 0, -1, 0, 0, 0, 0, 0, 0, -1, -2, -2, -1, 0, 1,
         0, 0, 0, 0, 0,
     ];
-    let sway = wave[(t + x / 63 * 30) % 32] * i32::from(room.warning) / 3;
+    let sway = draft + wave[(t + x / 63 * 30) % 32] * i32::from(room.warning) / 3;
     let u = x % 63;
     let wire = sag(u, sway);
     line[139 - wire] = rgb565(0x0d152c);
@@ -266,7 +279,7 @@ fn lamps_stay_above_the_storm() {
         for tick in 0..32 {
             for x in 0..126 {
                 let mut line = [0; 140];
-                lights(scene, tick, x, &mut line);
+                lights(scene, tick, x, &mut line, 0);
                 assert!(line[..117].iter().all(|&p| p == 0));
                 if x == 35 {
                     heights.insert(line);

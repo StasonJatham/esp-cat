@@ -376,6 +376,7 @@ fn theme(day: bool) -> (u16, u16, u16, u16, u16, u16, u16) {
 }
 
 mod composed;
+mod encounter;
 mod idle;
 mod pollen;
 mod room;

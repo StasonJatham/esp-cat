@@ -77,7 +77,40 @@ fn glass(room: Room, date: &[u8; 10], tick: u8, x: usize, out: &mut [u16]) {
     }
 }
 
-pub(super) fn backdrop(room: Room, d: &Data, x: usize, out: &mut [u16]) {
+pub(super) fn planter(theme: Theme) -> Option<(usize, usize)> {
+    match theme {
+        Theme::Retreat => Some((34, 151)),
+        Theme::Office => Some((226, 199)),
+        _ => None,
+    }
+}
+
+fn foliage(theme: Theme, frame: Frame, x: usize, out: &mut [u16]) {
+    let Some((left, top)) = planter(theme) else {
+        return;
+    };
+    if !(left - 2..left + 35).contains(&x) {
+        return;
+    }
+    let sway = storm::draft(frame);
+    for (dx, dy, w, h, col) in [
+        (0, 9, 10, 14, 0x337055),
+        (5, 4, 8, 11, 0x83a34a),
+        (13, 0, 8, 23, 0x24574a),
+        (16, 2, 4, 11, 0xaac359),
+        (23, 9, 10, 14, 0x3e7340),
+        (24, 7, 6, 9, 0x9cba56),
+        (9, 14, 17, 12, 0x4c883f),
+    ] {
+        let start =
+            (left + dx).wrapping_add_signed((sway * (16 - dy as i32) / 12).clamp(-2, 2) as isize);
+        if (start..start + w).contains(&x) {
+            out[320 - top - (dy + h).min(22)..320 - top - dy].fill(rgb565(col));
+        }
+    }
+}
+
+pub(super) fn backdrop(room: Room, d: &Data, frame: Frame, x: usize, out: &mut [u16]) {
     let mode = if d.active {
         2
     } else {
@@ -91,6 +124,7 @@ pub(super) fn backdrop(room: Room, d: &Data, x: usize, out: &mut [u16]) {
     asset.column(false, mode, x).decode(&mut out[52..276]);
     if room.theme != Theme::Sign {
         glass(room, &d.date, d.weather_tick, x, out);
+        foliage(room.theme, frame, x, out);
     }
 }
 fn start_time(d: &Data) -> [u8; 5] {
@@ -132,7 +166,14 @@ fn sign(d: &Data, x: usize, out: &mut [u16]) {
     }
 }
 
-pub(super) fn panel(room: Room, d: &Data, widgets: &WidgetProfile, x: usize, out: &mut [u16]) {
+pub(super) fn panel(
+    room: Room,
+    d: &Data,
+    frame: Frame,
+    widgets: &WidgetProfile,
+    x: usize,
+    out: &mut [u16],
+) {
     let paper = match room.theme {
         Theme::Office => rgb565(0x40263a),
         Theme::Sign if d.active => rgb565(0xae1831),
@@ -202,7 +243,7 @@ pub(super) fn panel(room: Room, d: &Data, widgets: &WidgetProfile, x: usize, out
             },
         );
     }
-    backdrop(room, d, x, out);
+    backdrop(room, d, frame, x, out);
     if room.theme == Theme::Sign {
         sign(d, x, out);
         return;

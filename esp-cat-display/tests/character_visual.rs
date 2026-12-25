@@ -649,3 +649,6 @@ fn chin_shadow_is_continuous_across_the_muzzle() {
         );
     }
 }
+
+#[path = "character_visual/anatomy.rs"]
+mod anatomy;

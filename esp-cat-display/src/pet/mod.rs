@@ -457,16 +457,13 @@ impl Engine {
             } else {
                 random
             };
+            let needs = self.idle_feelings();
             self.steps = if let Some(scene) = self.idle.as_mut() {
-                scene.next_steps(self.frame.id, random, self.feelings)
+                scene.next_steps(self.frame.id, random, needs, c.hour)
             } else {
                 (clip.play)(random, self.feelings)
             };
-            let delay = if self.idle.is_some_and(|s| s.beat != self.frame.id) {
-                180 + random % 241
-            } else {
-                1000 + random % 2001
-            };
+            let delay = self.idle.map_or(1000 + random % 2001, |s| s.pause(random));
             self.due = now + u64::from(delay);
             if self.due >= self.bonus_until {
                 self.steps = &[];
@@ -493,7 +490,7 @@ impl Engine {
                     self.scene_random = random;
                     self.frame = id.rest();
                     let spec = id.spec();
-                    self.steps = if !matches!(id, Id::Sleep | Id::Lunch | Id::ReactDrink) {
+                    self.steps = if !matches!(id, Id::Sleep | Id::Lunch) {
                         scene.opening_steps()
                     } else if spec.enter.is_empty() {
                         (spec.play)(if id == Id::Lunch { 0 } else { random }, self.feelings)

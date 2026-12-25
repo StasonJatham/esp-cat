@@ -99,6 +99,15 @@ impl Painter {
     }
 
     pub fn draw(&mut self, pose: &Pose, f: usize, day: bool) -> u64 {
+        self.draw_with(pose, f, day, None)
+    }
+    pub(crate) fn draw_with(
+        &mut self,
+        pose: &Pose,
+        f: usize,
+        day: bool,
+        target: Option<(i32, i32, &[&str])>,
+    ) -> u64 {
         self.look = pose.look;
         self.paper = if day { 0xffffff } else { 0 };
         self.front ^= 1;
@@ -122,6 +131,10 @@ impl Painter {
                 self.obstacle = !matches!(layer, Layer::Head | Layer::Body | Layer::Face);
                 paint_layer(self, pose, f, layer);
             }
+        }
+        if let Some((x, y, rows)) = target {
+            self.obstacle = true;
+            self.stamp(x, y, 1, rows);
         }
         if pose.whiskers {
             let mask = self.mask;
