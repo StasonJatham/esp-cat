@@ -147,6 +147,8 @@ async def _send_v2_state_payload(coordinator: ESPCatCoordinator, payload: str) -
 def _record_active_window(
     coordinator: ESPCatCoordinator, priority: int, duration_ms: int, sent_at: float
 ) -> None:
+    if coordinator._stopped:
+        return
     active_ms = duration_ms if duration_ms > 0 else DEFAULT_ACTIVE_WINDOW_MS
     coordinator._active_priority = priority
     coordinator._active_until = sent_at + active_ms / 1000

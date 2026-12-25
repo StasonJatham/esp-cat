@@ -459,3 +459,47 @@ class RuleCooldowns:
 
     def reset(self) -> None:
         self._last_fired.clear()
+
+
+MAX_PENDING_RULES: Final = 8
+
+
+class RuleQueue:
+    def __init__(self) -> None:
+        self._pending: dict[str, Mapping[str, object]] = {}
+        self._active: str | None = None
+        self._cooldowns = RuleCooldowns()
+
+    @staticmethod
+    def _priority(rule: Mapping[str, object]) -> int:
+        value = rule.get("priority")
+        return value if isinstance(value, int) else int(DEFAULT_REACTION["priority"])
+
+    def offer(self, rule: Mapping[str, object], now: float) -> bool:
+        key = str(rule["id"])
+        cooldown = rule.get("cooldown_ms")
+        if key == self._active or key in self._pending:
+            return False
+        if isinstance(cooldown, int) and self._cooldowns.is_cooling(key, now, cooldown):
+            return False
+        if len(self._pending) >= MAX_PENDING_RULES:
+            last = min(reversed(self._pending), key=lambda k: self._priority(self._pending[k]))
+            if self._priority(rule) <= self._priority(self._pending[last]):
+                return False
+            del self._pending[last]
+        self._pending[key] = rule
+        return True
+
+    def take(self, now: float) -> Mapping[str, object] | None:
+        if not self._pending:
+            self._active = None
+            return None
+        self._active = max(self._pending, key=lambda k: self._priority(self._pending[k]))
+        rule = self._pending.pop(self._active)
+        if rule.get("cooldown_ms"):
+            self._cooldowns.mark_fired(self._active, now)
+        return rule
+
+    def clear(self) -> None:
+        self._pending.clear()
+        self._active = None

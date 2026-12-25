@@ -75,10 +75,11 @@ class Inbox:
         self._items: list[Notice] = []
         self._id = 0
         self._blocked = False
-        self._stopped = False
+        self._stopped = asyncio.Event()
         self._unsaved = False
         self._retry = 0
         self._timer: asyncio.TimerHandle | None = None
+        self._poll_task: asyncio.Task[None] | None = None
 
     async def load(self) -> None:
         try:
@@ -117,7 +118,7 @@ class Inbox:
 
     async def enqueue(self, message: str, duration: int, require_ack: bool) -> None:
         async with self._lock:
-            if self._stopped:
+            if self._stopped.is_set():
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
             if len(self._items) >= CAPACITY:
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="inbox_full")
@@ -143,28 +144,48 @@ class Inbox:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
-        if self._id and not self._stopped:
+        if self._id and not self._stopped.is_set():
             self._timer = self._hass.loop.call_later(delay, self._poll)
 
     @callback
     def _poll(self) -> None:
         self._timer = None
-        _ = self._hass.async_create_task(self.sync())
+        if self._stopped.is_set() or self._poll_task is not None:
+            return
+        self._poll_task = self._hass.async_create_task(self.sync())
+        self._poll_task.add_done_callback(self._poll_done)
+
+    @callback
+    def _poll_done(self, _task: asyncio.Task[None]) -> None:
+        self._poll_task = None
 
     async def sync(self) -> None:
         async with self._lock:
-            if self._id and not self._stopped:
+            if self._id and not self._stopped.is_set():
                 await self._sync("?" if self._items and not self._retry else self._command())
+
+    async def _notify(self, command: str) -> tuple[int, str, int] | None:
+        try:
+            return await self._client.async_notify(command)
+        except PanelConnectionError:
+            try:
+                async with asyncio.timeout(0.25):
+                    await self._stopped.wait()
+            except TimeoutError:
+                if not self._stopped.is_set():
+                    return await self._client.async_notify(command)
+            return None
 
     async def _sync(self, command: str) -> None:
         try:
             for _ in range(CAPACITY + 2):
+                if self._stopped.is_set():
+                    return
                 try:
-                    try:
-                        identifier, status, remaining = await self._client.async_notify(command)
-                    except PanelConnectionError:
-                        await asyncio.sleep(0.25)
-                        identifier, status, remaining = await self._client.async_notify(command)
+                    response = await self._notify(command)
+                    if response is None:
+                        return
+                    identifier, status, remaining = response
                 except NoticeRejectedError:
                     if not self._items or command in ("?", "0"):
                         raise
@@ -225,8 +246,10 @@ class Inbox:
         self._schedule(self._retry or (2 if self._items and self._items[0].pending else 1))
 
     async def stop(self) -> None:
-        self._stopped = True
+        self._stopped.set()
+        self._schedule(0)
+        if self._poll_task is not None:
+            _ = await asyncio.wait({self._poll_task})
         async with self._lock:
-            self._schedule(0)
             if self._unsaved:
                 await self._save()

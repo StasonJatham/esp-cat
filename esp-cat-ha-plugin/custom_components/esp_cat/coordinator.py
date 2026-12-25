@@ -60,7 +60,7 @@ from .protocol.render import sensor_meeting
 from .protocol.schema import room_supported
 from .reaction import ReactionValidationError
 from .rules import (
-    RuleCooldowns,
+    RuleQueue,
     condition_matches,
     event_trigger_matches,
     normalize_rule,
@@ -138,7 +138,8 @@ class ESPCatCoordinator:
         self.last_error: str | None = None
         self.last_error_kind: str | None = None
         self.rules: list[dict[str, Any]] = []
-        self._rule_cooldowns = RuleCooldowns()
+        self._rule_queue = RuleQueue()
+        self._rule_task: asyncio.Task[None] | None = None
         self._last_coffee_kind = COFFEE_KIND_COFFEE
         self._active_priority: int | None = None
         self._active_until: float | None = None
@@ -438,6 +439,8 @@ class ESPCatCoordinator:
             self.timers.note_coffee(now.timestamp(), kind)
         self.visitor.state_changed(event.data)
         if self.config.get("meeting_entity") == entity_id:
+            if self.meeting_active():
+                self._rule_queue.clear()
             self._notify_listeners()
             if not sensor_meeting(self.config):
                 active = truthy(new_state.state) if new_state is not None else False
@@ -482,15 +485,27 @@ class ESPCatCoordinator:
             state = self.hass.states.get(entity_id) if entity_id else None
             if not condition_matches(rule, state.state if state is not None else None):
                 return
-        now = time.monotonic()
-        cooldown = rule.get("cooldown_ms") or 0
-        cooldown_ms = int(cooldown) if isinstance(cooldown, (int, float, str)) else 0
-        rule_id = str(rule.get("id") or "")
-        if self._rule_cooldowns.is_cooling(rule_id, now, cooldown_ms):
-            _LOGGER.debug("ESP Cat rule %s suppressed by cooldown", rule_id)
+        if (
+            self._stopped
+            or self.meeting_active()
+            or not self._rule_queue.offer(rule, time.monotonic())
+        ):
             return
-        self._rule_cooldowns.mark_fired(rule_id, now)
-        _ = self.hass.async_create_task(self._async_fire_rule(rule))
+        if self._rule_task is None or self._rule_task.done():
+            self._rule_task = self.entry.async_create_task(
+                self.hass, self._drain_rules(), "ESP Cat rules", eager_start=False
+            )
+
+    async def _drain_rules(self) -> None:
+        try:
+            while not self._stopped and not self.meeting_active():
+                rule = self._rule_queue.take(time.monotonic())
+                if rule is None:
+                    return
+                await self._async_fire_rule(rule)
+        finally:
+            self._rule_queue.clear()
+            self._rule_task = None
 
     async def _async_fire_rule(self, rule: Mapping[str, object]) -> None:
         rule_id = str(rule.get("id") or "")
@@ -516,7 +531,9 @@ class ESPCatCoordinator:
             return
         self._push_requested = True
         if self._push_task is None or self._push_task.done():
-            self._push_task = self.hass.async_create_task(self._push_loop())
+            self._push_task = self.entry.async_create_task(
+                self.hass, self._push_loop(), "ESP Cat dashboard", eager_start=False
+            )
 
     async def _push_loop(self) -> None:
         try:
@@ -755,16 +772,17 @@ class ESPCatCoordinator:
         if self._stopped:
             return
         self._stopped = True
-        self._slide_timer.cancel()
-        await self.visitor.stop()
-        self._push_requested = False
-        task = self._push_task
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        self._push_task = None
         self._clear_active_reaction()
+        self._slide_timer.cancel()
+        self._push_requested = False
+        self._rule_queue.clear()
+        for task in (self._rule_task, self._push_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        self._push_task = self._rule_task = None
+        await self.visitor.stop()
         for unsub in self._unsubs:
             try:
                 unsub()

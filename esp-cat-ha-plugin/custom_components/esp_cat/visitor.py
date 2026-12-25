@@ -124,6 +124,7 @@ class VisitorStream:
         self.client = client
         self.sensor = str(config.get("visitor_entity", ""))
         self.doorbell = str(config.get("doorbell_entity") or "")
+        self._pending: dict[asyncio.Task[None], str] = {}
         self._ring_task: asyncio.Task[None] | None = None
         self._ring_playing = False
         self._property_task: asyncio.Task[None] | None = None
@@ -219,10 +220,28 @@ class VisitorStream:
             self._expiry = asyncio.get_running_loop().call_later(30, self._expire)
             self.refresh()
 
-    async def _quiet_ring(self) -> None:
-        if not self.stopped:
+    def _track(self, task: asyncio.Task[None], kind: str) -> asyncio.Task[None]:
+        self._pending[task] = kind
+        task.add_done_callback(self._pending.pop)
+        return task
+
+    def _signal(self, path: str) -> None:
+        if any(
+            kind == path and not task.done() and not task.cancelling()
+            for task, kind in self._pending.items()
+        ):
+            return
+        _ = self._track(
+            self.hass.async_create_task(
+                self._push_signal(path), "ESP Cat signal", eager_start=False
+            ),
+            path,
+        )
+
+    async def _push_signal(self, path: str) -> None:
+        if not self.stopped and self.meeting() == (path == "/v2/bell/quiet"):
             with suppress(PanelError):
-                await self.client.async_push("/v2/bell/quiet")
+                await self.client.async_push(path)
 
     async def _ring(self, end: int) -> None:
         try:
@@ -248,6 +267,8 @@ class VisitorStream:
                 self._ring_task = None
 
     def state_changed(self, data: EventStateChangedData) -> None:
+        if self.stopped:
+            return
         old, new = data.get("old_state"), data.get("new_state")
         if (
             self.doorbell
@@ -257,25 +278,28 @@ class VisitorStream:
             and new is not None
             and new.state == STATE_ON
             and self.hass.is_running
-            and not self.stopped
         ):
             if self.meeting():
                 self.refresh()
-                _ = self.hass.async_create_task(self._quiet_ring(), "ESP Cat quiet doorbell")
+                self._signal("/v2/bell/quiet")
                 return
             if self._ring_task is not None:
                 self._ring_task.cancel()
             if self.clip is not None:
                 self._reset()
-            self._ring_task = self.hass.async_create_task(
-                self._ring(int(new.last_changed.timestamp())), "ESP Cat doorbell"
+            self._ring_task = self._track(
+                self.hass.async_create_task(
+                    self._ring(int(new.last_changed.timestamp())),
+                    "ESP Cat doorbell",
+                    eager_start=False,
+                ),
+                "ring",
             )
         if (
             data.get("entity_id") == self.sensor
             and new is not None
             and new.state == STATE_ON
             and (old is None or old.state != STATE_ON)
-            and not self.stopped
             and not self.meeting()
         ):
             if self.clip is not None and self.task is not None:
@@ -293,7 +317,7 @@ class VisitorStream:
             and self.hass.is_running
             and not self.meeting()
         ):
-            _ = self.hass.async_create_task(self._watch())
+            self._signal("/v2/watch")
             if (
                 new.state == STATE_ON
                 and self.replay_camera
@@ -302,8 +326,11 @@ class VisitorStream:
             ):
                 if self._property_task:
                     self._property_task.cancel()
-                self._property_task = self.hass.async_create_background_task(
-                    self._perimeter(int(new.last_changed.timestamp())), "ESP Cat perimeter"
+                self._property_task = self._track(
+                    self.hass.async_create_background_task(
+                        self._perimeter(int(new.last_changed.timestamp())), "ESP Cat perimeter"
+                    ),
+                    "perimeter",
                 )
 
     def covered(self, start: int, end: int) -> bool:
@@ -335,20 +362,19 @@ class VisitorStream:
             if self._property_task is asyncio.current_task():
                 self._property_task = None
 
-    async def _watch(self) -> None:
-        if not self.stopped and not self.meeting():
-            with suppress(PanelError):
-                await self.client.async_push("/v2/watch")
-
     def refresh(self) -> None:
-        if self._property_task and (
-            self.stopped or self.meeting() or self._live() or self._ring_task
-        ):
+        if self.stopped:
+            return
+        stale = "/v2/watch" if self.meeting() else "/v2/bell/quiet"
+        for task, kind in self._pending.items():
+            if kind == stale and not task.cancelling():
+                task.cancel()
+        if self._property_task and (self.meeting() or self._live() or self._ring_task):
             self._property_task.cancel()
-        if self._ring_task is not None and (self.stopped or self.meeting()):
+        if self._ring_task is not None and self.meeting():
             self._ring_task.cancel()
             self._ring_task = None
-        if self.stopped or self.meeting() or (self.clip is not None and self._live()):
+        if self.meeting() or (self.clip is not None and self._live()):
             if self.clip is not None and self.task is not None and not self.task.cancelling():
                 self.task.cancel()
             self._reset()
@@ -365,19 +391,17 @@ class VisitorStream:
             self.refresh()
 
     async def stop(self) -> None:
-        perimeter = self._property_task
-        ring = self._ring_task
         self.stopped = True
-        self.refresh()
-        if perimeter is not None:
-            with suppress(asyncio.CancelledError):
-                await perimeter
-        if ring is not None:
-            with suppress(asyncio.CancelledError):
-                await ring
+        self._reset()
+        tasks = list(self._pending)
         if self.task is not None:
-            with suppress(asyncio.CancelledError):
-                await self.task
+            tasks.append(self.task)
+        for task in tasks:
+            if not task.cancelling():
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._ring_task = self._property_task = None
 
     async def _run(self) -> None:
         self._token = secrets.token_hex(32).encode("ascii")
