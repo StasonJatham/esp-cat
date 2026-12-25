@@ -27,6 +27,16 @@ pub(super) fn selected(data: &Data, frame: Frame, widgets: &WidgetProfile) -> Op
 }
 
 pub(super) fn background(room: Room, data: &Data, frame: Frame, x: usize, out: &mut [u16]) {
+    background_with_draft(room, data, x, out, storm::draft(frame));
+}
+
+pub(super) fn background_with_draft(
+    room: Room,
+    data: &Data,
+    x: usize,
+    out: &mut [u16],
+    draft: i32,
+) {
     let tick = data.weather_tick;
     let mut line = [0; 140];
     let x = storm::shake(room.warning, tick, x);
@@ -69,7 +79,7 @@ pub(super) fn background(room: Room, data: &Data, frame: Frame, x: usize, out: &
             }
             line[79..83].copy_from_slice(&bar);
         }
-        storm::lights(room, tick, x / 2 - 114, &mut line, storm::draft(frame));
+        storm::lights(room, tick, x / 2 - 114, &mut line, draft);
     }
     for (pixels, c) in out[40..320].chunks_exact_mut(2).zip(line) {
         pixels.fill(c);

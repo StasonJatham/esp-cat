@@ -2,6 +2,7 @@ use super::*;
 
 pub fn sitting(f: usize) -> Pose {
     Pose {
+        posture: Posture::Sit,
         x: 20 + (f == 11) as i32,
         y: 2 - (f == 10) as i32,
         gaze: (f == 11) as i32,
@@ -500,3 +501,6 @@ pub fn motion_track_mask(name: &str) -> Option<u16> {
         .find(|(n, _)| *n == name)
         .map(|(_, m)| *m)
 }
+#[path = "posture.rs"]
+mod posture;
+pub use posture::Posture;

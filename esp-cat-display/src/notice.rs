@@ -120,23 +120,35 @@ pub struct Touch {
     held: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Contact {
+    Down(u16, u16),
+    Move(u16, u16),
+    Up,
+    Cancel,
+}
+
 impl Touch {
-    pub fn needs_poll(&self, panel: &Presentation) -> bool {
-        self.held && panel.watching_touch()
+    pub fn needs_poll(&self) -> bool {
+        self.held
     }
 
-    pub fn sample(&mut self, data: [u8; 8], watching: bool) -> Option<(u16, u16)> {
+    pub fn sample(&mut self, data: [u8; 8]) -> Contact {
         if data[1] == 0 || data[2] >> 6 == 1 {
             self.held = false;
-            return None;
+            return Contact::Up;
         }
         let axis = |a: u8, b: u8| u16::from_be_bytes([a & 15, b]);
         let (x, y) = (axis(data[2], data[3]), axis(data[4], data[5]));
-        if data[1] != 1 || data[2] >> 6 == 3 || x >= 320 || y >= 480 || (watching && self.held) {
-            return None;
+        if data[1] != 1 || data[2] >> 6 == 3 || x >= 320 || y >= 480 {
+            self.held = true;
+            return Contact::Cancel;
         }
-        self.held = watching;
-        Some((x, y))
+        if core::mem::replace(&mut self.held, true) {
+            Contact::Move(x, y)
+        } else {
+            Contact::Down(x, y)
+        }
     }
 }
 

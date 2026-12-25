@@ -129,3 +129,129 @@ fn story_branches_yield_to_live_events_without_replaying() {
         assert!(interrupted > 0);
     }
 }
+
+#[test]
+fn adventures_have_distinct_phases_and_yield_immediately_to_meetings() {
+    use esp_cat::pet::{Story, art::Posture};
+    let mut poses = [false; 10];
+    for (story, hour, signals, phases) in [
+        (Story::Programmer, 15, 0, 4),
+        (Story::LostMouse, 15, 0, 3),
+        (Story::CozyRain, 15, Context::RAIN, 3),
+        (Story::WinterBreak, 9, Context::FROST, 3),
+        (Story::ClockOut, 18, 0, 3),
+        (Story::Nightmare, 20, 0, 3),
+        (Story::SlowMorning, 9, 0, 4),
+        (Story::Cardboard, 15, 0, 3),
+        (Story::Yarn, 15, 0, 3),
+        (Story::Spill, 15, 0, 3),
+        (Story::Room, 15, 0, 3),
+    ] {
+        let c = Context {
+            signals,
+            ..context(hour)
+        };
+        let (mut e, seed) = (0..4096)
+            .find_map(|seed| {
+                let mut e = Engine::new(c, 0);
+                e.advance(c, 20000, seed);
+                e.idle_scene()
+                    .is_some_and(|s| s.story == story)
+                    .then_some((e, seed))
+            })
+            .unwrap_or_else(|| panic!("unreachable {story:?} at {hour}"));
+        let mut last = 0;
+        while let Some(scene) = e.idle_scene() {
+            if scene.story != story {
+                break;
+            }
+            let pose = scene.pose(e.frame, false);
+            if scene.stage > last {
+                assert_eq!(scene.stage, last + 1);
+                last = scene.stage;
+                assert_eq!(scene.motion_id(), 8 + last);
+                assert!(e.due <= 36000);
+            }
+            poses[pose.posture as usize] = true;
+            if last == phases && e.frame.index == 3 {
+                break;
+            }
+            e.advance(c, e.due, seed);
+        }
+        assert_eq!(last, phases);
+        println!(
+            "{story:?} seed={seed} hour={hour} signals={signals} elapsed={}ms",
+            e.due - 20000
+        );
+        e.sync(Context { meeting: true, ..c }, e.due - 1);
+        assert!(e.idle_scene().is_none());
+        assert_eq!(e.frame.id, Id::Meeting);
+    }
+    assert!(poses[Posture::Back as usize]);
+    assert!(poses.into_iter().all(|seen| seen));
+}
+
+#[test]
+fn weather_and_time_constrain_adventures_for_the_whole_scene() {
+    use esp_cat::pet::Story;
+    for (hour, signals) in [
+        (9, Context::FROST),
+        (9, Context::HOT),
+        (15, 0),
+        (18, Context::RAIN),
+        (20, 0),
+    ] {
+        let c = Context {
+            signals,
+            ..context(hour)
+        };
+        for seed in 0..512 {
+            let mut e = Engine::new(c, 0);
+            e.advance(c, 20000, seed);
+            let Some(scene) = e.idle_scene() else {
+                continue;
+            };
+            match scene.story {
+                Story::CozyRain | Story::WinterBreak => {
+                    let expected = if scene.story == Story::WinterBreak {
+                        Context::FROST
+                    } else {
+                        Context::RAIN
+                    };
+                    assert_eq!(signals, expected);
+                    e.sync(context(hour), 20001);
+                    assert!(e.idle_scene().is_none());
+                }
+                Story::Nightmare => assert!(hour >= 20),
+                Story::ClockOut => assert!(hour >= 17),
+                Story::SlowMorning => assert!(hour < 11),
+                Story::Programmer | Story::LostMouse => assert!(hour < 18),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn pizza_brings_the_free_paw_up_only_after_the_final_bite() {
+    use esp_cat::pet::{Story, art::Dish};
+    let c = context(18);
+    let mut e = (0..4096)
+        .find_map(|seed| {
+            let mut engine = Engine::new(c, 0);
+            engine.advance(c, 20000, seed);
+            engine
+                .idle_scene()
+                .is_some_and(|s| s.story == Story::Supper)
+                .then_some(engine)
+        })
+        .expect("pizza must remain a reachable evening dish");
+    let scene = e.idle_scene().unwrap();
+    assert_eq!(scene.dish, Some(Dish::Pizza));
+    for frame in 6..16 {
+        e.frame.index = frame;
+        let pose = scene.pose(e.frame, false);
+        assert_eq!(pose.paw_l > 0, frame == 15);
+        assert_eq!(pose.prop, Prop::Meal(Dish::Pizza, frame));
+    }
+}

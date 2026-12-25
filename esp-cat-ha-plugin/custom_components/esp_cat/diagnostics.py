@@ -59,6 +59,7 @@ async def async_get_config_entry_diagnostics(
         },
         "capabilities": redact_context(coordinator.capabilities_snapshot()),
         "personality": redact_context(coordinator.personality.snapshot()),
+        "activity": coordinator.client.activity.snapshot(),
         "director": redact_context(coordinator.last_director),
         "panel_debug": await _debug_snapshot(coordinator),
     }

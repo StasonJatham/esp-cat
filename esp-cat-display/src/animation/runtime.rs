@@ -6,6 +6,7 @@ const NONE_TRANSITION: &str = "none";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Composition {
+    pub gesture: Option<crate::pet::Gesture>,
     pub idle_scene: Option<crate::pet::IdleScene>,
     pub animation: u8,
     pub emotion: u8,
@@ -38,6 +39,7 @@ impl Composition {
         }
         let expr_id = token_id(V2_EXPRESSION_TOKENS, "neutral").unwrap_or(0);
         Self {
+            gesture: None,
             idle_scene: None,
             animation: V2_DEFAULT_ANIMATION,
             emotion: V2_DEFAULTS.emotion,

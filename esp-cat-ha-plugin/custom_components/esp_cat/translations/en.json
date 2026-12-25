@@ -589,6 +589,7 @@
       "widgets": {"name": "Widget support"}
     },
     "sensor": {
+      "activity": {"name": "Paul activity"},
       "last_action": {"name": "Last interaction"},
       "protocol": {"name": "Reaction protocol"}
     },

@@ -290,6 +290,7 @@ impl Track {
 }
 #[derive(Clone, Copy)]
 pub struct Pose {
+    pub posture: Posture,
     pub x: i32,
     pub y: i32,
     pub gaze: i32,
@@ -339,6 +340,9 @@ impl Pose {
         .clamp(0, 6)
     }
     pub fn paw_anchor(&self, side: i32) -> (i32, i32) {
+        if let Some((x, y)) = self.posture.wrist(side) {
+            return (x, y - self.paw_lift(side).min(3));
+        }
         let lift = self.paw_lift(side);
         if self.prop == Prop::Laptop {
             let tap = i32::from(self.typing == side) * 2;

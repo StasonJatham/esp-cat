@@ -1,6 +1,8 @@
+mod gesture;
+pub use gesture::Gesture;
 mod idle;
 mod schema;
-pub use idle::IdleScene;
+pub use idle::{IdleScene, Story};
 pub use schema::*;
 mod catalog;
 pub use catalog::{ALL, Id};
@@ -30,6 +32,7 @@ pub struct Engine {
     pub feelings: Feelings,
     pub reaction: Option<ActiveReaction>,
     pub v2: Option<V2ActiveView>,
+    gesture: Gesture,
     context: Context,
     base: Id,
     steps: Steps,
@@ -43,6 +46,7 @@ pub struct Engine {
     scene_random: u32,
     last_bonus: Option<Id>,
     patrol: u16,
+    pub patrol_move: u8,
     idle_actions: u16,
     idle_styles: [u16; idle::ACTIONS.len()],
     bonus_glasses: art::Glasses,
@@ -71,6 +75,7 @@ impl Engine {
             scene_random: 0,
             last_bonus: None,
             patrol: 0,
+            patrol_move: 0,
             idle_actions: 0,
             idle_styles: [0; idle::ACTIONS.len()],
             bonus_glasses: art::Glasses::None,
@@ -79,6 +84,7 @@ impl Engine {
             recent: [(0, 0); 16],
             reaction: None,
             v2: None,
+            gesture: Gesture::Head,
             context: c,
         };
         e.enter(id, now);
@@ -115,6 +121,7 @@ impl Engine {
     fn enter(&mut self, id: Id, now: u64) {
         self.idle = None;
         self.base = id;
+        self.patrol_move = 0;
         self.frame = id.rest();
         self.steps = id.spec().enter;
         self.due = now + 1100;
@@ -151,7 +158,8 @@ impl Engine {
         let a = id.spec();
         self.frame = id.rest();
         let choice = if id == Id::Guard {
-            idle::draw(&mut self.patrol, 0xff, random, |_| 1) as u32
+            self.patrol_move = idle::draw(&mut self.patrol, 0xff, random, |_| 1) as u8 + 1;
+            u32::from(self.patrol_move - 1)
         } else {
             random
         };
@@ -395,20 +403,6 @@ impl Engine {
             && (self.idle.is_some() || event.spec().priority > self.frame.id.spec().priority)
         {
             self.start(event, now, 0);
-        }
-    }
-    pub fn touch(&mut self, c: Context, now: u64) -> bool {
-        if let Some(id) = self.choose(c, Mode::Tap, now, 0) {
-            if id.spec().priority < self.frame.id.spec().priority {
-                return false;
-            }
-            self.feelings.happy = self.feelings.happy.saturating_add(35).min(100);
-            self.reaction = None;
-            self.v2 = None;
-            self.start(id, now, 0);
-            true
-        } else {
-            false
         }
     }
     pub fn advance(&mut self, c: Context, now: u64, random: u32) {

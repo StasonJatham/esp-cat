@@ -9,6 +9,7 @@ from typing import Final, Protocol
 
 import aiohttp
 
+from .activity import Activity
 from .capabilities import MAX_CAPS_BYTES
 from .const import LOG_TIMEOUT_SECONDS, PUSH_TIMEOUT_SECONDS
 
@@ -79,6 +80,7 @@ class PanelClient:
         api_key: str,
     ) -> None:
         self.ota_lock = asyncio.Lock()
+        self.activity = Activity()
         self._pet_counts: tuple[int, int, int] | None = None
         self._pet_delta: tuple[int, int, int] | None = None
         self._session = session
@@ -148,7 +150,9 @@ class PanelClient:
                     raw.extend(chunk)
                 body = raw.decode()
                 if response.status == 204:
-                    self._read_pet_events(getattr(response, "headers", {}).get("X-Paul-Events"))
+                    headers = getattr(response, "headers", {})
+                    self._read_pet_events(headers.get("X-Paul-Events"))
+                    self.activity.read(headers.get("X-Paul-Activity"))
                 return response.status, body
         except UnicodeError:
             raise PanelResponseError("invalid_response_encoding") from None

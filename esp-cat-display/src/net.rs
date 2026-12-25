@@ -478,8 +478,9 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                     let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
                 }
                 Some(Request::State(mut data, keep_rates)) => {
-                    let mut response = Buf::<96>::new();
+                    let mut response = Buf::<768>::new();
                     let _ = response.write_str("HTTP/1.1 204 No Content\r\nConnection: close\r\n");
+                    let mut sent = None;
                     if data.needs.is_some() {
                         let _ = write!(
                             response,
@@ -488,11 +489,19 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                             MEALS.load(Relaxed),
                             NAPS.load(Relaxed)
                         );
+                        sent = esp_cat::screen::activity::header(&mut response);
                     }
                     let _ = response.write_str("\r\n");
-                    let _ = tcp_send(&mut sock, response.as_bytes()).await;
+                    let ok = tcp_send(&mut sock, response.as_bytes()).await;
                     sock.close();
-                    let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
+                    if matches!(
+                        with_timeout(Duration::from_millis(300), sock.flush()).await,
+                        Ok(Ok(()))
+                    ) && ok
+                        && let Some(seq) = sent
+                    {
+                        esp_cat::screen::activity::ack(seq);
+                    }
 
                     if keep_rates {
                         if sampled.elapsed().as_secs() < 15 {

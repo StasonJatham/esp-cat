@@ -31,6 +31,8 @@ pub struct Panel {
     pub light: Output<'static>,
 }
 pub struct DirtyState {
+    pub requested: bool,
+    pub patrol_move: u8,
     progress: Option<crate::ota::Progress>,
     prev: Option<crate::screen::ViewState>,
     full: bool,
@@ -42,6 +44,8 @@ impl DirtyState {
             prev: None,
             progress: None,
             overlay: (0, 0, false),
+            requested: false,
+            patrol_move: 0,
             full: false,
         }
     }
@@ -50,6 +54,8 @@ impl DirtyState {
             prev: None,
             progress: None,
             overlay: (0, 0, false),
+            requested: false,
+            patrol_move: 0,
             full: true,
         }
     }
@@ -351,6 +357,14 @@ impl Panel {
             state.prev = Some(next);
             return false;
         }
+        crate::screen::activity::observe(
+            &next,
+            composition,
+            self.pet.visible_gear(),
+            state.requested,
+            state.patrol_move,
+            overlay.message.is_some(),
+        );
         #[cfg(feature = "debug-api")]
         crate::debug::record_render(
             now.elapsed().as_micros().min(u32::MAX as u64) as u32,

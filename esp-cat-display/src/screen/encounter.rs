@@ -1,3 +1,4 @@
+mod objects;
 use crate::{
     pet::{
         Context,
@@ -5,6 +6,9 @@ use crate::{
     },
     state::{Data, Room, Theme, Weather},
 };
+#[cfg(any(feature = "firmware", test))]
+pub(super) use objects::story_label;
+pub(super) use objects::{interact, pendant};
 
 type Sprite = &'static [&'static str];
 

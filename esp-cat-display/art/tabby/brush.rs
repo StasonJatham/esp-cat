@@ -1,3 +1,9 @@
+#[path = "profile.rs"]
+mod profile;
+#[path = "stance.rs"]
+mod stance;
+#[path = "torso.rs"]
+mod torso;
 pub(super) const PAW: &[&str] = &[
     "..####..", ".#wwww#.", "#wwwwww#", "#wtwwtw#", ".#tyyt#.", "..####..",
 ];
@@ -62,6 +68,9 @@ fn paint_custom(painter: &mut Painter, pose: &Pose, f: usize) {
 }
 
 fn paint_layer(painter: &mut Painter, pose: &Pose, f: usize, layer: Layer) {
+    if pose.posture != Posture::Sit && stance::draw(painter, pose, layer) {
+        return;
+    }
     let work = pose.prop == Prop::Laptop;
     let meal = matches!(pose.prop, Prop::Bowl | Prop::Meal(..));
     let sleep = pose.curl.is_some();

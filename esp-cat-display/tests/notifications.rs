@@ -1,3 +1,4 @@
+use esp_cat::notice::Contact;
 use esp_cat::notice::Presentation;
 
 #[test]
@@ -112,14 +113,12 @@ fn raw_touch_hits_visible_controls_once_and_survives_badge_handoff() {
     for (i, sample) in [later, badge, read].into_iter().enumerate() {
         let watching = panel.watching_touch();
         assert!(watching);
-        let (x, y) = touch.sample(sample, watching).unwrap();
+        let Contact::Down(x, y) = touch.sample(sample) else {
+            panic!()
+        };
         assert!(panel.tap(x, y));
-        assert!(touch.sample(sample, watching).is_none());
-        assert!(
-            touch
-                .sample([0x10, 1, 0x40, 92, 0, 248, 0, 0], watching)
-                .is_none()
-        );
+        assert_eq!(touch.sample(sample), Contact::Move(x, y));
+        assert_eq!(touch.sample([0x10, 1, 0x40, 92, 0, 248, 0, 0]), Contact::Up);
         match i {
             0 => assert_eq!(panel.command("?", 50).unwrap().status, "later"),
             1 => {
@@ -130,7 +129,7 @@ fn raw_touch_hits_visible_controls_once_and_survives_badge_handoff() {
         }
     }
     assert!(!panel.watching_touch());
-    assert!(touch.sample([0, 1, 1, 64, 0, 0, 0, 0], true).is_none());
+    assert_eq!(touch.sample([0, 1, 1, 64, 0, 0, 0, 0]), Contact::Cancel);
 }
 
 #[test]
@@ -140,15 +139,17 @@ fn badge_accepts_touch_without_suspending_background_animation() {
     assert!(panel.watching_touch());
     assert!(!panel.showing());
     let mut touch = esp_cat::notice::Touch::default();
-    assert!(!touch.needs_poll(&panel));
-    let (x, y) = touch.sample([0, 1, 0, 255, 0, 208, 0, 0], true).unwrap();
+    assert!(!touch.needs_poll());
+    let Contact::Down(x, y) = touch.sample([0, 1, 0, 255, 0, 208, 0, 0]) else {
+        panic!()
+    };
     assert!(panel.tap(x, y));
-    assert!(touch.needs_poll(&panel));
-    assert!(touch.sample([0; 8], true).is_none());
-    assert!(!touch.needs_poll(&panel));
+    assert!(touch.needs_poll());
+    assert_eq!(touch.sample([0; 8]), Contact::Up);
+    assert!(!touch.needs_poll());
     panel.command("2|1|5000|1|Notice", 100).unwrap();
     assert!(panel.showing());
-    assert!(!touch.needs_poll(&panel));
+    assert!(!touch.needs_poll());
     panel.update(5100, false);
     assert!(panel.watching_touch());
     assert!(!panel.showing());

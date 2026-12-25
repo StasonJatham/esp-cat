@@ -23,6 +23,7 @@ async def async_setup_entry(
     async_add_entities(
         [
             ESPCatLastAction(coordinator, entry, "last_action", "last_action"),
+            ESPCatActivity(coordinator, entry, "activity", "activity"),
             ESPCatProtocol(coordinator, entry, "protocol", "protocol"),
         ]
     )
@@ -46,3 +47,18 @@ class ESPCatProtocol(ESPCatEntity, SensorEntity):
         if caps_supports_state_wire(coordinator.capabilities, coordinator.capabilities_negotiated):
             return "v2"
         return "v1"
+
+
+class ESPCatActivity(ESPCatEntity, SensorEntity):
+    _attr_entity_category: EntityCategory | None = EntityCategory.DIAGNOSTIC
+    _unrecorded_attributes = frozenset({"*"})
+
+    @property
+    @override
+    def native_value(self) -> str | None:
+        return self._coordinator.client.activity.current
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, object]:
+        return self._coordinator.client.activity.snapshot(12)

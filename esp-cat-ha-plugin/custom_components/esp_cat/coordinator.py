@@ -670,7 +670,8 @@ class ESPCatCoordinator:
                 await self.async_refresh_capabilities()
             try:
                 await self._send_path(None, queued=queued)
-                if self.sent_slide != self.timers.slide_name:
+                if self.sent_slide != self.timers.slide_name or self.client.activity.changed:
+                    self.client.activity.changed = False
                     self.sent_slide = self.timers.slide_name
                     self._notify_listeners()
             except PanelAuthError as err:

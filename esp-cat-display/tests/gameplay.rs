@@ -205,9 +205,12 @@ fn patrol_uses_eight_distinct_moves_before_repeating() {
     let mut remaining: Vec<_> = (0..8)
         .map(|i| (Id::Guard.spec().play)(i, e.feelings))
         .collect();
+    let mut patrols = 0_u16;
     while !remaining.is_empty() {
         let start = e.due;
         e.advance(c, start, 42);
+        assert!((1..=8).contains(&e.patrol_move));
+        patrols |= 1 << e.patrol_move;
         let index = remaining
             .iter()
             .position(|steps| steps[0] == (e.frame.index, (e.due - start) as u16))
@@ -219,6 +222,7 @@ fn patrol_uses_eight_distinct_moves_before_repeating() {
             assert_eq!((e.frame.index, e.due - at), (frame, u64::from(delay)));
         }
     }
+    assert_eq!(patrols, 0x1fe);
 }
 
 #[test]

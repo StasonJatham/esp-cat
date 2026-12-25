@@ -5,6 +5,14 @@ use crate::pet::{Feelings, Frame, Id, Steps, art::*};
 pub(super) struct Motion(u8);
 
 impl IdleScene {
+    pub fn motion_id(self) -> u8 {
+        if self.stage == 0 {
+            self.motion.0 & 7
+        } else {
+            8 + self.stage
+        }
+    }
+
     pub(in crate::pet) fn opening_steps(&self) -> Steps {
         if matches!(self.beat, Id::ReactCurious | Id::Latte) {
             return &[(0, 380), (1, 330), (2, 410), (3, 610)];

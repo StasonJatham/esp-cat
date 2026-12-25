@@ -79,3 +79,73 @@ fn santa_tassel_lags_while_the_brim_tracks_the_head() {
         }
     }
 }
+
+#[test]
+fn postures_are_distinct() {
+    use Posture::*;
+    let poses = [
+        Sit, Side, Back, Prone, BellyUp, Crouch, Stand, Stretch, Hide, Chin,
+    ];
+    let mut canvases = vec![];
+    for hat in [Hat::None, Hat::Santa] {
+        for kind in poses {
+            let mut pose = sitting(0);
+            pose.set_posture(kind);
+            pose.look.hat = hat;
+            let c = tabby::small(pose, 0, 0x151f33);
+            for prev in &canvases {
+                assert!(diff(prev, &c) > 40);
+            }
+            canvases.push(c);
+        }
+    }
+}
+#[test]
+fn posture_motion_keeps_both_wrist_anchors_and_live_pixels() {
+    use Posture::*;
+    let mut live = esp_cat::live::Painter::EMPTY;
+    for kind in [
+        Side, Back, Prone, BellyUp, Crouch, Stand, Stretch, Hide, Chin,
+    ] {
+        for f in 0..4 {
+            let mut pose = sitting(f);
+            pose.set_posture(kind);
+            pose.paw_l = f as i32;
+            pose.paw_r = 3 - f as i32;
+            pose.look.hat = Hat::Santa;
+            let hands = tabby::layer_canvas(pose, f, Layer::FrontProp);
+            if kind == Back {
+                for layer in [Layer::Face, Layer::Eyes, Layer::Mouth, Layer::FrontProp] {
+                    assert!(
+                        tabby::layer_canvas(pose, f, layer)
+                            .p
+                            .iter()
+                            .all(|&v| v == tabby::TRANSPARENT)
+                    );
+                }
+            } else {
+                for side in [-1, 1] {
+                    let (x, y) = pose.paw_anchor(side);
+                    assert_ne!(hands.p[(y * 48 + x) as usize], tabby::TRANSPARENT);
+                }
+            }
+            let hat = tabby::layer_canvas(pose, f, Layer::Hat);
+            for day in [true, false] {
+                live.draw(&pose, f, day);
+                assert_eq!(live.draw(&pose, f, day), 0);
+                let baked = tabby::small(pose, f, if day { PAPER } else { 0 });
+                for (i, &c) in baked.p.iter().enumerate() {
+                    if hat.p[i] != tabby::TRANSPARENT {
+                        assert_eq!(hat.p[i], c, "{kind:?} frame {f} hat obscured at {i}");
+                    }
+                    let rgb = (((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31)) as u16;
+                    assert_eq!(
+                        live.pixel(live.column(i % 48)[i / 48]),
+                        rgb.to_be(),
+                        "{kind:?} frame {f} pixel {i}"
+                    );
+                }
+            }
+        }
+    }
+}

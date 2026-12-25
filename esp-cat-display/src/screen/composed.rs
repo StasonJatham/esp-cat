@@ -11,11 +11,13 @@ pub struct LivePet {
     painter: Painter,
     bubble: BubbleState,
     lift: u8,
+    pendant: Option<u8>,
     active: bool,
+    gear: [u8; 3],
     day: bool,
 }
 
-fn sprite_area(rect: SlotRect) -> (usize, usize, usize) {
+pub(super) fn sprite_area(rect: SlotRect) -> (usize, usize, usize) {
     let h = rect.h.min(224).min(rect.w * 224 / 240);
     let w = h * 240 / 224;
     (rect.x + (rect.w - w) / 2, w, h)
@@ -26,7 +28,9 @@ impl LivePet {
         painter: Painter::EMPTY,
         bubble: BubbleState::none(),
         lift: 0,
+        pendant: None,
         active: false,
+        gear: [0; 3],
         day: false,
     };
 
@@ -75,6 +79,10 @@ impl LivePet {
         }
     }
 
+    pub fn visible_gear(&self) -> Option<[u8; 3]> {
+        self.active.then_some(self.gear)
+    }
+
     pub fn prepare(
         &mut self,
         view: &ViewState,
@@ -91,8 +99,9 @@ impl LivePet {
             Some(c) => {
                 let full = !self.active || self.bubble != c.bubble || self.day != view.day;
                 let previous_lift = self.lift;
+                let previous_lamp = self.pendant;
                 let mask = self.paint(view, c);
-                if full || previous_lift != self.lift {
+                if full || previous_lift != self.lift || previous_lamp != self.pendant {
                     u64::MAX
                 } else {
                     mask
@@ -153,6 +162,8 @@ impl LivePet {
         self.bubble = c.bubble;
         let mut pose = if let Some(scene) = c.idle_scene {
             scene.pose(view.frame, seasonal_hat(&view.data) != 0)
+        } else if let Some(gesture) = c.gesture {
+            gesture.pose(view.frame.index)
         } else {
             let mut pose = view.frame.id.pose(usize::from(view.frame.index));
             if view.frame.id == Id::Lunch {
@@ -169,13 +180,21 @@ impl LivePet {
                 _ => pose.look.hat = Hat::Party,
             }
         }
-        let target = c
-            .idle_scene
-            .filter(|scene| scene.beat == Id::ReactCurious)
-            .and_then(|_| view.displayed_room())
-            .and_then(|room| {
-                encounter::reach(room, &view.data, &mut pose, usize::from(view.frame.index))
-            });
+        let target = c.idle_scene.and_then(|scene| {
+            encounter::interact(
+                scene,
+                view.displayed_room(),
+                &view.data,
+                &mut pose,
+                usize::from(view.frame.index),
+            )
+        });
+        self.pendant = encounter::pendant(target);
+        self.gear = [
+            pose.look.hat as u8,
+            pose.look.glasses as u8,
+            pose.look.neck as u8,
+        ];
         let missing = (pose.look.hat.headroom() - pose.head_origin().1).max(0);
         let lift = if self.bubble == BubbleState::none() {
             missing.min(2)
@@ -186,7 +205,7 @@ impl LivePet {
         pose.head_dy += missing - lift;
         self.lift = lift as u8;
         let tick = c.elapsed_ms.saturating_mul(u32::from(c.speed_pct)) / 100;
-        let f = if c.idle_scene.is_some() {
+        let f = if c.idle_scene.is_some() || c.gesture.is_some() {
             usize::from(view.frame.index)
         } else {
             (tick / 120) as usize
@@ -236,6 +255,14 @@ impl LivePet {
             {
                 if room.theme.custom() {
                     scenes::backdrop(room, &view.data, view.frame, x, out);
+                } else if let Some(lamp) = self.pendant {
+                    let swing = (i32::from(lamp) - 39).clamp(-2, 2);
+                    room::background_with_draft(room, &view.data, x, out, swing);
+                    let u = (x - left) * 240 / w;
+                    if u / 5 == usize::from(lamp) {
+                        let top = rect.y + (rect.h - h) / 2;
+                        out[319 - top - 12..320 - (28 + 2 * swing) as usize].fill(rgb565(0x151932));
+                    }
                 } else {
                     room::background(room, &view.data, view.frame, x, out);
                 }

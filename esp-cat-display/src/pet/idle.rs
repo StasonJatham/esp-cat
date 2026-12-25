@@ -1,3 +1,5 @@
+mod adventure;
+pub use adventure::Story;
 mod gear;
 mod motion;
 mod story;
@@ -74,6 +76,9 @@ pub struct IdleScene {
     pub scarf: bool,
     motion: motion::Motion,
     pub beat: Id,
+    pub story: Story,
+    pub stage: u8,
+    pub variant: u8,
 }
 
 pub(super) fn bonus_glasses(id: Id, random: u32) -> Glasses {
@@ -94,13 +99,17 @@ pub(super) fn bonus_glasses(id: Id, random: u32) -> Glasses {
 impl IdleScene {
     fn new(id: Id, c: Context, random: u32, styles: &mut u16) -> Self {
         let gear = gear::Wardrobe::new(c);
+        let dish = (id == Id::Lunch).then(|| Dish::snack(c.hour, stream(random, 1)));
         Self {
+            story: Story::pick(id, c, dish, stream(random, 11)),
+            stage: 0,
+            variant: stream(random, 12) as u8,
             beat: if id == Id::ReactDrink && !(6..18).contains(&c.hour) {
                 Id::Latte
             } else {
                 id
             },
-            dish: (id == Id::Lunch).then(|| Dish::snack(c.hour, stream(random, 1))),
+            dish,
             hat: gear.hat(id, stream(random, 2)),
             glasses: gear.glasses(id, styles, stream(random, 3)),
             eyes: match stream(random, 4) % 4 {
@@ -115,7 +124,7 @@ impl IdleScene {
     }
 
     pub(super) fn compatible(self, c: Context) -> bool {
-        gear::Wardrobe::new(c).fits(self)
+        gear::Wardrobe::new(c).fits(self) && self.story.fits(c)
     }
 
     pub fn pose(self, frame: Frame, seasonal: bool) -> Pose {
@@ -132,6 +141,12 @@ impl IdleScene {
         }
         if let Some(dish) = self.dish {
             dish.serve(&mut p, f);
+            if self.story == Story::Supper && f == 15 {
+                p.paw_l = 6;
+                p.head_dx = -2;
+                p.head_dy = 1;
+                p.look.mouth = Mouth::Chew;
+            }
         } else {
             if pose.is_none() {
                 self.motion.apply(frame, &mut p);
@@ -143,7 +158,7 @@ impl IdleScene {
                 p.look.mouth = Mouth::Smile;
             }
         }
-        if p.eyes == Eyes::Open {
+        if p.eyes == Eyes::Open && self.stage == 0 {
             p.eyes = self.eyes;
         }
         if !seasonal {
@@ -161,9 +176,12 @@ impl Engine {
 
     pub fn display_composition(&self, now: u64) -> Option<Composition> {
         self.v2_composition(now).or_else(|| {
-            (self.frame.id == Id::Lunch || (self.idle.is_some() && self.frame.id != Id::Sleep))
+            (self.gesture().is_some()
+                || self.frame.id == Id::Lunch
+                || (self.idle.is_some() && self.frame.id != Id::Sleep))
                 .then(|| Composition {
                     idle_scene: self.idle,
+                    gesture: self.gesture(),
                     ..Composition::base()
                 })
         })

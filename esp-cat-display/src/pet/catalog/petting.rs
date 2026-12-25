@@ -2,7 +2,7 @@ use super::*;
 pub const SPEC: Clip = Clip {
     mode: Mode::Tap,
     priority: 90,
-    cooldown: 3000,
+    cooldown: 150,
     bubble: Bubble::Text("Schnurr ..."),
     play: |_, _| &[(1, 170), (2, 240), (3, 160), (2, 260), (1, 180), (0, 600)],
     ..DEFAULT

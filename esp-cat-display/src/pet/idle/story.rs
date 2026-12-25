@@ -43,6 +43,9 @@ impl IdleScene {
         if matches!(id, Id::Sleep | Id::Lunch) {
             return (id.spec().play)(random, feelings);
         }
+        if let Some(steps) = self.advance_story() {
+            return steps;
+        }
         self.beat = follow(self.beat, id, stream(random, 10), feelings, hour);
         self.motion = self.motion.next(stream(random, 6), self.beat != id);
         match self.beat {
@@ -57,6 +60,9 @@ impl IdleScene {
     }
 
     pub(in crate::pet) fn pause(self, random: u32) -> u32 {
+        if self.stage != 0 {
+            return 220 + random % 250;
+        }
         match self.beat {
             Id::Work | Id::Sleep | Id::Lunch => 1000 + random % 2001,
             Id::ReactRelaxed => 1400 + random % 2601,
@@ -65,6 +71,9 @@ impl IdleScene {
     }
 
     pub(super) fn story_pose(self, action: Id, f: usize) -> Option<Pose> {
+        if self.stage != 0 {
+            return Some(self.adventure_pose(f));
+        }
         Some(match self.beat {
             Id::ReactDrink => {
                 let mut p = Id::Work.pose([6, 7, 9, 0][f]);

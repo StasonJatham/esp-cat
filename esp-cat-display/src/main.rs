@@ -5,6 +5,7 @@ use embassy_executor::Spawner;
 use embassy_futures::select::{Either5, select5};
 use embassy_net::StackResources;
 use embassy_time::{Duration, Instant, with_timeout};
+use esp_cat::notice::Contact;
 use esp_cat::state::Data;
 use esp_cat::{animation, debug, display, info, pet, state};
 use esp_hal::{
@@ -69,6 +70,8 @@ async fn show_view(
     invert: bool,
     engine: &pet::Engine,
 ) -> bool {
+    dirty.patrol_move = engine.patrol_move;
+    dirty.requested = engine.reaction.is_some() || engine.v2.is_some();
     lcd.progress = net::ota::PROGRESS.lock(|p| *p);
     let frame = engine.frame;
     let mut view = *view;
@@ -208,17 +211,15 @@ async fn main(spawner: Spawner) -> ! {
     let mut last_tap = Instant::now();
     let mut poll_touch = Instant::now();
     let mut contact = esp_cat::notice::Touch::default();
+    let mut gestures = esp_cat::screen::Gestures::default();
     let mut last_clip = engine.frame.id;
     let mut observed = None;
     loop {
-        let (watching, showing, poll) = net::PRESENTATION.lock(|q| {
-            let panel = q.borrow();
-            (
-                panel.watching_touch(),
-                panel.showing(),
-                contact.needs_poll(&panel),
-            )
-        });
+        let poll = contact.needs_poll();
+        let showing = net::PRESENTATION.lock(|q| q.borrow().showing());
+        if showing || view.active || !view.online || lcd.progress.is_some() {
+            gestures.cancel();
+        }
         let event = select5(
             net::UPDATES.wait(),
             net::REACTIONS.wait(),
@@ -382,6 +383,7 @@ async fn main(spawner: Spawner) -> ! {
                         debug_show(now, &view, &engine, event_start);
                     }
                 } else {
+                    esp_cat::screen::activity::reject(animation::V2Reason::Priority);
                     #[cfg(feature = "debug-api")]
                     {
                         debug::reaction_rejected(animation::V2Reason::Priority);
@@ -422,7 +424,7 @@ async fn main(spawner: Spawner) -> ! {
                         }
                     }
                     animation::V2Outcome::Rejected(reason) => {
-                        let _ = reason;
+                        esp_cat::screen::activity::reject(reason);
                         #[cfg(feature = "debug-api")]
                         {
                             debug::reaction_rejected(reason);
@@ -436,38 +438,53 @@ async fn main(spawner: Spawner) -> ! {
                 #[cfg(feature = "debug-api")]
                 let event_start = Instant::now();
                 poll_touch = Instant::now() + Duration::from_millis(25);
-                if let Ok(b) = read(&mut touch) {
-                    let Some((x, y)) = contact.sample(b, watching) else {
+                let Ok(b) = read(&mut touch) else {
+                    gestures.cancel();
+                    contact = esp_cat::notice::Touch::default();
+                    continue;
+                };
+                let input = contact.sample(b);
+                if let Contact::Down(x, y) = input {
+                    if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
+                        gestures.cancel();
+                        last_tap = Instant::now();
+                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                         continue;
-                    };
-                    if watching {
-                        println!("LCD notice tap {} {}", y, 319 - x);
                     }
                     if last_tap.elapsed().as_millis() < 150 {
                         continue;
                     }
-                    if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
-                        last_tap = Instant::now();
-                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
-                    } else if state::theme_tap(x, y) {
+                    if !showing && state::theme_tap(x, y) {
+                        gestures.cancel();
                         last_tap = Instant::now();
                         invert = !invert;
                         info!("theme invert={}", invert);
                         show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                         #[cfg(feature = "debug-api")]
                         debug_show(Instant::now().as_millis(), &view, &engine, event_start);
-                    } else {
-                        let now = Instant::now().as_millis();
-                        if engine.touch(view.context(), now) {
-                            last_tap = Instant::now();
-                            debug!("pet touch");
-                            if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
-                                net::TAPS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                            }
-                            #[cfg(feature = "debug-api")]
-                            debug_show(now, &view, &engine, event_start);
-                        }
+                        continue;
                     }
+                }
+                let now = Instant::now().as_millis();
+                if lcd.progress.is_some()
+                    || net::PRESENTATION.lock(|q| q.borrow().showing())
+                    || !visitor::SLOT.try_lock().is_ok_and(|s| {
+                        s.until <= now && s.watch_until <= now && s.bell_until <= now
+                    })
+                {
+                    gestures.cancel();
+                    continue;
+                }
+                if let Some(response) = gestures.sample(input, &view, &engine, now)
+                    && engine.respond(view.context(), now, response)
+                {
+                    last_tap = Instant::now();
+                    debug!("pet touch");
+                    if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
+                        net::TAPS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    }
+                    #[cfg(feature = "debug-api")]
+                    debug_show(now, &view, &engine, event_start);
                 }
             }
         }

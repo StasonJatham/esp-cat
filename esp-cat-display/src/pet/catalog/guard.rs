@@ -82,6 +82,22 @@ fn uniform(s: &mut Stamp, f: usize) {
         ],
     );
     s(18, 31, 1, &["N111N", "N1N1N", "N111N"]);
+    if matches!(f, 5 | 6) {
+        let y = 25 - i32::from(f == 6);
+        s(
+            31,
+            y,
+            1,
+            &[
+                ".....NNNN....11.",
+                "NNNNNaba1N.11...",
+                "NvpvNcbb7N....11",
+                "NVVVNccb7N.11...",
+                "NNNNNNcc1N....11",
+                ".....NNNN.11....",
+            ],
+        );
+    }
     if f == 8 || f == 9 {
         let salute = f == 9;
         let y = if salute { 9 } else { 17 };
