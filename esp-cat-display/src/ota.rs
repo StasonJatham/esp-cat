@@ -1,5 +1,7 @@
+mod progress;
 use chacha20poly1305::{AeadInOut, ChaCha20Poly1305, KeyInit};
 use ed25519_dalek::{Signature, VerifyingKey};
+pub use progress::{Progress, Throughput};
 use sha2::{Digest, Sha256};
 
 pub const BLOCK: usize = 4096;

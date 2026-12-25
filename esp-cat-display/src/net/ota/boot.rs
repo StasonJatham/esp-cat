@@ -31,6 +31,7 @@ impl Device {
         let flash = FlashStorage::new(flash, Default::default()).ok()?;
         let mut result = Self::inspect(flash, wdt).ok()?;
         if result.trial {
+            super::progress(Some(esp_cat::ota::Progress::REBOOT));
             result
                 .wdt
                 .set_timeout(RwdtStage::Stage0, esp_hal::time::Duration::from_secs(120));

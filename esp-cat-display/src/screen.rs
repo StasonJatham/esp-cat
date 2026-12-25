@@ -408,4 +408,4 @@ fn sprite_dictionary_covers_both_themes_and_saves_flash() {
 }
 
 mod notice;
-pub use notice::notice_column;
+pub use notice::{UPDATE_LEFT, notice_column, update_column};

@@ -12,10 +12,20 @@ use sha2::{Digest, Sha256};
 mod boot;
 use super::{Request, body, send_json_body};
 pub(crate) use boot::Device;
+use esp_cat::ota::{Progress, Throughput};
 
 type Keys = (&'static [u8; 32], &'static [u8; 32]);
 include!(concat!(env!("OUT_DIR"), "/ota.rs"));
 static DISPLAY: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) static PROGRESS: super::Mutex<super::CriticalSectionRawMutex, Option<Progress>> =
+    super::Mutex::new(None);
+
+fn progress(value: Option<Progress>) {
+    if PROGRESS.lock(|p| core::mem::replace(p, value)) != value {
+        crate::visitor::CHANGED.signal(());
+    }
+}
 
 pub(crate) fn displayed(online: bool, meeting: bool) {
     DISPLAY.store(
@@ -60,8 +70,10 @@ pub(super) fn confirm(device: &mut Option<Device>) {
     if DISPLAY.load(Ordering::Relaxed) != 0
         && Instant::now().as_secs() >= 10
         && let Some(d) = device
+        && d.trial
     {
-        d.confirm()
+        d.confirm();
+        progress(None);
     }
 }
 
@@ -94,6 +106,9 @@ async fn install(
     take(sock, &mut prefix, &mut header).await?;
     let image = Image::parse(&header, length, public)?;
     let mut hash = Sha256::new();
+    let started = Instant::now();
+    let mut meter = Throughput::default();
+    progress(Some(meter.sample(0, 0, image.length())));
     for offset in (0..image.length()).step_by(BLOCK) {
         let n = (image.length() - offset).min(BLOCK);
         let mut tag = [0; 16];
@@ -102,6 +117,11 @@ async fn install(
         image.open(secret, offset, &mut device.buffer[..n], &tag)?;
         device.write(offset as u32, n)?;
         hash.update(&device.buffer[..n]);
+        progress(Some(meter.sample(
+            started.elapsed().as_millis(),
+            offset + n,
+            image.length(),
+        )));
         embassy_futures::yield_now().await;
     }
     image.verify(hash)?;
@@ -139,6 +159,7 @@ pub(super) async fn serve(
         .await
         .unwrap_or(Err(Failure::Invalid));
         body::clear(d.buffer);
+        progress(result.is_ok().then_some(Progress::REBOOT));
         result
     } else {
         Err(Failure::Conflict)

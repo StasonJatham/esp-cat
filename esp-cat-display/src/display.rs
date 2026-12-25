@@ -23,6 +23,7 @@ pub fn frame_buffer() -> Pixels {
 }
 
 pub struct Panel {
+    pub progress: Option<crate::ota::Progress>,
     pub pixels: Pixels,
     pub pet: &'static mut crate::screen::LivePet,
     pub bus: SpiDma<'static, Async>,
@@ -30,6 +31,7 @@ pub struct Panel {
     pub light: Output<'static>,
 }
 pub struct DirtyState {
+    progress: Option<crate::ota::Progress>,
     prev: Option<crate::screen::ViewState>,
     full: bool,
     overlay: (u32, u8, bool),
@@ -38,6 +40,7 @@ impl DirtyState {
     pub const fn new() -> Self {
         Self {
             prev: None,
+            progress: None,
             overlay: (0, 0, false),
             full: false,
         }
@@ -45,6 +48,7 @@ impl DirtyState {
     pub const fn full() -> Self {
         Self {
             prev: None,
+            progress: None,
             overlay: (0, 0, false),
             full: true,
         }
@@ -166,6 +170,14 @@ impl Panel {
                         }
                         if let Some((video, format)) = visitor {
                             layout.column(video, format, x, col, &mut cache[i]);
+                        }
+                    }
+                }
+                if let Some(update) = self.progress {
+                    let start = strip_index * crate::screen::STRIP_COLUMNS;
+                    if start >= crate::screen::UPDATE_LEFT {
+                        for (i, col) in strip.chunks_exact_mut(320).enumerate() {
+                            crate::screen::update_column(update, start + i, col);
                         }
                     }
                 }
@@ -306,6 +318,12 @@ impl Panel {
             ),
             None => crate::screen::DirtyColumns::all(),
         };
+        if state.progress != self.progress {
+            state.progress = self.progress;
+            for x in crate::screen::UPDATE_LEFT..474 {
+                dirty.set(x);
+            }
+        }
         let composed = self.pet.prepare(
             &next,
             composition.filter(|_| overlay.message.is_none()),

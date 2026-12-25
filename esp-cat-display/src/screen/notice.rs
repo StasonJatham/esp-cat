@@ -193,3 +193,87 @@ fn all_message_characters_have_ink() {
         assert_ne!(letter(c), [0; 7], "{c}");
     }
 }
+
+pub const UPDATE_LEFT: usize = 402;
+
+pub fn update_column(update: crate::ota::Progress, x: usize, col: &mut [u16]) {
+    if !(UPDATE_LEFT..474).contains(&x) {
+        return;
+    }
+    let percent = update.percent;
+    let mint = rgb565(0x7ce8c3);
+    let bottom = if update.seconds.is_some() { 55 } else { 37 };
+    block(col, x, (UPDATE_LEFT, 5, 474, bottom), mint);
+    block(
+        col,
+        x,
+        (UPDATE_LEFT + 1, 6, 473, bottom - 1),
+        rgb565(0x101c30),
+    );
+    if let Some(sec) = update.seconds {
+        let mut eta = [
+            b'~',
+            b'0' + (sec / 100) as u8,
+            b'0' + (sec / 10 % 10) as u8,
+            b'0' + (sec % 10) as u8,
+            b's',
+        ];
+        let skip = usize::from(sec < 100) + usize::from(sec < 10);
+        eta[skip] = b'~';
+        text(col, x, (409 + skip * 6, 35), &eta[skip..], mint);
+    }
+    let dx = x.abs_diff(413);
+    if dx <= 6 {
+        if dx <= 1 {
+            col[301..308].fill(mint);
+        }
+        let y = 320 - 21 + dx;
+        col[y - 2..y + 1].fill(mint);
+        col[293..295].fill(mint);
+    }
+    let digits = [b'1', b'0' + percent / 10 % 10, b'0' + percent % 10, b'%'];
+    let start = usize::from(percent < 100) + usize::from(percent < 10);
+    text(
+        col,
+        x,
+        (422 + start * 6, 12),
+        &digits[start..],
+        rgb565(0xfff4d9),
+    );
+    if (411..465).contains(&x) {
+        let filled = (54 * usize::from(percent)).div_ceil(100);
+        col[288..290].fill(if x < 411 + filled {
+            mint
+        } else {
+            rgb565(0x44556b)
+        });
+    }
+}
+
+#[test]
+fn firmware_badge_stays_in_corner_and_fills_from_left() {
+    use crate::ota::Progress;
+    for percent in [0, 1, 9, 10, 50, 99, 100] {
+        let mut filled = 0;
+        for x in 0..480 {
+            let mut col = [0; 320];
+            update_column(
+                Progress {
+                    percent,
+                    seconds: (1..100).contains(&percent).then_some(42),
+                },
+                x,
+                &mut col,
+            );
+            assert!(col[..265].iter().all(|&c| c == 0));
+            assert!(col[315..].iter().all(|&c| c == 0));
+            if !(402..474).contains(&x) {
+                assert_eq!(col, [0; 320]);
+            }
+            if (411..465).contains(&x) && col[288] == rgb565(0x7ce8c3) {
+                filled += 1;
+            }
+        }
+        assert_eq!(filled, (54 * usize::from(percent)).div_ceil(100));
+    }
+}

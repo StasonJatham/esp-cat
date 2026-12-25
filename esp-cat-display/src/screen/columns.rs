@@ -326,7 +326,7 @@ impl DirtyColumns {
         }
         dirty
     }
-    pub(super) fn set(&mut self, x: usize) {
+    pub(crate) fn set(&mut self, x: usize) {
         self.bits[x / 64] |= 1u64 << (x % 64);
     }
     pub fn is_dirty(&self, x: usize) -> bool {

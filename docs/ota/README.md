@@ -82,6 +82,13 @@ before selecting that slot. Only a strictly newer version is eligible.
 Acceptance of the upload is provisional. HA waits for the expected version,
 paired key and confirmation after reboot.
 
+During an update the upper-right badge shows the percentage written to the
+inactive slot. After two seconds, the estimated transfer time uses a smoothed
+rate of bytes received, written and read back. It excludes restart time.
+The badge reaches 100% after validation and activation and clears after boot
+confirmation or a rejected upload. The previously installed firmware must already support
+the badge to show transfer progress.
+
 The first boot must receive and display an HA snapshot before confirmation.
 A reset before confirmation rolls back on the next boot. The trial watchdog
 limits the wait for HA. If HA is offline, restore connectivity before retrying.

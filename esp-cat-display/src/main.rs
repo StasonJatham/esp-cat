@@ -69,6 +69,7 @@ async fn show_view(
     invert: bool,
     engine: &pet::Engine,
 ) -> bool {
+    lcd.progress = net::ota::PROGRESS.lock(|p| *p);
     let frame = engine.frame;
     let mut view = *view;
     if engine.v2.is_none() {
@@ -146,6 +147,7 @@ async fn main(spawner: Spawner) -> ! {
         static_cell::ConstStaticCell::new(esp_cat::screen::LivePet::EMPTY);
     let mut lcd = display::Panel {
         pet: PET.take(),
+        progress: None,
         pixels: display::frame_buffer(),
         bus: Spi::new(
             p.SPI2,
