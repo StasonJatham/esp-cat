@@ -13,7 +13,7 @@ from .protocol import (
 
 DOMAIN = "esp_cat"
 NAME = "ESP Cat Panel"
-VERSION = "2.25.2"
+VERSION = "2.25.3"
 CONFIG_ENTRY_VERSION = 2
 
 PLATFORMS: list[Platform] = [

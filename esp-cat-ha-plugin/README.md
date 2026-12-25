@@ -377,8 +377,10 @@ is off by default. HA checks the signed header, connected panel key ID, readines
 version and meeting state before upload. Dashboard pushes pause during upload.
 After reboot HA sends fresh data and checks the panel reports the new version
 and confirmed boot. A failed transfer requires a manual retry or a newly
-signed package, preventing repeated automatic reboot attempts. The panel
-verifies the encrypted image itself. The local HTTP status channel is not
+signed package, preventing repeated automatic reboot attempts.
+If a meeting starts during preparation before upload, HA restores the previous
+attempt record. The same package remains eligible at the next check after the meeting.
+The panel verifies the encrypted image itself. The local HTTP status channel is not
 authenticated by the panel to HA and is not remote attestation.
 
 ## Device controls

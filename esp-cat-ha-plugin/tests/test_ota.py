@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_component import async_update_entity
 
 from custom_components.esp_cat.api import PanelClient, PanelConnectionError, PanelResponseError
 from custom_components.esp_cat.config_schema import clean_entities
-from custom_components.esp_cat.ota import HEADER, MAX_IMAGE, read_release
+from custom_components.esp_cat.ota import HEADER, MAX_IMAGE, attempt_store, read_release
 from custom_components.esp_cat.update import SCAN_INTERVAL
 
 from .integration_support import _add_entry, _FakeRequestSession, _flat_options, _setup_with_push
@@ -187,3 +187,45 @@ async def test_auto_install_once_across_polls_and_reload(
         await hass.async_block_till_done()
         assert _state(hass, name).attributes["last_error"] == "manual_retry_required"
         upload.assert_awaited_once_with(payload)
+
+
+@pytest.mark.parametrize("prior", [False, True])
+async def test_meeting_during_attempt_save_defers_without_consuming_retry(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, prior: bool
+) -> None:
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    entry = await _add_entry(hass, options=_flat_options(firmware_auto_update=True))
+    key, payload = await hass.async_add_executor_job(_stage, tmp_path, entry.entry_id)
+    store = attempt_store(hass, entry.entry_id)
+    previous = {"signature": "older"} if prior else {}
+    if previous:
+        await store.async_save(previous)
+    hass.states.async_set("binary_sensor.meeting", "off")
+    status = AsyncMock(return_value=("0.17.0", True, True, key))
+
+    async def upload(data: bytes) -> None:
+        assert data == payload
+        status.return_value = ("0.17.1", True, True, key)
+
+    save = store.async_save
+
+    async def interrupt(record: dict[str, str]) -> None:
+        await save(record)
+        hass.states.async_set("binary_sensor.meeting", "on")
+
+    with (
+        patch("custom_components.esp_cat.update.attempt_store", return_value=store),
+        patch.object(PanelClient, "async_ota_status", status),
+        patch.object(PanelClient, "async_ota_install", AsyncMock(side_effect=upload)) as send,
+        patch.object(PanelClient, "async_push", AsyncMock()),
+        patch("custom_components.esp_cat.update.sleep", AsyncMock()),
+    ):
+        with patch.object(store, "async_save", interrupt):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done(wait_background_tasks=True)
+        send.assert_not_awaited()
+        assert (await store.async_load() or {}) == previous
+        hass.states.async_set("binary_sensor.meeting", "off")
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        send.assert_awaited_once_with(payload)

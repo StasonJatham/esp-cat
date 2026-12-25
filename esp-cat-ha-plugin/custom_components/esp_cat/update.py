@@ -135,7 +135,10 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
         try:
             await self.async_install_with_progress(self.latest_version, False)
         except HomeAssistantError:
-            pass
+            if self._error == "meeting":
+                self._error = None
+                self.async_write_ha_state()
+                return
         else:
             return
         _LOGGER.error("ESP Cat automatic firmware update failed (%s)", self._error)
@@ -184,10 +187,15 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
                 or not self.version_is_newer(version, current)
             ):
                 raise ValueError("panel_not_ready")
+            previous = await self._attempt.async_load()
             if self._meeting_blocked():
                 raise ValueError("meeting")
             await self._attempt.async_save({"signature": release.signature})
             if self._meeting_blocked():
+                if previous is None:
+                    await self._attempt.async_remove()
+                else:
+                    await self._attempt.async_save(previous)
                 raise ValueError("meeting")
             with contextlib.suppress(PanelConnectionError):
                 await client.async_ota_install(release.payload)
