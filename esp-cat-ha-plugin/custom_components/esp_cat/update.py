@@ -83,8 +83,15 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
             _LOGGER.error("ESP Cat firmware check failed (%s)", reason)
         self._error = reason
 
+    async def _status(self) -> tuple[str, bool, bool, str]:
+        try:
+            return await self._coordinator.client.async_ota_status()
+        except PanelConnectionError:
+            await sleep(0.35)
+            return await self._coordinator.client.async_ota_status()
+
     async def async_update(self) -> None:
-        if self.in_progress or not self._coordinator.connected:
+        if not self._coordinator.connected:
             return
         try:
             release = await self._read(False)
@@ -92,7 +99,10 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
                 self._attr_installed_version = self._attr_latest_version = None
                 self._signature = self._error = None
                 return
-            current, ready, confirmed, key = await self._coordinator.client.async_ota_status()
+            async with self._coordinator.transfer_lock:
+                if self.in_progress:
+                    return
+                current, ready, confirmed, key = await self._status()
             if key != release.key_id:
                 raise ValueError("wrong_key")
         except (OSError, ValueError, PanelError) as err:
@@ -166,7 +176,7 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
         ):
             raise ValueError("release_changed")
         async with coordinator.transfer_lock, client.ota_lock:
-            current, ready, confirmed, key = await client.async_ota_status()
+            current, ready, confirmed, key = await self._status()
             if (
                 not confirmed
                 or not ready
@@ -195,6 +205,7 @@ class PanelFirmware(ESPCatEntity, UpdateEntity):
                     if current == version and confirmed:
                         break
                 await sleep(3)
-        self._attr_installed_version = current
+        self._attr_installed_version = self._attr_latest_version = current
+        self._signature = release.signature
         self._error = None
         await coordinator.async_refresh_capabilities()

@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import async_update_entity
 
-from custom_components.esp_cat.api import PanelClient, PanelResponseError
+from custom_components.esp_cat.api import PanelClient, PanelConnectionError, PanelResponseError
 from custom_components.esp_cat.config_schema import clean_entities
 from custom_components.esp_cat.ota import HEADER, MAX_IMAGE, read_release
 
@@ -100,6 +100,13 @@ async def test_manual_install_after_rejection_and_boot_confirmation(
         assert name
         assert _state(hass, name).state == "on"
         assert not _state(hass, name).attributes["auto_update"]
+        status.side_effect = [PanelConnectionError("ClientConnectorError"), current]
+        with patch("custom_components.esp_cat.update.sleep", AsyncMock()) as pause:
+            await async_update_entity(hass, name)
+        pause.assert_awaited_once_with(0.35)
+        assert _state(hass, name).state == "on"
+        assert "last_error" not in _state(hass, name).attributes
+        status.side_effect = None
         upload = AsyncMock(side_effect=PanelResponseError("ota_install_500"))
         monkeypatch.setattr(coordinator.client, "async_ota_install", upload)
 
