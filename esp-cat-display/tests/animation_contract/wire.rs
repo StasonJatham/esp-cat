@@ -104,7 +104,7 @@ fn pipe_state_grammar_roundtrip_and_bounds() {
         state::parse_v2_state(&http.replace("text/plain", "application/json"), "k").unwrap_err(),
         animation::V2WireError::Malformed
     );
-    let mut bad_len = http.clone();
+    let mut bad_len = http;
     bad_len = bad_len.replace("Content-Length: ", "Content-Length: 1");
     assert_eq!(
         state::parse_v2_state(&bad_len, "k").unwrap_err(),
@@ -178,7 +178,18 @@ fn pipe_state_grammar_roundtrip_and_bounds() {
 
 #[test]
 fn application_response_json_and_status_mapping() {
-    let ok = response_json("happy", V2Outcome::Accepted);
+    assert_eq!(
+        response_json(&"x".repeat(192), V2Outcome::Accepted).as_bytes(),
+        br#"{"error":"response_too_large"}"#
+    );
+    assert!(!V2Outcome::Accepted.played());
+    let hidden = response_json("happy", V2Outcome::Accepted);
+    assert!(
+        std::str::from_utf8(hidden.as_bytes())
+            .unwrap()
+            .contains(r#""accepted":true,"played":false,"reason":"suppressed""#)
+    );
+    let ok = response_json("happy", V2Outcome::Played);
     assert_eq!(
         core::str::from_utf8(ok.as_bytes()).unwrap(),
         "{\"received\":true,\"accepted\":true,\"played\":true,\"reason\":\"started\",\"animation\":\"happy\",\"version\":2}"
@@ -186,6 +197,7 @@ fn application_response_json_and_status_mapping() {
     assert_eq!(V2Outcome::Accepted.status_code(), 200);
     let rejected = response_json("", V2Outcome::Rejected(V2Reason::Meeting));
     let s = core::str::from_utf8(rejected.as_bytes()).unwrap();
+    assert!(s.contains(r#""animation":null"#));
     assert!(s.contains("\"received\":true"));
     assert!(s.contains("\"accepted\":false"));
     assert!(s.contains("\"played\":false"));
@@ -214,5 +226,59 @@ fn application_response_json_and_status_mapping() {
     ] {
         assert!(!r.as_str().is_empty());
         assert!(response_json("x", V2Outcome::Rejected(r)).as_bytes().len() <= 192);
+    }
+}
+
+#[test]
+fn openapi_examples_match_firmware() {
+    let spec = include_str!(concat!(env!("OUT_DIR"), "/openapi.json"));
+    let page = include_str!(concat!(env!("OUT_DIR"), "/swagger.html"));
+    assert!(page.contains(spec));
+    assert!(page.contains("supportedSubmitMethods:[]"));
+    assert_eq!(spec.contains("\"/debug\""), cfg!(feature = "debug-api"));
+    for path in [
+        "/v2/caps",
+        "/v2/state",
+        "/v2/notify",
+        "/v2/watch",
+        "/v2/bell",
+        "/v2/bell/quiet",
+        "/v2/visitor",
+        "/logs",
+        "/react/",
+        "/v2/react/",
+        "/{temperature}",
+    ] {
+        assert!(spec.contains(&format!("\"{path}")), "{path}");
+    }
+    let body = spec
+        .split_once("\"/v2/state\":")
+        .unwrap()
+        .1
+        .split_once("\"example\":\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(body.len() <= 1024);
+    assert!(esp_cat::animation::parse_pipe_state(body).is_ok());
+}
+
+#[test]
+fn openapi_visitor_accepts_empty_or_hex_in_both_media_types() {
+    let spec = include_str!(concat!(env!("OUT_DIR"), "/openapi.json"));
+    let operation = spec.split_once(r#""/v2/visitor":"#).unwrap().1;
+    let body = operation.split_once(r#""responses":"#).unwrap().0;
+    assert!(body.contains(r#""required":false"#));
+    for media in ["application/octet-stream", "text/plain"] {
+        let schema = body
+            .split_once(media)
+            .unwrap()
+            .1
+            .split_once("},")
+            .unwrap()
+            .0;
+        assert!(schema.contains(r#""pattern":"^([0-9a-f]{64})?$""#));
     }
 }

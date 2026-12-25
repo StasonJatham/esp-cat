@@ -1,13 +1,13 @@
 input_boolean:
-  office_guard_mode:
+  buero_guard_mode:
     name: Büro Wachmodus
     icon: mdi:shield-account
 
 template:
   - binary_sensor:
       - name: "Büro Panel Internet"
-        unique_id: office_panel_internet
-        default_entity_id: binary_sensor.office_panel_internet
+        unique_id: buero_panel_internet
+        default_entity_id: binary_sensor.buero_panel_internet
         device_class: connectivity
         availability: >-
           {{ has_value('binary_sensor.1_1_1_1') and has_value('binary_sensor.8_8_8_8') }}
@@ -16,35 +16,49 @@ template:
         delay_off: "00:00:10"
   - binary_sensor:
       - name: "Büro Meeting aktiv"
-        unique_id: office_meeting_active
-        default_entity_id: binary_sensor.office_meeting_active
+        unique_id: buero_meeting_active
+        default_entity_id: binary_sensor.buero_meeting_active
         state: >-
-          {{ is_state('input_boolean.manual_meeting_mode', 'on')
-             or states('sensor.office_headset') in ['headset', 'hold'] }}
+          {{ is_state('input_boolean.kiosk_meeting_mode', 'on')
+             or states('sensor.buero_kopfhoerer') in ['headset', 'hold'] }}
         attributes:
           last_meeting_start: >-
-            {% set p = states('input_text.office_sessions').split(',') %}
+            {% set p = states('input_text.buero_panel_sitzungen').split(',') %}
             {{ p[3] | float(0) if p | length == 6 else 0 }}
           last_meeting_end: >-
-            {% set p = states('input_text.office_sessions').split(',') %}
+            {% set p = states('input_text.buero_panel_sitzungen').split(',') %}
             {{ p[4] | float(0) if p | length == 6 else 0 }}
   - binary_sensor:
       - name: "Büro Guard aktiv"
-        unique_id: office_guard_active
-        default_entity_id: binary_sensor.office_guard_active
+        unique_id: buero_guard_active
+        default_entity_id: binary_sensor.buero_guard_active
         state: >-
-          {{ is_state('sensor.office_presence', 'empty')
-             or is_state('input_boolean.office_guard_mode', 'on') }}
+          {{ is_state('sensor.buero_raumstatus', 'empty')
+             or is_state('input_boolean.buero_guard_mode', 'on') }}
+      - name: "ESP Cat Wachkatze"
+        unique_id: esp_cat_wachkatze
+        default_entity_id: binary_sensor.esp_cat_wachkatze
+        state: >-
+          {% set active = states.binary_sensor.buero_guard_active %}
+          {% if is_state('binary_sensor.buero_guard_active', 'on') %}
+            {% set start = as_timestamp(active.last_changed) // 60 %}
+            {% set minutes = (as_timestamp(now()) // 60 - start) | int %}
+            {% set seed = ('esp-cat-' ~ start ~ '-' ~ (minutes // 8)) | sha256 %}
+            {% set pause = 1 + (seed | first | int(0, 16)) % 2 %}
+            {{ (minutes % 8) // 2 != pause }}
+          {% else %}
+            {{ false }}
+          {% endif %}
   - binary_sensor:
       - name: "Büro Fenster öffnen empfohlen"
-        unique_id: office_window_open_recommended
-        default_entity_id: binary_sensor.office_window_open_recommended
+        unique_id: buero_window_open_recommended
+        default_entity_id: binary_sensor.buero_window_open_recommended
         state: >-
-          {{ state_attr('sensor.ventilation_advice', 'color') in ['orange', 'red'] }}
+          {{ state_attr('sensor.lueftung_buero_empfehlung', 'color') in ['orange', 'red'] }}
   - sensor:
       - name: "Büro Panel Holiday"
-        unique_id: office_panel_holiday
-        default_entity_id: sensor.office_panel_holiday
+        unique_id: buero_panel_holiday
+        default_entity_id: sensor.buero_panel_holiday
         state: >-
           {% set today = now() %}
           {% set calendar = {
@@ -240,8 +254,8 @@ template:
           {% set options = calendar.get(today.year, {}).get(today.month * 100 + today.day, '') %}
           {{ outfits[options[today.hour % (options | length)]] if options else 'off' }}
       - name: "Büro Panel Wetter"
-        unique_id: office_panel_weather
-        default_entity_id: sensor.office_panel_weather
+        unique_id: buero_panel_weather
+        default_entity_id: sensor.buero_panel_weather
         availability: "{{ has_value('weather.home') }}"
         state: >-
           {% set source = 'weather.home' %}
@@ -261,8 +275,8 @@ template:
             clear-night
           {% endif %}
       - name: "Büro Panel WAN Download"
-        unique_id: office_panel_wan_down
-        default_entity_id: sensor.office_panel_wan_down
+        unique_id: buero_panel_wan_down
+        default_entity_id: sensor.buero_panel_wan_down
         unit_of_measurement: Mbit/s
         state_class: measurement
         state: >-
@@ -272,8 +286,8 @@ template:
                 and (now() - states.sensor.speedtest_download.last_reported).total_seconds() < 7200
              else 'unknown' }}
       - name: "Büro Panel WAN Upload"
-        unique_id: office_panel_wan_up
-        default_entity_id: sensor.office_panel_wan_up
+        unique_id: buero_panel_wan_up
+        default_entity_id: sensor.buero_panel_wan_up
         unit_of_measurement: Mbit/s
         state_class: measurement
         state: >-
@@ -284,110 +298,123 @@ template:
              else 'unknown' }}
   - binary_sensor:
       - name: "Büro lange offen"
-        unique_id: office_panel_door_alert
-        default_entity_id: binary_sensor.office_panel_door_alert
-        state: "{{ is_state('binary_sensor.front_door', 'on') }}"
+        unique_id: buero_panel_door_alert
+        default_entity_id: binary_sensor.buero_panel_door_alert
+        state: "{{ is_state('binary_sensor.tuer_eingang_oeffnung', 'on') }}"
         delay_on: "00:10:00"
       - name: "Büro kalt"
-        unique_id: office_panel_cold
-        default_entity_id: binary_sensor.office_panel_cold
-        state: "{{ states('sensor.indoor_temperature') | float(20) < 19 }}"
+        unique_id: buero_panel_cold
+        default_entity_id: binary_sensor.buero_panel_cold
+        state: "{{ states('sensor.temperatur_wohnung') | float(20) < 19 }}"
       - name: "Büro heiß"
-        unique_id: office_panel_hot
-        default_entity_id: binary_sensor.office_panel_hot
-        state: "{{ states('sensor.office_temperature') | float(20) >= 26 }}"
+        unique_id: buero_panel_hot
+        default_entity_id: binary_sensor.buero_panel_hot
+        state: "{{ states('sensor.raumklima_buero_temperatur') | float(20) >= 26 }}"
       - name: "Büro Regen"
-        unique_id: office_panel_rain
-        default_entity_id: binary_sensor.office_panel_rain
+        unique_id: buero_panel_rain
+        default_entity_id: binary_sensor.buero_panel_rain
         state: "{{ states('weather.home') in ['rainy','pouring','lightning-rainy','snowy-rainy','hail'] }}"
   - triggers:
       - trigger: state
-        entity_id: binary_sensor.office_meeting_active
+        entity_id: binary_sensor.buero_meeting_active
         from: "on"
         to: "off"
     sensor:
       - name: "Büro letzte Sitzung"
-        unique_id: office_meeting_completed
-        default_entity_id: sensor.office_meeting_completed
+        unique_id: buero_meeting_completed
+        default_entity_id: sensor.buero_meeting_completed
         state: "{{ as_timestamp(trigger.to_state.last_changed) }}"
         attributes:
           start: "{{ as_timestamp(trigger.from_state.last_changed) }}"
   - triggers:
       - trigger: state
-        entity_id: binary_sensor.office_meeting_active
+        entity_id: binary_sensor.buero_meeting_active
       - trigger: time_pattern
         seconds: "/5"
     conditions:
       - condition: template
         value_template: >-
-          {{ trigger.platform == 'state' or is_state('binary_sensor.office_meeting_active', 'on')
-             or not is_state('sensor.office_meeting_elapsed', '0') }}
+          {{ trigger.platform == 'state' or is_state('binary_sensor.buero_meeting_active', 'on')
+             or not is_state('sensor.buero_meeting_elapsed', '0') }}
     sensor:
       - name: "Büro laufendes Meeting"
-        unique_id: office_meeting_elapsed
-        default_entity_id: sensor.office_meeting_elapsed
+        unique_id: buero_meeting_elapsed
+        default_entity_id: sensor.buero_meeting_elapsed
         unit_of_measurement: s
         state: >-
-          {{ (as_timestamp(now()) - as_timestamp(states.binary_sensor.office_meeting_active.last_changed)) | int
-             if is_state('binary_sensor.office_meeting_active','on') else 0 }}
+          {{ (as_timestamp(now()) - as_timestamp(states.binary_sensor.buero_meeting_active.last_changed)) | int
+             if is_state('binary_sensor.buero_meeting_active','on') else 0 }}
   - sensor:
       - name: "Büro Meeting zuletzt von"
-        unique_id: office_meeting_last_start
-        default_entity_id: sensor.office_meeting_last_start
+        unique_id: buero_meeting_last_start
+        default_entity_id: sensor.buero_meeting_last_start
         state: >-
-          {% set legacy = state_attr('binary_sensor.office_meeting_active','last_meeting_start') | float(0) %}
-          {% set latest = state_attr('sensor.office_meeting_completed','start') | float(0) %}
+          {% set legacy = state_attr('binary_sensor.buero_meeting_active','last_meeting_start') | float(0) %}
+          {% set latest = state_attr('sensor.buero_meeting_completed','start') | float(0) %}
           {% set start = [latest,legacy] | max %}
           {{ start if as_timestamp(now()) - start <= 691200 else 'unknown' }}
       - name: "Büro Meeting zuletzt bis"
-        unique_id: office_meeting_last_end
-        default_entity_id: sensor.office_meeting_last_end
+        unique_id: buero_meeting_last_end
+        default_entity_id: sensor.buero_meeting_last_end
         state: >-
-          {% set legacy = state_attr('binary_sensor.office_meeting_active','last_meeting_end') | float(0) %}
-          {% set old_start = state_attr('binary_sensor.office_meeting_active','last_meeting_start') | float(0) %}
-          {% set new_start = state_attr('sensor.office_meeting_completed','start') | float(0) %}
-          {{ states('sensor.office_meeting_completed') | float(0) if new_start > old_start else legacy }}
+          {% set legacy = state_attr('binary_sensor.buero_meeting_active','last_meeting_end') | float(0) %}
+          {% set old_start = state_attr('binary_sensor.buero_meeting_active','last_meeting_start') | float(0) %}
+          {% set new_start = state_attr('sensor.buero_meeting_completed','start') | float(0) %}
+          {{ states('sensor.buero_meeting_completed') | float(0) if new_start > old_start else legacy }}
       - name: "Büro Meetings heute"
-        unique_id: office_meeting_minutes
-        default_entity_id: sensor.office_meeting_minutes
+        unique_id: buero_meeting_minutes
+        default_entity_id: sensor.buero_meeting_minutes
         unit_of_measurement: min
-        availability: "{{ is_number(states('sensor.office_meeting_hours')) }}"
-        state: "{{ (states('sensor.office_meeting_hours') | float(0) * 60) | round(0) }}"
+        availability: "{{ is_number(states('sensor.buero_meeting_hours')) }}"
+        state: "{{ (states('sensor.buero_meeting_hours') | float(0) * 60) | round(0) }}"
   - triggers:
       - trigger: state
-        entity_id: sensor.coffee_program
+        entity_id: sensor.kaffeevollautomat_aktives_programm
     conditions:
       - condition: template
-        value_template: "{{ trigger.to_state is not none and trigger.to_state.state | lower in ['espresso','latte macchiato','latte','coffee','kaffee'] }}"
+        value_template: "{{ trigger.to_state is not none and trigger.to_state.state | lower not in ['unknown','unavailable','none','off','idle',''] }}"
     sensor:
       - name: "Büro Kaffeeprogramm"
-        unique_id: office_drink_program
-        default_entity_id: sensor.office_drink_program
+        unique_id: buero_drink_program
+        default_entity_id: sensor.buero_drink_program
         state: >-
           {% set p = trigger.to_state.state | lower %}
-          {{ 'espresso' if p == 'espresso' else 'latte_macchiato' if p.startswith('latte') else 'coffee' }}
+          {% if p in ['latte macchiato', 'xl latte macchiato', 'latte', 'caffe latte', 'caffè latte',
+                      'cappuccino', 'xl cappuccino', 'flat white', 'espresso macchiato', 'cold brew macchiato',
+                      'babyccino', 'milk froth', 'warm milk', 'milchkaffee', 'cafe au lait', 'cafe con leche',
+                      'cafe cortado', 'cortado', 'galao', 'garoto', 'grosser brauner', 'kleiner brauner',
+                      'koffie verkeerd', 'verlaengerter braun', 'wiener melange'] %}
+            latte_macchiato
+          {% elif p in ['espresso', 'espresso doppio', 'doppio', 'ristretto'] %}
+            espresso
+          {% elif p in ['coffee', 'kaffee', 'xl coffee', 'coffee pot', 'caffe grande', 'americano',
+                        'xl americano', 'cold brew', 'black eye', 'dead eye', 'red eye', 'slow brew', 'verlaengerter'] %}
+            coffee
+          {% else %}
+            off
+          {% endif %}
   - triggers:
       - trigger: state
-        entity_id: binary_sensor.coffee_done
+        entity_id: binary_sensor.kaffeevollautomat_programme_finished
         from: "off"
         to: "on"
     sensor:
       - name: "Büro Kaffee fertig"
-        unique_id: office_drink_finished
-        default_entity_id: sensor.office_drink_finished
+        unique_id: buero_drink_finished
+        default_entity_id: sensor.buero_drink_finished
         state: "{{ as_timestamp(trigger.to_state.last_changed) }}"
         attributes:
-          drink: "{{ states('sensor.office_drink_program') if has_value('sensor.office_drink_program') else 'coffee' }}"
+          drink: "{{ states('sensor.buero_drink_program') if has_value('sensor.buero_drink_program') else 'off' }}"
   - sensor:
       - name: "Büro Getränk"
-        unique_id: office_panel_drink
-        default_entity_id: sensor.office_panel_drink
+        unique_id: buero_panel_drink
+        default_entity_id: sensor.buero_panel_drink
         state: >-
-          {% set age = as_timestamp(now()) - states('sensor.office_drink_finished') | float(0) %}
-          {{ state_attr('sensor.office_drink_finished','drink') if 0 <= age < 600 else 'off' }}
+          {% set age = as_timestamp(now()) - states('sensor.buero_drink_finished') | float(0) %}
+          {{ state_attr('sensor.buero_drink_finished','drink') if 0 <= age < 600 else 'off' }}
       - name: "Büro Aktienauswahl"
-        unique_id: office_stock_slot
-        default_entity_id: sensor.office_stock_slot
+        unique_id: buero_stock_slot
+        default_entity_id: sensor.buero_stock_slot
         state: >-
           {% set ns = namespace(slots=[]) %}
           {% for id in ['sensor.stock_one','sensor.stock_two','sensor.stock_three','sensor.stock_four'] %}
@@ -401,29 +428,29 @@ template:
         attributes:
           sources: "{{ ['sensor.stock_one','sensor.stock_two','sensor.stock_three','sensor.stock_four'] }}"
       - name: "Büro Aktienkurs"
-        unique_id: office_stock_price
-        default_entity_id: sensor.office_stock_price
+        unique_id: buero_stock_price
+        default_entity_id: sensor.buero_stock_price
         unit_of_measurement: EUR
         state: >-
-          {% set slot = states('sensor.office_stock_slot') | int(-1) %}
-          {{ states(state_attr('sensor.office_stock_slot','sources')[slot]) if 0 <= slot < 4 else none }}
+          {% set slot = states('sensor.buero_stock_slot') | int(-1) %}
+          {{ states(state_attr('sensor.buero_stock_slot','sources')[slot]) if 0 <= slot < 4 else none }}
         attributes:
           symbol: >-
-            {% set slot = states('sensor.office_stock_slot') | int(-1) %}
+            {% set slot = states('sensor.buero_stock_slot') | int(-1) %}
             {{ ['World IT','Realty Income','S&P 500','NVIDIA'][slot] if 0 <= slot < 4 else '' }}
       - name: "Büro Kursänderung"
-        unique_id: office_stock_change
-        default_entity_id: sensor.office_stock_change
+        unique_id: buero_stock_change
+        default_entity_id: sensor.buero_stock_change
         unit_of_measurement: "%"
         state: >-
-          {% set slot = states('sensor.office_stock_slot') | int(-1) %}
-          {{ state_attr(state_attr('sensor.office_stock_slot','sources')[slot],'change_pct') if 0 <= slot < 4 else none }}
+          {% set slot = states('sensor.buero_stock_slot') | int(-1) %}
+          {{ state_attr(state_attr('sensor.buero_stock_slot','sources')[slot],'change_pct') if 0 <= slot < 4 else none }}
 
 sensor:
   - platform: history_stats
     name: Buero Meeting Hours
-    unique_id: office_meeting_hours
-    entity_id: binary_sensor.office_meeting_active
+    unique_id: buero_meeting_hours
+    entity_id: binary_sensor.buero_meeting_active
     state: "on"
     type: time
     start: "{{ today_at() }}"

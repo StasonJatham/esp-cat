@@ -101,6 +101,12 @@ class DefaultProfileTests(unittest.TestCase):
         assert_segment_contract(self, segment)
         self.assertEqual(compile_widget_segment(legacy_config(), snapshot, now=NOW), segment)
 
+    def test_malformed_slot_numbers_are_ignored(self) -> None:
+        for slot in ("²", "9" * 5000):
+            with self.subTest(slot=slot[:4]):
+                config = {"panel_widgets": {slot: {"type": "sensor"}}}
+                self.assertEqual(clean_widgets_settings(config), clean_widgets_settings({}))
+
     def test_clean_defaults_and_legacy_widget_keys(self) -> None:
         cleaned = clean_widgets_settings({})
         self.assertEqual(cleaned, default_profile())
@@ -313,6 +319,34 @@ class FormatTests(unittest.TestCase):
                 self.assertIn(
                     f"{i}={token}", format_widget_segment(config, {"sensor.example": "7"}, now=NOW)
                 )
+
+    def test_prepared_widgets_follow_live_values_and_negotiated_limits(self) -> None:
+        config = profile_config(**{"2": {"type": "wifi_rssi", "text": "BUERO"}})
+        config.update(
+            latency_entity="sensor.ping", wan_down_entity="sensor.d", wan_up_entity="sensor.u"
+        )
+        profile = clean_widgets_settings(config)
+        for latency, caps in (("9", None), ("unknown", {"widget_types": ["sensor"]}), ("2", None)):
+            snapshot = {"sensor.ping": latency, "sensor.d": "300", "sensor.u": "50"}
+            self.assertEqual(
+                format_widget_segment(config, snapshot, NOW, caps, profile=profile),
+                format_widget_segment(config, snapshot, NOW, caps),
+            )
+            self.assertEqual(profile, clean_widgets_settings(config))
+
+    def test_internet_latency(self) -> None:
+        config = profile_config()
+        config.update(
+            latency_entity="sensor.ping", wan_down_entity="sensor.d", wan_up_entity="sensor.u"
+        )
+        snapshot = {"sensor.d": "304.8", "sensor.u": "136.5", "sensor.ping": "8.238"}
+        self.assertIn(
+            "7=calendar:N_305_137_8,8=calendar:WIDE", format_widget_segment(config, snapshot)
+        )
+        snapshot["sensor.ping"] = "unavailable"
+        self.assertIn("N_305_137_--", format_widget_segment(config, snapshot))
+        config["panel_widgets"]["8"]["label"] = "CUSTOM"
+        self.assertNotIn("calendar:N_", format_widget_segment(config, snapshot))
 
     def test_weather_header(self) -> None:
         slot = {"type": "weather", "text": "Berlin", "entity_id": "weather.home"}

@@ -1,17 +1,20 @@
 use super::*;
 
 pub const SPEC: Clip = Clip {
+    frames: 8,
     trigger: |c, _| c.has(Context::FROST),
     ..WEATHER
 };
 
 pub fn pose(f: usize) -> Pose {
+    let seasonal = f >= 4;
+    let f = f % 4;
     Pose {
         paint: frost,
         eyes: if f == 1 { Eyes::Closed } else { Eyes::Half },
         head_dx: if f == 1 { -1 } else { 0 },
         look: CatLook {
-            hat: Hat::Beanie,
+            hat: if seasonal { Hat::None } else { Hat::Beanie },
             ..CatLook::DEFAULT
         },
         ..sitting(0)
@@ -19,6 +22,7 @@ pub fn pose(f: usize) -> Pose {
 }
 
 fn frost(s: &mut Stamp, f: usize) {
+    let f = f % 4;
     jacket(s, "G", "V");
     s(
         8,

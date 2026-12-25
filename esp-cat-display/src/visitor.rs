@@ -11,21 +11,37 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, s
 
 pub static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 pub static SLOT: Mutex<CriticalSectionRawMutex, Slot> = Mutex::new(Slot {
+    pending: false,
     format: Format::Original,
     pixels: [0; FRAME_BYTES],
     until: 0,
     watch_until: 0,
+    quiet_until: 0,
+    bell_until: 0,
 });
 
 pub struct Slot {
+    pub pending: bool,
     pub format: Format,
     pub pixels: [u8; FRAME_BYTES],
     pub until: u64,
     pub watch_until: u64,
+    pub quiet_until: u64,
+    pub bell_until: u64,
 }
 
-pub async fn watch() {
-    SLOT.lock().await.watch_until = Instant::now().as_millis() + 10_000;
+pub async fn watch(path: &str) {
+    let mut slot = SLOT.lock().await;
+    let now = Instant::now().as_millis();
+    if path == "/v2/bell/quiet" {
+        slot.quiet_until = now + esp_cat::screen::Bell::DURATION;
+    } else {
+        slot.watch_until = now + 10_000;
+        if path == "/v2/bell" {
+            slot.bell_until = slot.watch_until;
+        }
+    }
+    drop(slot);
     CHANGED.signal(());
 }
 
@@ -126,14 +142,15 @@ impl Queue<'_> {
         self.start = 0;
     }
 
-    async fn fill(&mut self, sock: &mut TcpSocket<'_>, deadline: Instant) -> bool {
+    async fn fill(&mut self, sock: &mut TcpSocket<'_>, deadline: Instant, format: Format) -> bool {
         if self.buf.len() - self.used < 1460 && self.start > 0 {
             self.compact();
         }
         while self.used < self.buf.len() && Instant::now() < deadline {
             let wait = deadline.saturating_duration_since(Instant::now());
             match with_timeout(wait, sock.read(&mut self.buf[self.used..])).await {
-                Ok(Ok(n)) if n > 0 => self.used += n,
+                Ok(Ok(0)) => return format.buffered_at_eof(self.pending()),
+                Ok(Ok(n)) => self.used += n,
                 Err(_) => break,
                 _ => return false,
             }
@@ -166,7 +183,7 @@ async fn frame(
 ) -> Option<()> {
     let delta = matches!(format, Format::DeltaLive | Format::DeltaReplay);
     let dst = &mut incoming[..format.bytes()];
-    if !queue.fill(sock, earliest).await {
+    if !queue.fill(sock, earliest, format).await {
         return None;
     }
     let bytes = if delta {
@@ -200,6 +217,7 @@ async fn frame(
     } else {
         pixels.copy_from_slice(dst);
     }
+    slot.pending = true;
     slot.format = format;
     slot.until = Instant::now().as_millis() + STALE_MS;
     PRESENTED.reset();

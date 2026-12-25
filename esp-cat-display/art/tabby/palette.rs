@@ -1,4 +1,4 @@
-use crate::Color;
+use super::Color;
 use crate::pet::art::{Fur, Outline};
 
 pub(super) fn outline_color(o: Outline) -> Color {

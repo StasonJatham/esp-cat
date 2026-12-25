@@ -142,11 +142,6 @@ fn sat_add(counter: &AtomicU32, value: u32) {
     }
 }
 
-fn spi_add(strips: u32, bytes: u32) {
-    sat_add(&SPI_STRIPS, strips);
-    sat_add(&SPI_BYTES, bytes);
-}
-
 fn bump_max(counter: &AtomicU32, value: u32) {
     let mut current = counter.load(Relaxed);
     while value > current {
@@ -206,23 +201,26 @@ pub fn record_state_post_failed(status: u16) {
     STATE_POSTS.fetch_add(1, Relaxed);
 }
 
-pub fn record_render(duration_us: u32, event_us: Option<u32>, full: bool) {
-    RENDER_CYCLES.fetch_add(1, Relaxed);
+pub fn record_render(duration_us: u32, strips: usize) {
+    sat_add(&RENDER_CYCLES, 1);
     RENDER_LAST_US.store(duration_us, Relaxed);
     bump_max(&RENDER_MAX_US, duration_us);
-    FULL_UPDATES.fetch_add(1, Relaxed);
-    if !full {
-        DIRTY_UPDATES.fetch_add(1, Relaxed);
+    if strips == crate::screen::FRAME_STRIPS {
+        sat_add(&FULL_UPDATES, 1);
+    } else {
+        sat_add(&DIRTY_UPDATES, 1);
     }
-    spi_add(80, 480 * 320 * 2);
-    if let Some(ev) = event_us {
-        EVENT_LAST_US.store(ev, Relaxed);
-        bump_max(&EVENT_MAX_US, ev);
-    }
+    SPI_STRIPS.store(strips as u32, Relaxed);
+    SPI_BYTES.store((strips * crate::screen::STRIP_BYTES) as u32, Relaxed);
+}
+
+pub fn record_event(event_us: u32) {
+    EVENT_LAST_US.store(event_us, Relaxed);
+    bump_max(&EVENT_MAX_US, event_us);
 }
 
 pub fn record_skipped_redraw() {
-    SKIPPED_REDRAWS.fetch_add(1, Relaxed);
+    sat_add(&SKIPPED_REDRAWS, 1);
 }
 
 pub fn reaction_received() {
@@ -437,41 +435,33 @@ fn write_network(buf: &mut Buf<1024>) -> Result<(), core::fmt::Error> {
 
 pub fn render(section: Section) -> Buf<1024> {
     let mut buf = Buf::<1024>::new();
-    let _ = write!(&mut buf, "{{\"section\":\"{}\"", section.as_str());
-    match section {
-        Section::All => {
-            let _ = buf.try_push_str(",\"identity\":");
-            let _ = write_identity(&mut buf, true);
-            let _ = buf.try_push_str(",\"runtime\":");
-            let _ = write_runtime(&mut buf, true);
-            let _ = buf.try_push_str(",\"display\":");
-            let _ = write_display(&mut buf, true);
-            let _ = buf.try_push_str(",\"reactions\":");
-            let _ = write_reactions(&mut buf, true);
-            let _ = buf.try_push_str(",\"network\":");
-            let _ = write_network(&mut buf);
-        }
-        Section::Identity => {
-            let _ = buf.try_push_str(",\"identity\":");
-            let _ = write_identity(&mut buf, true);
-        }
-        Section::Runtime => {
-            let _ = buf.try_push_str(",\"runtime\":");
-            let _ = write_runtime(&mut buf, true);
-        }
-        Section::Display => {
-            let _ = buf.try_push_str(",\"display\":");
-            let _ = write_display(&mut buf, true);
-        }
-        Section::Reactions => {
-            let _ = buf.try_push_str(",\"reactions\":");
-            let _ = write_reactions(&mut buf, true);
-        }
-        Section::Network => {
-            let _ = buf.try_push_str(",\"network\":");
-            let _ = write_network(&mut buf);
-        }
+    if write_section(&mut buf, section).is_err() {
+        return Buf::overflow();
     }
-    let _ = buf.try_push_str("}");
     buf
+}
+
+fn write_section(buf: &mut Buf<1024>, section: Section) -> core::fmt::Result {
+    write!(buf, "{{\"section\":\"{}\"", section.as_str())?;
+    if matches!(section, Section::All | Section::Identity) {
+        buf.try_push_str(",\"identity\":")?;
+        write_identity(buf, true)?;
+    }
+    if matches!(section, Section::All | Section::Runtime) {
+        buf.try_push_str(",\"runtime\":")?;
+        write_runtime(buf, true)?;
+    }
+    if matches!(section, Section::All | Section::Display) {
+        buf.try_push_str(",\"display\":")?;
+        write_display(buf, true)?;
+    }
+    if matches!(section, Section::All | Section::Reactions) {
+        buf.try_push_str(",\"reactions\":")?;
+        write_reactions(buf, true)?;
+    }
+    if matches!(section, Section::All | Section::Network) {
+        buf.try_push_str(",\"network\":")?;
+        write_network(buf)?;
+    }
+    buf.try_push_str("}")
 }

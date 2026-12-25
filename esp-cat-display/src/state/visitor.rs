@@ -10,7 +10,7 @@ pub fn visitor_length(head: &str) -> Option<usize> {
     let mut lines = head.lines();
     let max = match lines.next()? {
         "POST /v2/visitor HTTP/1.1" => TOKEN_BYTES,
-        "POST /v2/watch HTTP/1.1" => 0,
+        "POST /v2/watch HTTP/1.1" | "POST /v2/bell HTTP/1.1" | "POST /v2/bell/quiet HTTP/1.1" => 0,
         _ => return None,
     };
     let mut size = None;
@@ -48,6 +48,13 @@ impl Format {
             Self::Original => (240, 216),
             Self::Compact | Self::DeltaLive => (160, 144),
             Self::Replay | Self::DeltaReplay => (192, 128),
+        }
+    }
+
+    pub fn buffered_at_eof(self, pending: &[u8]) -> bool {
+        match self {
+            Self::DeltaLive | Self::DeltaReplay => queued_frames(pending) > 0,
+            _ => pending.len() >= self.bytes(),
         }
     }
 
@@ -153,10 +160,11 @@ pub fn queued_frames(mut pending: &[u8]) -> usize {
 
 pub fn replay_interval(ready: usize) -> u64 {
     match ready {
-        0..=2 => 205,
-        3..=6 => 185,
-        7..=10 => 174,
-        11..=13 => 167,
+        0..=2 => 230,
+        3..=6 => 210,
+        7..=10 => 190,
+        11..=12 => 176,
+        13 => 167,
         _ => 160,
     }
 }
@@ -166,11 +174,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn replay_reserve_bridges_a_two_second_delivery_gap() {
+        let reserve_ms: u64 = (0..10).map(replay_interval).sum();
+        assert!(reserve_ms >= 2000);
+        for n in 0..14 {
+            let interval = replay_interval(n);
+            assert!((160..=230).contains(&interval));
+            assert!(interval >= replay_interval(n + 1));
+        }
+        assert!(replay_interval(14) <= 167);
+    }
+
+    #[test]
+    fn eof_drains_complete_packets_only() {
+        let pending = [0, 2, 1, 2, 0, 1, 3, 0, 2, 4];
+        for format in [Format::DeltaReplay, Format::DeltaLive] {
+            assert!(format.buffered_at_eof(&pending));
+            assert!(format.buffered_at_eof(&pending[4..]));
+            assert!(!format.buffered_at_eof(&pending[7..]));
+            assert!(!format.buffered_at_eof(&[]));
+        }
+        static REPLAY: [u8; FRAME_BYTES] = [0; FRAME_BYTES];
+        assert!(Format::Replay.buffered_at_eof(&REPLAY));
+        assert!(!Format::Replay.buffered_at_eof(&REPLAY[1..]));
+    }
+
+    #[test]
     fn pacing_counts_only_complete_frames() {
         assert_eq!(queued_frames(&[0, 2, 1]), 0);
         assert_eq!(queued_frames(&[0, 0]), 0);
-        assert_eq!(queued_frames(&[255; 65537]), 0);
-        for (n, interval) in [(1, 205), (3, 185), (7, 174), (12, 167), (18, 160)] {
+        assert_eq!(queued_frames(&vec![255; 65_537]), 0);
+        for (n, interval) in [
+            (1, 230),
+            (3, 210),
+            (7, 190),
+            (12, 176),
+            (13, 167),
+            (18, 160),
+        ] {
             let ready = queued_frames(&[0, 1, 1].repeat(n));
             assert_eq!(ready, n.min(14));
             assert_eq!(replay_interval(ready), interval);
@@ -237,6 +278,15 @@ mod tests {
 
     #[test]
     fn only_a_complete_token_or_explicit_stop_is_admitted() {
+        for path in ["/v2/bell", "/v2/bell/quiet"] {
+            let parse = |size| {
+                visitor_length(&format!(
+                    "POST {path} HTTP/1.1\r\nContent-Length: {size}\r\n\r\n"
+                ))
+            };
+            assert_eq!(parse(0), Some(0));
+            assert_eq!(parse(64), None);
+        }
         assert_eq!(
             visitor_length("POST /v2/watch HTTP/1.1\r\nContent-Length: 0\r\n\r\n"),
             Some(0)

@@ -479,3 +479,75 @@ fn clear_frames_leave_eye_pixels_visible() {
         }
     }
 }
+
+#[test]
+fn dancing_keeps_every_hat_intact_in_live_and_baked_columns() {
+    use esp_cat::{animation, pet::Frame, screen, state};
+
+    let mut data = state::parse(
+        "POST /21/off/42/140023122026/below_horizon/34/7/disabled/-/69/n HTTP/1.1\r\nX-Panel-Key: k\r\n",
+        "k",
+    ).unwrap().0;
+    for token in HAT_TOKENS[1..].iter().copied().chain(["santa"]) {
+        data.holiday_mode = token == "santa";
+        let hat = if data.holiday_mode {
+            Hat::Santa
+        } else {
+            Hat::parse(token).unwrap()
+        };
+        let mut reference = sitting(0);
+        reference.y = 8;
+        reference.look.hat = hat;
+        let art = tabby::layer_canvas(reference, 0, Layer::Hat);
+        let mut comp = animation::Composition::base();
+        if data.holiday_mode {
+            data.accessories = [0; 3];
+        } else {
+            comp.look.hat = animation::token_id(animation::V2_HAT_TOKENS, token).unwrap();
+            data.accessories = [hat as u8, 0, 0];
+        }
+        let mut pet = screen::LivePet::EMPTY;
+        for index in 0..Id::ReactDance.spec().frames {
+            let frame = Frame {
+                id: Id::ReactDance,
+                index,
+            };
+            let view = screen::ViewState::dashboard(data, false, frame);
+            let mut dirty = screen::DirtyColumns::EMPTY;
+            pet.prepare(&view, Some(&comp), &mut dirty);
+            for live in [false, true] {
+                let mut pose = frame.id.pose(usize::from(index));
+                if live {
+                    comp.apply_pose(&mut pose);
+                } else {
+                    pose.x = [19, 20, 21, 20][usize::from(index)];
+                }
+                let (cx, cy) = pose.head_origin();
+                let origin = cy.max(hat.headroom() - 2);
+                for x in 1..47 {
+                    let mut col = [0; 320];
+                    let px = 32 + 5 * (x + cx - 20) as usize;
+                    if live {
+                        pet.column(&view, px, &mut col, &mut [usize::MAX; 12]);
+                    } else {
+                        screen::column(&data, false, px, &mut col, &mut [usize::MAX; 12], frame);
+                    }
+                    for y in 0..20 {
+                        let color = art.p[y * 48 + x as usize];
+                        if color == tabby::TRANSPARENT {
+                            continue;
+                        }
+                        let rgb =
+                            ((color >> 8) & 0xf800) | ((color >> 5) & 0x7e0) | ((color >> 3) & 31);
+                        let row = 52 + 5 * (origin + y as i32 - 8);
+                        assert_eq!(
+                            col[319 - row as usize],
+                            (rgb as u16).to_be(),
+                            "{token} live={live} frame={index} ({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

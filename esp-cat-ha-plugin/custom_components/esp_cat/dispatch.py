@@ -19,7 +19,7 @@ from .capabilities import (
     AnimationValidationError,
     animation_default_duration,
     caps_supports_state_wire,
-    compile_state_payload,
+    encode_normalized_state,
     normalize_runtime_state,
     parse_v2_ack,
     runtime_duration_ms,
@@ -30,7 +30,6 @@ from .const import (
 )
 from .director import state_to_reaction
 from .reaction import (
-    MAX_COOLDOWN_MS,
     ReactionValidationError,
     build_reaction_path,
     merge_reaction,
@@ -143,12 +142,11 @@ def _record_active_window(
 def _record_signature_cooldown(
     coordinator: ESPCatCoordinator, signature: str, sent_at: float
 ) -> None:
-    if len(coordinator._reaction_cooldowns) > 256:
-        cutoff = sent_at - (MAX_COOLDOWN_MS / 1000)
-        coordinator._reaction_cooldowns = {
-            key: value for key, value in coordinator._reaction_cooldowns.items() if value >= cutoff
-        }
-    coordinator._reaction_cooldowns[signature] = sent_at
+    history = coordinator._reaction_cooldowns
+    history.pop(signature, None)
+    if len(history) >= 256:
+        del history[next(iter(history))]
+    history[signature] = sent_at
 
 
 def _reaction_to_state_input(
@@ -178,7 +176,7 @@ async def _dispatch_state_v2(
 ) -> dict[str, Any]:
     caps = coordinator.capabilities
     reaction = state_to_reaction(normalized, caps)
-    payload = compile_state_payload(normalized, caps)
+    payload = encode_normalized_state(normalized, caps)
     path = "/v2/state"
     if coordinator.meeting_active():
         return _suppressed_result(
@@ -222,7 +220,7 @@ async def _dispatch_state_v2(
                 protocol="v2-state",
                 payload=payload,
             )
-        signature = "v2:" + payload
+        signature = payload.rsplit("|", 2)[0]
         cooldown_ms = int(normalized.get("cooldown_ms", 0))
         last = coordinator._reaction_cooldowns.get(signature)
         if cooldown_ms > 0 and last is not None and (now - last) * 1000 < cooldown_ms:

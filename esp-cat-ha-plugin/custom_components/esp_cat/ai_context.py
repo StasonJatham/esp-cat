@@ -79,7 +79,12 @@ def _effective_ai_settings(
 def _context_entity_ids(config: Mapping[str, Any], requested: list[str] | None) -> list[str]:
     ids: list[str] = []
     for field in ENTITY_FIELDS:
-        if field in ("visitor_camera_entity", "visitor_entity", "visitor_property_entity"):
+        if field in (
+            "visitor_camera_entity",
+            "visitor_entity",
+            "visitor_property_entity",
+            "doorbell_entity",
+        ):
             continue
         value = str(config.get(field) or "").strip()
         if value and value not in ids:

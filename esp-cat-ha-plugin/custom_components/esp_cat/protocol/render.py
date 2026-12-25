@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import hashlib
+import re
+import textwrap
 import unicodedata
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from .config import normalize_config
+from .idle import idle_segment
 from .schema import (
     COFFEE_SIGNAL_LETTERS,
+    DEFAULTS,
     HOLIDAY_OUTFITS,
     MAX_TOTAL_MINUTES,
     MODE_OFF,
     MODE_ON,
-    SIGNAL_ORDER,
+    ROOM_PREFIXES,
     STATUS_DISABLED,
     STOCK_FIELDS,
 )
@@ -32,44 +37,48 @@ from .values import (
     truthy,
 )
 
-type SignalRule = Callable[[Mapping[str, Any], Mapping[str, object], datetime, PanelTimers], bool]
+type SignalRule = Callable[[Mapping[str, Any], Mapping[str, object], datetime, PanelTimers], str]
 type MoodRule = Callable[
-    [Mapping[str, Any], Mapping[str, object], datetime, PanelTimers | None], str | None
+    [Mapping[str, Any], Mapping[str, object], datetime, PanelTimers | None], str | StockQuote | None
 ]
 
 
-WEATHER_SIGNALS = {
-    "snowy": "s",
-    "snow": "s",
-    "sunny": "u",
-    "cloudy": "o",
-    "partlycloudy": "o",
-    "fog": "o",
-    "windy-variant": "o",
-    "warm": "w",
-    "hot": "w",
-    "cold": "f",
-    "windy": "f",
-}
-
-
-def _rain_signal(
+def _weather_outfit(
     cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
-) -> bool:
-    state = snapshot_state(snapshot, cfg["rain_entity"])
-    return truthy(state) or is_rain(state)
+) -> str:
+    entity = cfg["room_weather_entity"] or cfg["rain_entity"]
+    condition = snapshot_state(snapshot, entity).strip().lower()
+    if is_rain(condition) or truthy(condition):
+        return "r"
+    if condition in {"snowy", "snow"}:
+        return "s"
+    if condition in {"", "unknown", "unavailable", "off", "none"}:
+        return ""
+    attrs = snapshot_attributes(snapshot, entity)
+    temperature = parse_float(attrs.get("temperature"))
+    if temperature is not None and attrs.get("temperature_unit") == "°F":
+        temperature = (temperature - 32) / 1.8
+    if condition == "cold" or (temperature is not None and temperature <= 8):
+        return "f"
+    winter = (6, 7, 8) if cfg.get("southern_hemisphere") else (12, 1, 2)
+    if now.month not in winter and temperature is not None and 24 <= temperature <= 60:
+        if _hot_signal(cfg, snapshot, now, timers):
+            return "h"
+        if condition in {"sunny", "warm", "hot"} and 6 <= now.hour < 21:
+            return "u" if condition == "sunny" else "w"
+    return "o" if condition in {"cloudy", "partlycloudy", "fog", "windy-variant", "windy"} else ""
 
 
 def _parcel_signal(
     cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
-) -> bool:
-    return bool(truthy(snapshot_state(snapshot, cfg["parcel_entity"])))
+) -> str:
+    return "p" if truthy(snapshot_state(snapshot, cfg["parcel_entity"])) else ""
 
 
 def _coffee_signal(
     cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
-) -> bool:
-    return coffee_kind(cfg, snapshot, now, timers) is not None
+) -> str:
+    return COFFEE_SIGNAL_LETTERS.get(coffee_kind(cfg, snapshot, now, timers) or "", "")
 
 
 def coffee_kind(
@@ -83,70 +92,142 @@ def coffee_kind(
 
 def _hot_signal(
     cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
-) -> bool:
+) -> str:
     if cfg.get("hot_entity"):
-        return truthy(snapshot_state(snapshot, cfg["hot_entity"]))
+        return "h" if truthy(snapshot_state(snapshot, cfg["hot_entity"])) else ""
     hot = parse_float(snapshot_state(snapshot, cfg["temperature_entity"]))
     threshold = parse_float(cfg["hot_threshold"])
-    return bool(hot is not None and threshold is not None and hot >= threshold)
+    return "h" if hot is not None and threshold is not None and hot >= threshold else ""
 
 
-SIGNAL_RULES: tuple[tuple[str, SignalRule], ...] = (
-    ("r", _rain_signal),
-    ("p", _parcel_signal),
-    ("k", _coffee_signal),
-    ("h", _hot_signal),
+SIGNAL_RULES: tuple[SignalRule, ...] = (
+    _weather_outfit,
+    _parcel_signal,
+    _coffee_signal,
 )
+
+
+class StockQuote(NamedTuple):
+    slot: int
+    entity: str
+    price: float
+    change: float
+
+    def wire(self, *, precise: bool = False) -> str:
+        prefix = "q" if self.change > 0 else "l"
+        amount = round(abs(self.change) * (100 if precise else 10))
+        if amount == 0 or (not precise and amount > 9999):
+            return "n"
+        return (
+            f"{prefix.upper() if precise else prefix}{self.slot}-{round(self.price * 100)}-{amount}"
+        )
+
+
+def _fresh(snapshot: Mapping[str, object], entity: str, now: datetime) -> bool:
+    updated = snapshot_datetime(snapshot, entity, "last_updated", now)
+    traded = snapshot_attributes(snapshot, entity).get("traded_today", True)
+    return updated is not None and local_date(updated, now) == now.date() and truthy(traded)
+
+
+def _quotes(
+    cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime
+) -> list[StockQuote]:
+    gain = float(cfg.get("stock_gain_threshold", DEFAULTS["stock_gain_threshold"]))
+    loss = float(cfg.get("stock_loss_threshold", DEFAULTS["stock_loss_threshold"]))
+    selected = cfg.get("stock_slot_entity")
+    if selected:
+        slot_id = snapshot_state(snapshot, selected)
+        if slot_id not in ("0", "1", "2", "3"):
+            return []
+        sources = [(int(slot_id), str(cfg.get("stock_price_entity") or ""))]
+    else:
+        sources = [(i, str(cfg.get(key) or "")) for i, key in enumerate(STOCK_FIELDS)]
+    quotes = []
+    for slot, entity in sources:
+        if not entity or not _fresh(snapshot, entity, now):
+            continue
+        price = parse_float(snapshot_state(snapshot, entity))
+        if price is None or not 0 < price < 10000 or not 1 <= round(price * 100) <= 999999:
+            continue
+        if selected:
+            source = str(cfg.get("stock_change_entity") or "")
+            if not source or not _fresh(snapshot, source, now):
+                continue
+            change = parse_float(snapshot_state(snapshot, source))
+        else:
+            attrs = snapshot_attributes(snapshot, entity)
+            if not truthy(attrs.get("traded_today")) or attrs.get("currency") != "EUR":
+                continue
+            change = parse_float(attrs.get("change_pct"))
+        if change is None:
+            continue
+        change = round(change, 2)
+        if not 0 < abs(change) < 1000:
+            continue
+        if change > gain or change <= -loss:
+            quotes.append(StockQuote(slot, entity, price, change))
+    return quotes
 
 
 def stock_gains(
     config: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime
 ) -> list[tuple[str, int]]:
-    cfg = config if isinstance(config, Mapping) else {}
-    if cfg.get("stock_slot_entity"):
-        selected = snapshot_state(snapshot, cfg["stock_slot_entity"])
-        price = parse_float(snapshot_state(snapshot, cfg.get("stock_price_entity")))
-        change = parse_float(snapshot_state(snapshot, cfg.get("stock_change_entity")))
-        if selected not in ("0", "1", "2", "3") or price is None or change is None:
-            return []
-        if not (0 < price < 10000 and 0 < change < 1000):
-            return []
-        cents, tenths = round(price * 100), round(change * 10)
-        if not (1 <= cents <= 999999 and 1 <= tenths <= 9999):
-            return []
-        return [(f"q{selected}-{cents}-{tenths}", int(selected))]
-    gains = []
-    for slot, field in enumerate(STOCK_FIELDS):
-        entity_id = str(cfg.get(field) or "").strip()
-        if not entity_id:
-            continue
-        price = parse_float(snapshot_state(snapshot, entity_id))
-        if price is None or not 0 < price < 10000:
-            continue
-        attrs = snapshot_attributes(snapshot, entity_id)
-        change_pct = parse_float(attrs.get("change_pct"))
-        if change_pct is None or change_pct <= 0:
-            continue
-        if not truthy(attrs.get("traded_today")):
-            continue
-        if attrs.get("currency") != "EUR":
-            continue
-        updated = snapshot_datetime(snapshot, entity_id, "last_updated", now)
-        if updated is None or local_date(updated, now) != now.date():
-            continue
-        price_cents = round(price * 100)
-        pct_tenths = round(change_pct * 10)
-        if not 1 <= price_cents <= 999999 or not 1 <= pct_tenths <= 9999:
-            continue
-        gains.append((f"q{slot}-{price_cents}-{pct_tenths}", slot))
-    return gains
+    return [
+        (wire, quote.slot)
+        for quote in _quotes(config, snapshot, now)
+        if quote.change > 0 and (wire := quote.wire()) != "n"
+    ]
+
+
+def pick_stock(
+    config: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime
+) -> StockQuote | None:
+    quotes = _quotes(config, snapshot, now)
+    if len(quotes) < 2:
+        return quotes[0] if quotes else None
+    period = str(int(now.timestamp()) // 900).encode("ascii")
+    draw = int.from_bytes(hashlib.blake2s(period, digest_size=8).digest())
+    weights = [round(abs(q.change) * 10000) for q in quotes]
+    ticket = draw % sum(weights)
+    for quote, weight in zip(quotes, weights, strict=True):
+        if ticket < weight:
+            return quote
+        ticket -= weight
+    raise AssertionError("Invalid stock weight")
 
 
 def stock_mood(config: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime) -> str:
-    gains = stock_gains(config, snapshot, now)
-    if not gains:
-        return "n"
-    return gains[now.minute % len(gains)][0]
+    quote = pick_stock(config, snapshot, now)
+    return quote.wire() if quote else "n"
+
+
+def _quote_label(
+    cfg: Mapping[str, Any], snapshot: Mapping[str, object], quote: StockQuote, now: datetime
+) -> str:
+    attrs = snapshot_attributes(snapshot, quote.entity)
+
+    def clean(value: object) -> str:
+        text = unicodedata.normalize("NFKD", str(value or "")[:255].upper())
+        return re.sub(
+            "[^A-Z0-9.&-]+", " ", "".join(c for c in text if not unicodedata.combining(c))
+        ).strip()
+
+    ticker = clean(attrs.get("symbol")).replace(" ", "")
+    if len(ticker) > 12:
+        ticker = ticker[:11] + "!"
+    raw = str(attrs.get("friendly_name") or "")
+    name = clean(raw)
+    if len(raw) > 255:
+        name += "!"
+    if not name or name == ticker:
+        return ticker or "STOCK"
+    width = 18 - len(ticker)
+    if len(name) > width:
+        pages = textwrap.wrap(name, width=width - 1, break_on_hyphens=False)
+        page = int(now.timestamp()) // max(5, cfg["push_interval"]) % len(pages)
+        name = (pages[page] + "!" if page + 1 < len(pages) else "!" + pages[page]).center(width)
+    title = name.replace(" ", "_")
+    return f"{title}~{ticker}" if ticker else title
 
 
 def _holiday_key(value: str) -> str:
@@ -172,26 +253,14 @@ def _holiday_signal(entity: str | None, snapshot: Mapping[str, object]) -> str:
 def build_signals(
     config: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
 ) -> str:
-    cfg = normalize_config(config)
-    active: dict[str, bool] = {}
-    coffee_letter = ""
-    for letter, evaluator in SIGNAL_RULES:
-        if letter == "k":
-            coffee_letter = COFFEE_SIGNAL_LETTERS.get(
-                coffee_kind(cfg, snapshot, now, timers) or "", ""
-            )
-            active[letter] = bool(coffee_letter)
-        else:
-            active[letter] = evaluator(cfg, snapshot, now, timers)
-    condition = str(snapshot_state(snapshot, cfg["rain_entity"])).strip().lower()
-    return (
-        _holiday_signal(cfg["holiday_entity"], snapshot)
-        + WEATHER_SIGNALS.get(condition, "")
-        + "".join(
-            coffee_letter if letter == "k" else letter
-            for letter in SIGNAL_ORDER
-            if active.get(letter)
-        )
+    return _signals(normalize_config(config), snapshot, now, timers)
+
+
+def _signals(
+    cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
+) -> str:
+    return _holiday_signal(cfg["holiday_entity"], snapshot) + "".join(
+        rule(cfg, snapshot, now, timers) for rule in SIGNAL_RULES
     )
 
 
@@ -242,9 +311,8 @@ def _stock_mood_rule(
     snapshot: Mapping[str, object],
     now: datetime,
     timers: PanelTimers | None,
-) -> str | None:
-    mood = stock_mood(cfg, snapshot, now)
-    return None if mood == "n" else mood
+) -> StockQuote | None:
+    return pick_stock(cfg, snapshot, now)
 
 
 MOOD_RULES: tuple[MoodRule, ...] = (_door_mood, _guard_mood, _cold_mood, _stock_mood_rule)
@@ -256,9 +324,25 @@ def build_mood(
     now: datetime,
     timers: PanelTimers | None = None,
 ) -> str:
-    cfg = normalize_config(config)
+    return _mood(normalize_config(config), snapshot, now, timers)
+
+
+def _mood(
+    cfg: Mapping[str, Any],
+    snapshot: Mapping[str, object],
+    now: datetime,
+    timers: PanelTimers | None,
+    *,
+    precise: bool = False,
+    labels: bool = False,
+) -> str:
     for rule in MOOD_RULES:
         mood = rule(cfg, snapshot, now, timers)
+        if isinstance(mood, StockQuote):
+            wire = mood.wire(precise=precise)
+            if labels and wire != "n":
+                wire += "~" + _quote_label(cfg, snapshot, mood, now)
+            return wire
         if mood is not None:
             return mood
     return "n"
@@ -312,6 +396,94 @@ def meeting_fields(
     return "-", total_text
 
 
+ROOM_WEATHER = {
+    "sunny": "S",
+    "clear-night": "S",
+    "partlycloudy": "P",
+    "cloudy": "C",
+    "snowy": "N",
+    "snow": "N",
+    "snowy-rainy": "N",
+    "fog": "F",
+    "lightning": "L",
+    "lightning-rainy": "L",
+    "windy": "W",
+    "windy-variant": "W",
+}
+
+
+def _room_phase(now: datetime, sun: Mapping[str, object]) -> int:
+    elevation = parse_float(sun.get("elevation"))
+    if elevation is None or not -90 <= elevation <= 90:
+        if not 6 <= now.hour < 22:
+            return 4
+    elif elevation < -6:
+        return 4
+    if now.hour < 11:
+        return 0
+    if now.hour < 14:
+        return 1
+    if now.hour >= 18 or (elevation is not None and -6 <= elevation <= 6):
+        return 3
+    return 2
+
+
+ROOM_EFFECTS = {
+    "snowy-rainy": "M",
+    "hail": "H",
+    "pouring": "D",
+    "lightning": "B",
+    "windy-variant": "V",
+    "exceptional": "E",
+}
+
+
+def _pollen_level(value: str) -> int:
+    index = parse_float(value)
+    if index is not None:
+        return int(index + 0.5) if 0 < index <= 3 else 0
+    return {
+        "low": 1,
+        "gering": 1,
+        "niedrig": 1,
+        "moderate": 2,
+        "medium": 2,
+        "mittel": 2,
+        "high": 3,
+        "hoch": 3,
+        "very high": 3,
+        "sehr hoch": 3,
+    }.get(value.strip().lower(), 0)
+
+
+def _room_prefix(
+    cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, effects: bool
+) -> str:
+    prefix = ROOM_PREFIXES.get(cfg["room_theme"])
+    if not prefix:
+        return ""
+    phase = _room_phase(now, snapshot_attributes(snapshot, cfg["sun_entity"]))
+    weather = (
+        snapshot_state(snapshot, cfg["room_weather_entity"] or cfg["rain_entity"]).strip().lower()
+    )
+    code = ROOM_WEATHER.get(weather, "R" if is_rain(weather) or truthy(weather) else "T")
+    suffix = ""
+    if effects:
+        code = ROOM_EFFECTS.get(weather, code)
+        source = cfg.get("weather_warning_entity")
+        if source:
+            level = parse_float(snapshot_state(snapshot, str(source)))
+            if level == 0 and code == "E":
+                code = "T"
+            if level in (1, 2, 3, 4):
+                suffix = f"~{min(3, int(level))}"
+        if pollen_source := cfg.get("pollen_entity"):
+            pollen = _pollen_level(snapshot_state(snapshot, str(pollen_source)))
+            if pollen:
+                suffix += f".{pollen}"
+    return f"{prefix}{phase}{code}{suffix}"
+
+
 def build_panel_url(
     config: Mapping[str, Any],
     snapshot: Mapping[str, object],
@@ -321,10 +493,20 @@ def build_panel_url(
     widget_segment: str = "",
     seasonal_hats: bool = False,
     internet_status: bool = False,
+    rooms: bool = False,
+    weather_effects: bool = False,
+    idle_widgets: bool = False,
+    quote_labels: bool = False,
+    quote_precision: bool = False,
+    normalized: bool = False,
 ) -> str:
-    cfg = normalize_config(config)
+    cfg = config if normalized else normalize_config(config)
     active = truthy(snapshot_state(snapshot, cfg["meeting_entity"]))
+    if active or not idle_widgets or not rooms:
+        timers.slide_until = 0
+        timers.slide_name = ""
     session, total_minutes = meeting_fields(cfg, snapshot, now, timers, active)
+    mood = _mood(cfg, snapshot, now, timers, precise=quote_precision, labels=quote_labels)
     segments = [
         format_temp(snapshot_state(snapshot, cfg["temperature_entity"])),
         MODE_ON if active else MODE_OFF,
@@ -336,8 +518,17 @@ def build_panel_url(
         STATUS_DISABLED,
         session,
         str(total_minutes),
-        build_mood(cfg, snapshot, now, timers),
-        (
+        mood,
+        (_room_prefix(cfg, snapshot, now, weather_effects) if rooms else "")
+        + (
+            idle_segment(cfg, snapshot, now, timers)
+            if rooms
+            and idle_widgets
+            and not active
+            and cfg["room_theme"] in ("berlin", "mountains")
+            else ""
+        )
+        + (
             "!"
             if internet_status
             and cfg["internet_entity"]
@@ -346,7 +537,7 @@ def build_panel_url(
             else ""
         )
         + ("Z" if seasonal_hats and cfg["holiday_entity"] else "")
-        + build_signals(cfg, snapshot, now, timers),
+        + _signals(cfg, snapshot, now, timers),
         str(int(now.timestamp())),
     ]
     if cfg["bonus_seconds"] != 60:

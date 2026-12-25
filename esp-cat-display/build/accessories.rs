@@ -7,7 +7,11 @@ pub fn emit(model: &cat::Model, out: &mut String) {
     for &id in pet::ALL {
         for f in 0..id.spec().frames as usize {
             let pose = cat::bake_pose(model, id, f).unwrap_or_else(|| id.pose(f));
-            let (x, y) = pose.head_origin();
+            let (x, y) = if pose.curl.is_some_and(|curl| curl >= 3) {
+                (11, pose.y + pose.breath + 3)
+            } else {
+                pose.head_origin()
+            };
             anchors.push((
                 x,
                 y,
@@ -20,8 +24,9 @@ pub fn emit(model: &cat::Model, out: &mut String) {
         }
     }
     writeln!(out, "static ANCHORS: &[(i8,i8,[u8;3])] = &{anchors:?};").unwrap();
-    writeln!(out, "const SANTA_HAT:u8={};", HAT_TOKENS.len()).unwrap();
+    writeln!(out, "const SANTA_HAT:u8={};", Hat::Santa as u8).unwrap();
     let mut spans = Vec::new();
+    let mut headroom = Vec::new();
     let mut offsets = Vec::new();
     let mut starts = Vec::new();
     for (layer, tokens) in [
@@ -34,30 +39,13 @@ pub fn emit(model: &cat::Model, out: &mut String) {
         for (index, token) in tokens.iter().copied().chain(santa).enumerate() {
             let mut pose = sitting(0);
             let id = match layer {
-                Layer::Hat if token == "santa" => {
-                    pose.paint = |s, _| {
-                        s(
-                            11,
-                            0,
-                            1,
-                            &[
-                                ".........#######",
-                                ".......##ppPPPPP##",
-                                ".....##ppPPPPPPPpp##",
-                                "....#ppPPPPPPPPP##pp#",
-                                "...#pPPPPPPPPPPPP#.###",
-                                "..#################www#",
-                                ".#wwwwwwwwwwwwwwww#www#",
-                                ".#wwwwwwwwwwwwwwww####",
-                                "..################",
-                            ],
-                        )
-                    };
-                    pose.y = 4;
-                    HAT_TOKENS.len()
-                }
                 Layer::Hat => {
-                    pose.look.hat = Hat::parse(token).unwrap();
+                    pose.look.hat = if token == "santa" {
+                        Hat::Santa
+                    } else {
+                        Hat::parse(token).unwrap()
+                    };
+                    pose.y = pose.y.max(pose.look.hat.headroom());
                     pose.look.hat as usize
                 }
                 Layer::Glasses => {
@@ -70,15 +58,10 @@ pub fn emit(model: &cat::Model, out: &mut String) {
                 }
             };
             assert_eq!(id, index);
-            let canvas = tabby::layer_canvas(
-                pose,
-                0,
-                if token == "santa" {
-                    Layer::Effects
-                } else {
-                    layer
-                },
-            );
+            if layer == Layer::Hat {
+                headroom.push(pose.look.hat.headroom());
+            }
+            let canvas = tabby::layer_canvas(pose, 0, layer);
             for x in 0..48 {
                 offsets.push(spans.len());
                 let mut y = 0;
@@ -102,5 +85,6 @@ pub fn emit(model: &cat::Model, out: &mut String) {
     offsets.push(spans.len());
     writeln!(out, "static ACCESSORY_START: [usize;4] = {starts:?};").unwrap();
     writeln!(out, "static ACCESSORY_COLS: &[u16] = &{offsets:?};").unwrap();
+    writeln!(out, "static HAT_HEADROOM: &[i32] = &{headroom:?};").unwrap();
     writeln!(out, "static ACCESSORY_RUNS: &[(i8,u8,u16)] = &{spans:?};").unwrap();
 }

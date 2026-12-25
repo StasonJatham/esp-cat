@@ -8,12 +8,12 @@ impl Column {
     fn decode(&self, output: &mut [u16]) {
         let mut remaining = output;
         for &word in &RUNS[OFFSETS[self.id] as usize..] {
-            let color = PALETTE[(word & 1023) as usize];
-            if word < 1024 {
+            let color = PALETTE[(word & 2047) as usize];
+            if word < 2048 {
                 remaining[0] = color;
                 remaining = &mut remaining[1..];
             } else {
-                let len = (1 + (word >> 10) as usize).min(remaining.len());
+                let len = (1 + (word >> 11) as usize).min(remaining.len());
                 let (out, next) = remaining.split_at_mut(len);
                 let (blocks, tail) = out.as_chunks_mut::<8>();
                 for block in blocks {
@@ -87,6 +87,7 @@ pub const FRAME_STRIPS: usize = FRAME_COLUMNS / STRIP_COLUMNS;
 pub const PIXEL_BYTES: usize = 2;
 pub const STRIP_BYTES: usize = FRAME_HEIGHT * STRIP_COLUMNS * PIXEL_BYTES;
 pub const FRAME_BYTES: usize = FRAME_STRIPS * STRIP_BYTES;
+const _: () = assert!(FRAME_BYTES == FRAME_COLUMNS * FRAME_HEIGHT * PIXEL_BYTES);
 pub const WIDGET_SLOTS: usize = 9;
 pub const MAX_WIDGET_TEXT: usize = 16;
 pub const MAX_WIDGET_LABEL: usize = 8;
@@ -339,7 +340,7 @@ pub const SLOT_RECTS: [SlotRect; WIDGET_SLOTS] = [
         h: 32,
     },
 ];
-const fn rgb565(rgb: u32) -> u16 {
+pub(crate) const fn rgb565(rgb: u32) -> u16 {
     ((((rgb >> 8) & 0xf800) | ((rgb >> 5) & 0x7e0) | ((rgb >> 3) & 31)) as u16).to_be()
 }
 const DAY_BG: u16 = rgb565(0xf1f1f1);
@@ -374,12 +375,21 @@ fn theme(day: bool) -> (u16, u16, u16, u16, u16, u16, u16) {
     }
 }
 
+mod composed;
+mod idle;
+mod pollen;
+mod room;
+mod scenes;
+mod storm;
+mod weather;
 #[path = "screen/widgets.rs"]
 mod widgets;
+pub use composed::LivePet;
 use widgets::*;
 
 #[path = "screen/columns.rs"]
 mod columns;
+mod quote;
 pub use columns::*;
 
 #[path = "screen/visitor.rs"]
@@ -396,3 +406,6 @@ fn sprite_dictionary_covers_both_themes_and_saves_flash() {
     let compressed = size_of_val(PART_IDS) + size_of_val(PARTS);
     assert!(compressed < PART_IDS.len() * size_of::<[u16; 48]>());
 }
+
+mod notice;
+pub use notice::notice_column;

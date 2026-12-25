@@ -5,7 +5,10 @@
 )]
 
 pub mod animation;
+#[path = "../art/tabby/live.rs"]
+pub mod live;
 pub mod logbuf;
+pub mod notice;
 pub mod pet;
 pub mod reconnect;
 pub mod screen;

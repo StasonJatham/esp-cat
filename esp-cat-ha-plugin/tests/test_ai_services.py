@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
+import aiohttp
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
+from custom_components.esp_cat import dispatch
+from custom_components.esp_cat.ai import MAX_RESPONSE_BYTES, AiClient
+from custom_components.esp_cat.ai_protocol import AiRequestError
+from custom_components.esp_cat.api import PanelConnectionError
 from custom_components.esp_cat.const import (
     CONF_AI_API_KEY,
     CONF_AI_BASE_URL,
@@ -33,7 +39,7 @@ from .integration_support import (
 
 
 @pytest.mark.asyncio
-async def test_react_ai_service_context_mock_and_overrides(
+async def test_director_service_context_mock_and_overrides(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hass.states.async_set("binary_sensor.meeting", "off")
@@ -73,7 +79,7 @@ async def test_react_ai_service_context_mock_and_overrides(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake):
         result = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {
                 "entities": ["sensor.extra"],
                 "context": {"note": "hello", "api_key": "should-redact"},
@@ -147,8 +153,9 @@ async def test_react_ai_service_context_mock_and_overrides(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake2):
         result2 = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {
+                "input": {},
                 "base_url": "https://api.example.com/v1",
                 "model": "other-model",
                 "api_key": "call-key",
@@ -171,8 +178,9 @@ async def test_react_ai_service_context_mock_and_overrides(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake3):
         await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {
+                "input": {},
                 "base_url": "http://192.168.1.9:11434/v1",
                 "model": "local-model",
             },
@@ -185,7 +193,8 @@ async def test_react_ai_service_context_mock_and_overrides(
 
 
 @pytest.mark.asyncio
-async def test_react_ai_failure_modes_and_no_dispatch(
+@pytest.mark.expected_log("ai", "ERROR", "ESP Cat AI validation failed. No dispatch.", 8)
+async def test_director_failure_modes_and_no_dispatch(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entry = await _add_entry(hass)
@@ -193,7 +202,7 @@ async def test_react_ai_failure_modes_and_no_dispatch(
     fake = _FakeSession(content='{"emotion":"happy"}')
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake):
         result = await hass.services.async_call(
-            DOMAIN, "react_ai", {}, blocking=True, return_response=True
+            DOMAIN, "react", {"input": {}}, blocking=True, return_response=True
         )
         assert result is not None
     assert result["dispatched"] is True
@@ -210,8 +219,8 @@ async def test_react_ai_failure_modes_and_no_dispatch(
     ):
         await hass.services.async_call(
             DOMAIN,
-            "react_ai",
-            {"fallback": False},
+            "react",
+            {"input": {}, "fallback": False},
             blocking=True,
             return_response=True,
         )
@@ -238,8 +247,8 @@ async def test_react_ai_failure_modes_and_no_dispatch(
     ):
         await hass.services.async_call(
             DOMAIN,
-            "react_ai",
-            {"entry_id": entry2.entry_id, "base_url": "http://api.example.com/v1"},
+            "react",
+            {"input": {}, "entry_id": entry2.entry_id, "base_url": "http://api.example.com/v1"},
             blocking=True,
             return_response=True,
         )
@@ -263,7 +272,7 @@ async def test_react_ai_failure_modes_and_no_dispatch(
         ):
             await hass.services.async_call(
                 DOMAIN,
-                "react_ai",
+                "react",
                 {"entry_id": entry2.entry_id, "fallback": False, "input": f"strict {index}"},
                 blocking=True,
                 return_response=True,
@@ -282,7 +291,7 @@ async def test_react_ai_failure_modes_and_no_dispatch(
             ):
                 await hass.services.async_call(
                     DOMAIN,
-                    "react_ai",
+                    "react",
                     {"entry_id": entry2.entry_id, "input": f"fallback {index}"},
                     blocking=True,
                     return_response=True,
@@ -294,7 +303,7 @@ async def test_react_ai_failure_modes_and_no_dispatch(
         with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake_case):
             result = await hass.services.async_call(
                 DOMAIN,
-                "react_ai",
+                "react",
                 {"entry_id": entry2.entry_id, "input": f"fallback {index}"},
                 blocking=True,
                 return_response=True,
@@ -478,3 +487,135 @@ async def test_diagnostics_redacts_ai_key_and_rule_secrets(
     assert "sekret-key" not in text
     assert "ai-secret-key" not in text
     assert "rule-secret" not in text
+
+
+@pytest.mark.asyncio
+async def test_single_reaction_service_rejects_mixed_modes(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    await _setup_with_push(hass, entry, monkeypatch)
+    assert not hass.services.has_service(DOMAIN, "react_ai")
+    with patch("custom_components.esp_cat.AiClient") as client:
+        for payload in (
+            {"input": "Dance", "action": "wave"},
+            {"context": {}, "reaction": {"emotion": "happy"}},
+            {"model": "unexpected", "emotion": "happy"},
+            {"api_key": "test-key", "text": "Hi"},
+        ):
+            with pytest.raises(ServiceValidationError) as err:
+                await hass.services.async_call(DOMAIN, "react", payload, blocking=True)
+            assert err.value.translation_key == "reaction_mode"
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"action": "wave", "emotion": "happy", "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+        assert result is not None
+        assert result["preview"] is True
+        assert "director" not in result
+        client.assert_not_called()
+
+
+async def test_reject_oversized_input_before_inference(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    _, push = await _setup_with_push(hass, entry, monkeypatch)
+    push.reset_mock()
+    with patch("custom_components.esp_cat.AiClient") as client:
+        for value in ("a" * 6001, {"note": "b" * 6001}):
+            with pytest.raises(ServiceValidationError) as err:
+                await hass.services.async_call(DOMAIN, "react", {"input": value}, blocking=True)
+            assert err.value.translation_key == "ai_context_too_large"
+        client.assert_not_called()
+        push.assert_not_awaited()
+
+
+async def test_signature_history_evicts_oldest(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    coordinator, _ = await _setup_with_push(hass, entry, monkeypatch)
+    for index in range(1000):
+        dispatch._record_signature_cooldown(coordinator, str(index), index / 10)
+    dispatch._record_signature_cooldown(coordinator, "744", 101.0)
+    dispatch._record_signature_cooldown(coordinator, "new", 102.0)
+    history = coordinator._reaction_cooldowns
+    assert len(history) == 256
+    assert "745" not in history
+    assert history["744"] == 101.0
+
+
+@pytest.mark.asyncio
+async def test_ai_response_limits_and_schema_negotiation() -> None:
+    fake = _FakeSession(body="x" * (MAX_RESPONSE_BYTES + 1))
+    client = AiClient(
+        cast("aiohttp.ClientSession", fake),
+        base_url="https://example.org/v1",
+        model="cat",
+        api_key="",
+        timeout_seconds=5,
+        system_prompt="",
+        response_schema={"type": "object"},
+    )
+    with pytest.raises(AiRequestError, match="response_too_large"):
+        await client.async_generate_object({})
+    fake.status = 400
+    fake.body = '{"error":{"message":"model not supported","param":"model"}}'
+    with pytest.raises(AiRequestError, match="HTTP 400"):
+        await client.async_generate_object({})
+    assert len(fake.calls) == 2
+    fake.body = '{"error":{"message":"response_format json_schema not supported"}}'
+    with pytest.raises(AiRequestError, match="HTTP 400"):
+        await client.async_generate_object({})
+    assert "response_format" in fake.calls[-2][1]["json"]
+    assert "response_format" not in fake.calls[-1][1]["json"]
+    fake.status = 200
+    fake.body = _FakeSession('{"action":"dance"}').body
+    assert await client.async_generate_object({}) == {"action": "dance"}
+    assert "response_format" in fake.calls[-1][1]["json"]
+
+
+@pytest.mark.asyncio
+async def test_cached_fallback_preserves_diagnostics(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _add_entry(hass)
+    coordinator, push = await _setup_with_push(hass, entry, monkeypatch)
+    for outcome in ("ai_not_configured", "cooldown", "cached"):
+        if outcome == "cached":
+            freezer.move_to(freezer() + timedelta(seconds=3))
+        result = await hass.services.async_call(
+            DOMAIN, "react", {"input": {}}, blocking=True, return_response=True
+        )
+        assert result is not None
+        director = result["director"]
+        assert isinstance(director, dict)
+        assert director["validation_outcome"] == outcome
+        assert director["cached"] is (outcome != "ai_not_configured")
+        if outcome == "cooldown":
+            push.assert_awaited_once()
+        for summary in (director, coordinator.last_director):
+            assert summary["source"] == "fallback"
+            assert summary["fallback"] is True
+            assert summary["fallback_reason"] == "ai_not_configured"
+            assert summary["ai_error"] == "ai_not_configured"
+
+
+@pytest.mark.asyncio
+async def test_director_panel_error_is_translated(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    coordinator, _ = await _setup_with_push(hass, entry, monkeypatch)
+    with (
+        patch.object(
+            coordinator, "async_dispatch_reaction", side_effect=PanelConnectionError("offline")
+        ),
+        pytest.raises(HomeAssistantError) as error,
+    ):
+        await hass.services.async_call(DOMAIN, "react", {"input": {}}, blocking=True)
+    assert error.value.translation_key == "panel_unreachable"

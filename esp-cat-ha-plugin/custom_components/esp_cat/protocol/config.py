@@ -5,7 +5,16 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-from .schema import COFFEE_KIND_COFFEE, COFFEE_KIND_FIELDS, DEFAULTS, ENTITY_FIELDS
+from .schema import (
+    COFFEE_KIND_COFFEE,
+    COFFEE_KIND_FIELDS,
+    DEFAULTS,
+    ENTITY_FIELDS,
+    EXTRA_IDLE,
+    IDLE_WIDGETS,
+    ROOM_THEMES,
+    selected_slides,
+)
 from .values import parse_float, parse_int
 
 
@@ -22,6 +31,12 @@ def normalize_config(*mappings: Mapping[str, object] | object) -> dict[str, Any]
     for key in ENTITY_FIELDS:
         value = merged.get(key)
         merged[key] = str(value).strip() if value is not None else ""
+    if merged["room_theme"] not in ROOM_THEMES:
+        merged["room_theme"] = DEFAULTS["room_theme"]
+    if merged["idle_widget"] not in IDLE_WIDGETS:
+        merged["idle_widget"] = "default"
+    duration = parse_int(merged["slide_seconds"])
+    merged["slide_seconds"] = duration if duration is not None and 5 <= duration <= 3600 else 60
     host = merged.get("host")
     merged["host"] = str(host).strip() if host is not None else DEFAULTS["host"]
     api_key = merged.get("api_key")
@@ -83,6 +98,8 @@ def normalize_config(*mappings: Mapping[str, object] | object) -> dict[str, Any]
         else DEFAULTS["ai_json_schema"]
     )
     merged["cold_threshold"] = _cfg_float(merged.get("cold_threshold"), DEFAULTS["cold_threshold"])
+    for field in ("stock_gain_threshold", "stock_loss_threshold"):
+        merged[field] = _cfg_float(merged.get(field), DEFAULTS[field])
     merged["hot_threshold"] = _cfg_float(merged.get("hot_threshold"), DEFAULTS["hot_threshold"])
     return merged
 
@@ -178,6 +195,21 @@ def replay_errors(config: Mapping[str, object]) -> dict[str, str]:
 
 def validate_entities_settings(config: Mapping[str, object]) -> dict[str, str]:
     errors = replay_errors(config)
+    required = {
+        **EXTRA_IDLE,
+        "printer": ("print_progress_entity", "print_end_entity"),
+        "cat": ("hall_cat_entity",),
+        "window": ("window_entity",),
+        "waste": ("waste_entity",),
+        "daylight": ("sun_entity",),
+    }
+    selected = selected_slides(config)
+    if config.get("idle_widget") == "slideshow":
+        required["printer"] += ("print_status_entity",)
+        if not selected:
+            errors["base"] = "slides_required"
+    if any(not config.get(k) for mode in selected for k in required.get(mode, ())):
+        errors["base"] = "idle_source_required"
     for field in ENTITY_FIELDS:
         value = str(config.get(field) or "").strip()
         if value and not validate_entity_id(value):
@@ -185,7 +217,9 @@ def validate_entities_settings(config: Mapping[str, object]) -> dict[str, str]:
     for key, domain in (
         ("visitor_entity", "binary_sensor."),
         ("visitor_property_entity", "binary_sensor."),
+        ("doorbell_entity", "binary_sensor."),
         ("visitor_camera_entity", "camera."),
+        ("room_weather_entity", "weather."),
     ):
         if config.get(key) and not str(config[key]).startswith(domain):
             errors[key] = "invalid_entity"
@@ -205,6 +239,10 @@ def validate_entities_settings(config: Mapping[str, object]) -> dict[str, str]:
     delay = parse_int(config.get("door_delay_minutes"))
     if delay is None or not 0 <= delay <= 1440:
         errors["door_delay_minutes"] = "invalid_door_delay"
+    for field in ("stock_gain_threshold", "stock_loss_threshold"):
+        threshold = parse_float(config.get(field, DEFAULTS[field]))
+        if threshold is None or not 0 <= threshold <= 100:
+            errors[field] = "invalid_threshold"
     cold = parse_float(config.get("cold_threshold"))
     if cold is None or not -50 <= cold <= 50:
         errors["cold_threshold"] = "invalid_threshold"

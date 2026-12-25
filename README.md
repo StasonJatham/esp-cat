@@ -1,6 +1,6 @@
 # ESP Cat
 
-An orange pixel cat for your desk. When a Home Assistant helper turns on, the cat puts on a headset. Turn it off and the cat goes back to work. Add room temperature, humidity, weather or a door camera when you're ready.
+Meet Paul, an orange pixel cat for your desk. When a Home Assistant helper turns on, the cat puts on a headset. Turn it off and the cat goes back to work. Add room temperature, humidity, weather or a door camera when you're ready.
 
 - **[Physical display](#set-up-a-desk-panel)** — A Rust firmware image runs on an ESP32-S3. A Home Assistant integration sends local updates and lets you choose the sensors and seven widget positions. No cloud account, AI key, camera or MQTT broker is required for basic use.
 - **[Home Assistant dashboard card](esp-cat-ha-plugin/README.md#standalone-dashboard-card)** — Run the cat in your browser without a physical panel or the integration. [Download esp-cat-card.js](https://github.com/StasonJatham/esp-cat/releases/latest/download/esp-cat-card.js) and install it as a dashboard resource.

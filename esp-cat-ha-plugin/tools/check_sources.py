@@ -57,25 +57,147 @@ def comment_line(path: Path, text: str) -> int | None:
 
 
 def check_policy(path: Path, text: str) -> str | None:
+    if path.name.lstrip(".") in {"ruff.toml", "pytest.ini", "mypy.ini", "tox.ini", "setup.cfg"}:
+        return "use the central pyproject.toml for Python checks"
+    if path.name == "pyproject.toml":
+        tools = tomllib.loads(text)["tool"]
+        checks = tools["pytest"]["ini_options"]
+        if (
+            checks.get("filterwarnings") != ["error"]
+            or checks.get("strict") is not True
+            or checks.get("addopts")
+            or checks.get("testpaths") != ["tests"]
+        ):
+            return "pytest must enforce strict warning errors"
+        types = tools["mypy"]
+        if (
+            types.get("strict") is not True
+            or types.get("files") != ["."]
+            or types.get("overrides", [])
+            != [
+                {
+                    "module": ["pytest_homeassistant_custom_component.*"],
+                    "follow_untyped_imports": True,
+                }
+            ]
+            or types.get("ignore_missing_imports")
+            or types.get("follow_imports", "normal") != "normal"
+            or any(
+                types.get(key) is False
+                for key in (
+                    "disallow_untyped_defs",
+                    "disallow_incomplete_defs",
+                    "disallow_untyped_calls",
+                    "disallow_any_generics",
+                    "disallow_untyped_decorators",
+                    "check_untyped_defs",
+                    "strict_optional",
+                    "strict_equality",
+                    "warn_return_any",
+                    "warn_unused_ignores",
+                )
+            )
+            or not all(
+                types.get(key) is True
+                for key in (
+                    "disallow_any_unimported",
+                    "disallow_any_decorated",
+                    "warn_unreachable",
+                    "strict_bytes",
+                    "extra_checks",
+                    "strict_equality_for_none",
+                )
+            )
+            or types.get("ignore_errors")
+            or types.get("disable_error_code")
+            or types.get("exclude")
+        ):
+            return "mypy must check the full project in strict mode"
+        ruff = tools["ruff"]
+        lint = ruff["lint"]
+        if (
+            not {
+                "A",
+                "E",
+                "W",
+                "F",
+                "ANN",
+                "S",
+                "N",
+                "B",
+                "ASYNC",
+                "UP",
+                "I",
+                "RUF",
+                "T10",
+            }.issubset(lint["select"])
+            or any(
+                lint.get(key)
+                for key in ("ignore", "extend-ignore", "extend-per-file-ignores", "exclude")
+            )
+            or ruff.get("extend")
+            or ruff.get("preview")
+            or ruff.get("line-length") != 100
+            or lint.get("per-file-ignores") != {"tests/*.py": ["S101"]}
+            or ruff.get("exclude")
+            or ruff.get("extend-exclude")
+        ):
+            return "Ruff must enforce project lint rules"
     if path.name == "Cargo.toml":
         manifest = tomllib.loads(text)
+        if "workspace" in manifest:
+            rust = manifest["workspace"]["lints"]["rust"]
+            if rust.get("warnings") != "deny" or rust.get("unsafe_code") != "forbid":
+                return "workspace must deny warnings and forbid unsafe code"
+            clippy = manifest["workspace"]["lints"].get("clippy", {})
+            if clippy.get("all") != {"level": "deny", "priority": -1} or any(
+                clippy.get(key) != "deny"
+                for key in (
+                    "let_underscore_must_use",
+                    "allow_attributes",
+                    "await_holding_lock",
+                    "await_holding_refcell_ref",
+                    "todo",
+                    "unimplemented",
+                    "dbg_macro",
+                    "unwrap_in_result",
+                    "wildcard_dependencies",
+                    "implicit_clone",
+                )
+            ):
+                return "workspace must enforce Clippy"
         if "package" in manifest and manifest.get("lints") != {"workspace": True}:
             return "Cargo package must inherit workspace lints"
     if path.suffix == ".rs":
         source = RUST.sub(" ", text)
-        if re.search(r"#!?\s*\[\s*(?:cfg_attr\s*\([^]]*?,\s*)?(?:allow|expect)\s*\(", source):
+        if re.search(r"#!?\s*\[\s*(?:cfg_attr\s*\([^]]*?,\s*)?(?:allow|expect|warn)\s*\(", source):
             return "local lint suppression prohibited"
+        if re.search(r"#!?\s*\[\s*(?:cfg_attr\s*\([^]]*?,\s*)?ignore\b", source):
+            return "disabled tests prohibited"
     if path.suffix in {".py", ".pyi"}:
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = (
-                    func.attr
-                    if isinstance(func, ast.Attribute)
-                    else (func.id if isinstance(func, ast.Name) else "")
-                )
-                if name in {"filterwarnings", "simplefilter", "resetwarnings"}:
-                    return f"line {node.lineno} local warning filters prohibited"
+        tree = ast.parse(text)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                names = {alias.name for alias in node.names}
+            elif isinstance(node, ast.Attribute):
+                names = {node.attr}
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                names = {node.func.id}
+            else:
+                continue
+            if names & {"filterwarnings", "simplefilter", "resetwarnings", "catch_warnings"}:
+                return f"line {node.lineno} local warning filters prohibited"
+            if names & {
+                "skip",
+                "skipif",
+                "skipIf",
+                "skipUnless",
+                "xfail",
+                "expectedFailure",
+                "skipTest",
+                "importorskip",
+            }:
+                return f"line {node.lineno} disabled tests prohibited"
     return None
 
 

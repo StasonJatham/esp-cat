@@ -246,13 +246,20 @@ fn reaction_respects_priority_meeting_offline_cooldown_and_touch() {
     door.door = true;
     let mut engine = Engine::new(door, 0);
     assert_eq!(engine.frame.id, Id::Door);
-    assert!(!engine.react(r, 10));
+    assert!(engine.react(r, 10));
+    engine.sync(door, 2010);
+    assert_eq!(engine.frame.id, Id::Door);
 
     let mut guard = c;
     guard.guard = true;
     let mut engine = Engine::new(guard, 0);
     assert_eq!(engine.frame.id, Id::Guard);
-    assert!(!engine.react(r, 10));
+    assert!(engine.react(r, 10));
+    engine.sync(guard, 2009);
+    assert_eq!(engine.frame.id, Id::ReactHappy);
+    engine.sync(guard, 2010);
+    assert_eq!(engine.frame.id, Id::Guard);
+    assert!(engine.touch(guard, 2100));
 
     let mut cold = c;
     cold.cold = true;
@@ -284,7 +291,10 @@ fn reaction_respects_priority_meeting_offline_cooldown_and_touch() {
 
     let mut engine = Engine::new(c, 0);
     assert!(engine.react(r, 0));
+    engine.sync(guard, 50);
     engine.sync(door, 100);
+    assert!(engine.reaction.is_some());
+    engine.sync(door, 2000);
     assert!(engine.reaction.is_none());
     assert_eq!(engine.frame.id, Id::Door);
 
@@ -524,6 +534,7 @@ fn door_alert_shivers_in_front_of_the_door_until_meeting_preempts() {
 #[test]
 fn weather_and_holidays_are_contextual_infrequent_and_interruptible() {
     for (letter, id) in [
+        ('h', Id::Heat),
         ('r', Id::Rain),
         ('s', Id::Snow),
         ('u', Id::Sun),
@@ -613,9 +624,16 @@ fn cold_and_door_take_long_breaks_between_small_shivers() {
         let play = id.spec().play;
         for seed in 0..4 {
             let steps = play(seed, Feelings::default());
-            assert!(steps.last().is_some_and(|&(i, ms)| i == 0 && ms >= 6000));
+            assert_eq!(steps.last().unwrap().0, 0);
+            let quiet = steps
+                .iter()
+                .rev()
+                .take_while(|&&(i, _)| i != 1 && !(4..40).contains(&i))
+                .map(|s| u32::from(s.1))
+                .sum::<u32>();
+            assert!(quiet >= 6000);
             if steps.iter().any(|&(i, _)| i == 1) {
-                assert!(steps.last().unwrap().1 >= 18000);
+                assert!(quiet >= 18000);
             }
         }
         assert_eq!(
@@ -625,5 +643,42 @@ fn cold_and_door_take_long_breaks_between_small_shivers() {
                 .abs_diff(id.pose(2).head_origin().0),
             1
         );
+    }
+}
+
+#[test]
+fn milk_foam_follows_a_sip_and_only_on_milk_drinks() {
+    let d = data("140023122026", "n", false);
+    for id in [Id::Latte, Id::Espresso, Id::Coffee] {
+        for seed in [0, 1] {
+            let mut sipped = false;
+            let mut seen = false;
+            for &(index, _) in (id.spec().play)(seed, Feelings::default()) {
+                let pose = id.pose(usize::from(index));
+                let lowered = pose.mouth == 0;
+                let foam = id == Id::Latte && sipped && lowered;
+                assert_eq!(pose.milk_foam, foam);
+                if lowered {
+                    let mut column = [0; 320];
+                    screen::column(
+                        &d,
+                        false,
+                        32 + 19 * 5,
+                        &mut column,
+                        &mut [usize::MAX; 12],
+                        Frame { id, index },
+                    );
+                    let y = 52 + (pose.head_origin().1 as usize + 15) * 5;
+                    assert_eq!(
+                        column[319 - y] == 0xf7be_u16.to_be(),
+                        foam,
+                        "{id:?} {index}"
+                    );
+                }
+                sipped |= !lowered;
+                seen |= foam;
+            }
+            assert_eq!(seen, id == Id::Latte);
+        }
     }
 }

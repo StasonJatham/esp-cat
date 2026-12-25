@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING or __package__:
     from .animation_state import normalize_runtime_state as normalize_runtime_state
@@ -158,9 +158,22 @@ def runtime_duration_ms(state: Mapping[str, object], caps: Mapping[str, object])
 
 
 def compile_state_payload(state: Mapping[str, object], caps: Mapping[str, object]) -> str:
-    normalized = normalize_runtime_state(state, caps)
+    return encode_normalized_state(normalize_runtime_state(state, caps), caps)
+
+
+def encode_normalized_state(normalized: Mapping[str, Any], caps: Mapping[str, object]) -> str:
     if normalized.get("no_reaction"):
         raise AnimationValidationError({"state": "no_reaction_not_compilable"})
+    intensity = int(normalized["intensity"])
+    randomness = normalized.get("randomness")
+    if randomness is not None:
+        seed, variation = (
+            (randomness, 10)
+            if isinstance(randomness, int)
+            else (randomness["seed"], randomness["variation"])
+        )
+        offset = ((seed * 1664525 + 1013904223) & 0xFFFFFFFF) % (2 * variation + 1)
+        intensity = min(100, max(0, intensity + offset - variation))
     look = normalized["look"]
     face = normalized["face"]
     tracks = normalized["tracks"]
@@ -218,7 +231,7 @@ def compile_state_payload(state: Mapping[str, object], caps: Mapping[str, object
             "v2",
             normalized["emotion"],
             normalized["action"],
-            str(normalized["intensity"]),
+            str(intensity),
             str(normalized["duration_ms"]),
             str(normalized["speed_pct"]),
             f"look:{look_segment}",

@@ -549,24 +549,24 @@ def normalize_runtime_state(data: object, caps: Mapping[str, object]) -> dict[st
         else:
             cooldown_ms = number
     interrupt = _parse_bool(data.get("interrupt"), False, "interrupt", errors)
-    randomness: int | None = None
+    randomness: int | dict[str, int] | None = None
     raw_random = data.get("randomness")
     if raw_random is not None:
         if isinstance(raw_random, Mapping):
             for key in raw_random:
                 if key not in ("seed", "variation"):
                     errors["randomness"] = "unknown_randomness_field"
-            seed = raw_random.get("seed")
-            variation = raw_random.get("variation")
-            if seed is not None:
-                number = _parse_int(seed)
-                if number is None or not 0 <= number <= 2147483647:
-                    errors["randomness"] = "invalid_randomness"
-            if variation is not None:
-                number = _parse_int(variation)
-                if number is None or not 0 <= number <= 100:
-                    errors["randomness"] = "invalid_randomness"
-            randomness = 0
+            seed = _parse_int(raw_random.get("seed", 0))
+            variation = _parse_int(raw_random.get("variation", 10))
+            if (
+                seed is None
+                or not 0 <= seed <= 2147483647
+                or variation is None
+                or not 0 <= variation <= 100
+            ):
+                errors["randomness"] = "invalid_randomness"
+            else:
+                randomness = {"seed": seed, "variation": variation}
         else:
             number = _parse_int(raw_random)
             if number is None or not 0 <= number <= 2147483647:
@@ -589,7 +589,7 @@ def normalize_runtime_state(data: object, caps: Mapping[str, object]) -> dict[st
         "bubble": bubble,
         "effects": effects,
         "transition": transition,
-        "priority": priority,
+        "priority": 1000 if interrupt else priority,
         "interrupt": interrupt,
         "cooldown_ms": cooldown_ms,
         "randomness": randomness,

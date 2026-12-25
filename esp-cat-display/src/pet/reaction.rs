@@ -144,7 +144,10 @@ impl Reaction {
     }
 
     pub fn clip(self) -> Id {
-        self.clamped().base_clip()
+        match self.clamped().base_clip() {
+            Id::ReactDrink | Id::Espresso if self.item == Item::Latte => Id::Latte,
+            clip => clip,
+        }
     }
 }
 

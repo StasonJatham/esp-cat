@@ -8,6 +8,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.esp_cat.api import PanelConnectionError
 from custom_components.esp_cat.const import (
     CONF_AI_API_KEY,
     CONF_AI_BASE_URL,
@@ -31,6 +32,69 @@ from .integration_support import (
     _setup_with_push,
     _widget_caps_payload,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("theme", "prefix"),
+    [("berlin", "@"), ("mountains", "@M"), ("retreat", "@P"), ("office", "@O"), ("sign", "@D")],
+)
+async def test_room_weather_subscription(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, theme: str, prefix: str
+) -> None:
+    widgets = default_profile()
+    widgets["1"].update(type="weather", entity_id="sensor.outdoor", text="Berlin")
+    options = _flat_options(
+        panel_widgets=widgets,
+        room_theme=theme,
+        room_weather_entity="weather.local",
+        weather_warning_entity="sensor.warning",
+        pollen_entity="sensor.pollen",
+        rain_entity="sensor.conditions",
+    )
+    entry = await _add_entry(hass, options=options)
+    hass.states.async_set("sensor.outdoor", "8")
+    hass.states.async_set("sensor.conditions", "cloudy")
+    hass.states.async_set("weather.local", "sunny")
+    caps = _widget_caps_payload()
+    caps["features"].extend(["rooms_v1", "weather_fx_v1"])
+    if theme in ("retreat", "office", "sign"):
+        caps["features"].append("layouts_v1")
+    if theme == "mountains":
+        caps["features"].append("mountains_v1")
+    coordinator, push, _ = await _setup_with_caps(hass, entry, monkeypatch, caps)
+    await coordinator.async_push()
+    assert "WXS8_BERLIN" in _last_path(push)
+    hass.states.async_set("weather.local", "rainy")
+    await hass.async_block_till_done()
+    path = _last_path(push)
+    signals = path.split("/")[12]
+    assert signals.startswith(prefix) and signals[len(prefix) + 1] == "R"
+    assert "WXR8_BERLIN" in path
+    hass.states.async_set("weather.local", "snowy-rainy")
+    await hass.async_block_till_done()
+    assert _last_path(push).split("/")[12][len(prefix) + 1] == "M"
+    hass.states.async_set("sensor.warning", "3")
+    await hass.async_block_till_done()
+    assert _last_path(push).split("/")[12][len(prefix) + 1 : len(prefix) + 4] == "M~3"
+    for value, expected in (
+        ("1", ".1"),
+        ("1.5", ".2"),
+        ("hoch", ".3"),
+        ("unknown", ""),
+        ("92", ""),
+        ("0", ""),
+    ):
+        hass.states.async_set("sensor.pollen", value)
+        await hass.async_block_till_done()
+        assert (
+            _last_path(push)
+            .split("/")[12][len(prefix) + 1 :]
+            .split("!")[0]
+            .startswith("M~3" + expected)
+        )
+        assert ("." in _last_path(push).split("/")[12]) == bool(expected)
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.asyncio
@@ -315,8 +379,8 @@ async def test_v2_caps_failure_falls_back_to_v1_and_meeting_preempts(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake):
         ai_blocked = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
-            {},
+            "react",
+            {"input": {}},
             blocking=True,
             return_response=True,
         )
@@ -330,6 +394,7 @@ async def test_v2_caps_failure_falls_back_to_v1_and_meeting_preempts(
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log("ai", "ERROR", "ESP Cat AI validation failed. No dispatch.", 1)
 async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -387,7 +452,7 @@ async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake):
         result = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "Excellent stock result for NVDA", "preview": True},
             blocking=True,
             return_response=True,
@@ -429,7 +494,7 @@ async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
     ):
         await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "Hallucinated price", "preview": True},
             blocking=True,
             return_response=True,
@@ -443,7 +508,7 @@ async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake_no):
         no_react = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "nothing notable"},
             blocking=True,
             return_response=True,
@@ -460,7 +525,7 @@ async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake_ok):
         first = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "same event"},
             blocking=True,
             return_response=True,
@@ -468,7 +533,7 @@ async def test_v2_ai_director_capability_prompt_preview_binding_and_no_reaction(
         assert first is not None
         second = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "same event"},
             blocking=True,
             return_response=True,
@@ -541,3 +606,63 @@ async def test_personality_service_persistence_and_reset(
     assert "ai-secret-key" not in json.dumps(diagnostics)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+@pytest.mark.asyncio
+async def test_manual_runtime_controls_and_visual_cooldown(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass)
+    _, _, post = await _setup_with_caps(hass, entry, monkeypatch, _caps_payload())
+    state = {
+        "version": 2,
+        "emotion": "happy",
+        "action": "wave",
+        "intensity": 50,
+        "randomness": {"seed": 55, "variation": 10},
+        "cooldown_ms": 60000,
+        "priority": 100,
+    }
+    sent = await hass.services.async_call(
+        DOMAIN, "react", {"reaction": state}, blocking=True, return_response=True
+    )
+    assert sent is not None and sent["dispatched"]
+    assert isinstance(sent["state"], dict)
+    assert isinstance(sent["payload"], str)
+    assert sent["state"]["randomness"] == state["randomness"]
+    assert sent["payload"].split("|")[3] != "50"
+    for overrides in ({"priority": 101}, {"interrupt": True, "cooldown_ms": 59000}):
+        repeated = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"reaction": {**state, **overrides}},
+            blocking=True,
+            return_response=True,
+        )
+        assert repeated is not None and repeated["reason"] == "cooldown"
+        assert isinstance(repeated["payload"], str)
+        assert repeated["payload"].split("|")[3] == sent["payload"].split("|")[3]
+        assert repeated["payload"].split("|")[-2] == ("1000" if "interrupt" in overrides else "101")
+    assert post.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_theme_recovers_after_capability_outage(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options(room_theme="mountains"))
+    caps = _widget_caps_payload()
+    caps["features"].extend(["rooms_v1", "mountains_v1"])
+    coordinator, push, _ = await _setup_with_caps(hass, entry, monkeypatch, caps)
+    probe = AsyncMock(side_effect=[PanelConnectionError("offline"), caps])
+    monkeypatch.setattr(coordinator.client, "async_get_caps", probe)
+    coordinator._caps_retry_at = 0
+    await coordinator.async_push()
+    assert not coordinator.capabilities_negotiated
+    await coordinator.async_push()
+    assert probe.await_count == 1
+    coordinator._caps_retry_at = 0
+    await coordinator.async_push()
+    assert coordinator.capabilities_negotiated
+    assert _last_path(push).split("/")[12].startswith("@M")
+    assert await hass.config_entries.async_unload(entry.entry_id)

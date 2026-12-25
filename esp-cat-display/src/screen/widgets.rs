@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) const WIFI_RSSI: &[u8] = b"WIFI RSSI";
 
-fn weather_column(
+pub(super) fn weather_column(
     output: &mut [u16],
     x: usize,
     day: bool,
@@ -68,7 +68,7 @@ fn weather_column(
     true
 }
 
-fn wifi_column(output: &mut [u16], x: usize, bars: u8, day: bool, rect: SlotRect) {
+pub(super) fn wifi_column(output: &mut [u16], x: usize, bars: u8, day: bool, rect: SlotRect) {
     let dx = x.abs_diff(if rect.x == 400 {
         450
     } else {
@@ -97,7 +97,7 @@ fn wifi_column(output: &mut [u16], x: usize, bars: u8, day: bool, rect: SlotRect
     }
 }
 
-fn glyph(c: u8) -> [u8; 7] {
+pub(super) fn glyph(c: u8) -> [u8; 7] {
     match c.to_ascii_uppercase() {
         b'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
         b'B' => [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
@@ -173,7 +173,7 @@ fn clear_rect_column(output: &mut [u16], x: usize, rect: SlotRect, color: u16) {
         output[FRAME_HEIGHT - 1 - y] = color;
     }
 }
-fn draw_glyph_column(
+pub(super) fn draw_glyph_column(
     (output, x): (&mut [u16], usize),
     rect: SlotRect,
     glyph_rows: [u8; 7],
@@ -426,6 +426,72 @@ pub(super) fn footer_rect(i: usize) -> SlotRect {
     rect.w += SLOT_RECTS[first + 1].w;
     rect
 }
+fn network_column(output: &mut [u16], x: usize, rect: SlotRect, day: bool, raw: &[u8]) {
+    let (_, card, _, _, _, _, alert) = theme(day);
+    let cell = rect.w.saturating_sub(16) / 3;
+    if cell == 0 {
+        return;
+    }
+    let i = ((x - rect.x) / cell).min(2);
+    let Some(value) = raw.split(|&b| b == b' ').nth(i) else {
+        return;
+    };
+    if value.len() > 4
+        || (value != b"--" && (value.is_empty() || !value.iter().all(u8::is_ascii_digit)))
+    {
+        return;
+    }
+    let digits = RATE.w * value.len();
+    let width = cell + if i == 2 { 16 } else { 0 };
+    let unit = if i == 2 { MILLIS.w } else { 0 };
+    let icon = if width >= 16 + digits + unit { 16 } else { 0 };
+    let gap = width.saturating_sub(icon + digits + unit).min(3);
+    let start = icon + gap;
+    let total = start + digits + unit;
+    let slack = width.saturating_sub(total);
+    let inset = (slack / 2).saturating_sub(3).min(6);
+    let offset = match i {
+        0 => slack / 2 + inset,
+        1 => slack / 2,
+        _ => slack / 2 - inset,
+    };
+    let Some(dx) = x.checked_sub(rect.x + i * cell + offset) else {
+        return;
+    };
+    if dx >= total || total > width {
+        return;
+    }
+    let col = if dx < icon {
+        if i == 2 {
+            PULSE.column(day, 0, dx)
+        } else {
+            FOOT.column(day, 0, 244 + i * 80 + dx)
+        }
+    } else if dx < start {
+        return;
+    } else if dx < start + digits {
+        RATE.text(day, value, dx - start, false)
+    } else {
+        MILLIS.column(day, 0, dx - start - digits)
+    };
+    let tint = match (i, value) {
+        (2, [_, _, _, ..]) => Some(alert),
+        (2, [b'5'..=b'9', _]) => Some(rgb565(if day { 0xb75400 } else { 0xffac45 })),
+        _ => None,
+    };
+    let bottom = FRAME_HEIGHT - rect.y - rect.h / 2 - RATE.h / 2;
+    let pixels = &mut output[bottom..bottom + RATE.h];
+    col.decode(pixels);
+    if dx < icon
+        && let Some(color) = tint
+    {
+        for pixel in pixels {
+            if *pixel != card {
+                *pixel = color;
+            }
+        }
+    }
+}
 fn native_column(
     output: &mut [u16],
     x: usize,
@@ -554,7 +620,7 @@ fn draw_slot_overlay(
             }
             match raw {
                 b"BLANK" | b"WIDE" => (),
-                b"INTERNET" if !data.online || data.internet_down => {
+                b"INTERNET" | [b'N', b' ', ..] if !data.online || data.internet_down => {
                     let text = if rect.w >= 192 {
                         b"KEINE VERBINDUNG".as_slice()
                     } else {
@@ -571,6 +637,7 @@ fn draw_slot_overlay(
                         alert,
                     );
                 }
+                [b'N', b' ', rest @ ..] => network_column(output, x, rect, day, rest),
                 b"CLIMATE" | b"INTERNET" => {
                     let (values, units) = if raw == b"CLIMATE" {
                         (&data.climate, [b"C".as_slice(), b"%".as_slice()])
@@ -660,7 +727,27 @@ pub(super) fn apply_widget_overlays(
     frame: Frame,
     profile: &WidgetProfile,
 ) {
-    for (i, slot) in profile.slots.iter().enumerate() {
+    overlays(data, day, x, output, frame, profile, 0);
+}
+pub(super) fn footer_overlays(
+    data: &Data,
+    x: usize,
+    output: &mut [u16],
+    frame: Frame,
+    profile: &WidgetProfile,
+) {
+    overlays(data, false, x, output, frame, profile, 5);
+}
+fn overlays(
+    data: &Data,
+    day: bool,
+    x: usize,
+    output: &mut [u16],
+    frame: Frame,
+    profile: &WidgetProfile,
+    first: usize,
+) {
+    for (i, slot) in profile.slots.iter().enumerate().skip(first) {
         let whole = wide(profile, i);
         if whole && matches!(i, 6 | 8) {
             continue;

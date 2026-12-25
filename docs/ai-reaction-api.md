@@ -24,7 +24,7 @@ Home Assistant configured entities / requested entities / time / extra context
         │      trigger + threshold + condition         │
         │      per-rule cooldown                        │
         │                                               │
-        ├── esp_cat.react_ai ──► OpenAI-compatible API ─┼──► LLM + cat system prompt
+        ├── esp_cat.react (input) ──► OpenAI-compatible API ─┼──► LLM + cat system prompt
         │      (optional, per-call provider overrides)  │        │
         │                                               │        ▼
         │                                               │   structured reaction JSON
@@ -100,12 +100,13 @@ not echo back the temporary `animation` alias.
   fallback default 3000 ms) while the wire still carries `0` so firmware resolves its own
   default duration.
 - **Reaction cooldown:** when `cooldown_ms > 0`, a duplicate reaction is suppressed
-  (`reason: "cooldown"`) while the same reaction signature (emotion, action, duration, intensity
-  and look) is inside its cooldown window. Priority and cooldown are orchestration fields and are
-  **not** part of the firmware path.
+  (`reason: "cooldown"`) if the time since the last matching dispatch is below the requested
+  interval. On v2 the signature includes every visual field. Changing priority or cooldown
+  alone does not produce a new signature. HA retains 256 signatures, and the panel keeps
+  16 recent v2 signatures for direct calls. The v1 path omits both scheduling fields.
 - **Rule cooldown:** each UI rule has its own `cooldown_ms` checked by rule `id` before dispatch.
   Rule cooldown starts when the rule trigger and condition match.
-- **Unified path:** `esp_cat.react`, `esp_cat.react_ai`, and rule dispatches all go through the
+- **Unified path:** both branches of `esp_cat.react` and rule dispatches all go through the
   same normalization and dispatcher in `coordinator.py`.
 
 ## Firmware HTTP contract
@@ -145,14 +146,14 @@ Home Assistant detects three coffee types for the 10-minute coffee window (defau
 
 - `coffee` (normal coffee, signal `k`), default for unmatched/empty/missing program state.
 - `espresso` (signal `e`).
-- `latte_macchiato` (signal `l`).
+- `latte_macchiato` (signal `l`) groups milk drinks. The cat gets a foam moustache when it lowers the glass after the first sip. The example HA helper maps milk froth, cappuccino, flat white and other milk programs to this signal. For direct program matching, add your machine’s milk program names to `coffee_latte_states`.
 
 Configure the optional core fields:
 
 - `coffee_program_entity`: sensor reporting the active coffee program (for example
-  `sensor.coffee_program`).
+  `sensor.kaffeevollautomat_aktives_programm`).
 - `coffee_espresso_states`: default `Espresso`.
-- `coffee_latte_states`: default `Latte Macchiato, Latte`.
+- `coffee_latte_states`: milk drink names including Latte Macchiato, Cappuccino, Flat White and Milk froth by default.
 - `coffee_coffee_states`: default `Coffee, Kaffee`.
 
 State lists are comma-separated and matched case-insensitively. The coordinator subscribes to
@@ -203,7 +204,7 @@ Open **Configure** on an ESP Cat entry to reach the menu-based options editor:
 - **Save & close:** persists the draft. Navigating between menu steps does not save until this
   action; cancelling discards the draft.
 
-Per-call `esp_cat.react_ai` overrides are `base_url`, `model`, and `api_key`. Non-empty
+Per-call `esp_cat.react` overrides are `base_url`, `model`, and `api_key`. Non-empty
 per-call values override the stored AI defaults, so different automations can target different
 providers/models without firmware changes. Passing `api_key: ""` explicitly sends no
 Authorization header (useful for a keyless local endpoint while a default key is stored).
@@ -333,7 +334,7 @@ still appended so the model can only choose supported tokens.
   reloads; no secrets/entity payloads are persisted.
 - AI config adds `ai_temperature` (0.0-2.0, default 0.4), `ai_max_tokens` (0 delegates to the provider,
   positive integers set the response budget), and `ai_json_schema` (prefer structured JSON Schema output, default true;
-  validated JSON fallback and retry without schema on HTTP 400). `esp_cat.react_ai` adds
+  validated JSON fallback and retry without schema on HTTP 400). `esp_cat.react` adds
   `input` (arbitrary untrusted text/structured input), `preview` (return validated
   animation/payload without dispatch) and `fallback` (default true). Per-call
   `base_url`/`model`/`api_key` overrides remain. A different endpoint never inherits the saved key. User calls require HA administrator access. Avoid inline keys in action traces.
@@ -360,9 +361,47 @@ breaking diagnostics or leaking keys.
 All services support `return_response: true`, optional `entry_id` when multiple panels
 exist (required when more than one entry is configured), and raise translated errors.
 `esp_cat.react` also supports `preview: true` (validate/return path without dispatch);
-`esp_cat.react_ai` supports `input`, `preview`, and `fallback` (default true).
+`esp_cat.react` supports `input`, `preview`, and `fallback` (default true).
+
+Since 2.13.0 use one action, `esp_cat.react`, for both forms.
+Send either body to `POST /api/services/esp_cat/react?return_response`.
+
+- Direct animation — `{"action":"wave","emotion":"happy","duration_ms":5000}`
+- AI preview — `{"input":"Wave happily in a crown","preview":true}`
+
+Replace retired `esp_cat.react_ai` calls with `esp_cat.react`. Any of
+`input`, `context` or `entities` selects AI and requires administrator access
+for user calls. Use `input: {}` for an AI call without explicit context.
+Direct `text` is speech bubble content. Mixing direct and AI fields fails
+validation. Both forms support `preview: true` without sending to the display.
 
 ### `esp_cat.react` — direct structured dispatch
+
+For full v2 control, put the entire state under `reaction` and omit flat reaction fields.
+This manual example does not call an AI provider.
+
+```json
+{
+  "reaction": {
+    "version": 2,
+    "emotion": "happy",
+    "action": "dance",
+    "duration_ms": 5000,
+    "look": {"hat": "crown"},
+    "bubble": {"type": "speech", "text": "HELLO"},
+    "randomness": {"seed": 55, "variation": 10}
+  },
+  "preview": true
+}
+```
+
+HA resolves `randomness` to a reproducible intensity offset before sending the payload.
+An integer seed uses a default range of ±10 intensity points. Set `variation` to 0
+for no change. The final intensity stays within 0–100. The preview payload contains
+the exact resolved value. `interrupt: true` selects priority 1000. Meeting, offline,
+touch and cooldown checks still apply. Firmware 0.10.8 and HA 2.13.2 support these
+controls. The display composes the active v2 pose once per update and redraws changed
+sprite columns. Existing contextual clips continue to use baked sprites.
 
 Accepts a nested `reaction` mapping and/or flat fields (`emotion`, `action`, `animation`,
 `intensity`, `hat`, `glasses`, `mouth_item`, `fur`, `build`, `tail`, `priority`, `duration_ms`,
@@ -436,7 +475,7 @@ If suppressed, `dispatched` is `false`, `reason` is `"priority"` or `"cooldown"`
 is `200`, and no panel request is sent. Invalid reactions raise `ServiceValidationError`
 (`invalid_reaction`) without contacting the panel.
 
-### `esp_cat.react_ai` — optional AI-generated reaction
+### `esp_cat.react` — optional AI-generated reaction
 
 Collects context (configured role entities + optional `entities` union), adds time
 (`dt_util.now().isoformat()`) and optional free-form `context`, calls the OpenAI-compatible
@@ -458,7 +497,7 @@ output and credentials are excluded. Preview uses the same validation path.
 Example for an unstructured news item with a configured provider
 
 ```yaml
-action: esp_cat.react_ai
+action: esp_cat.react
 data:
   input: "After a freezing night, a community kitchen opened its doors to families in need."
   preview: true
@@ -491,7 +530,7 @@ or `credential` are replaced with `**REDACTED**`, including inside extra `contex
 keys are never included in context.
 
 ```yaml
-action: esp_cat.react_ai
+action: esp_cat.react
 data:
   entities:
     - sensor.extra
@@ -503,7 +542,7 @@ response_variable: cat_result
 Per-call provider override example:
 
 ```yaml
-action: esp_cat.react_ai
+action: esp_cat.react
 data:
   base_url: http://192.168.1.20:11434/v1
   model: qwen2.5:7b
@@ -716,8 +755,10 @@ root (`Makefile` target `fw-rust-only` and `esp-cat-display/scripts/rust-only.sh
   secret-like names are redacted from diagnostics and context sent to AI. Do not put secrets in
   custom system prompts or entity names.
 - Limits: context entity attributes keep only scalar values, strings truncated to 200 chars;
-  password/secret-like keys redacted; context is bounded to 24 entities and ~6000 chars with
-  short fingerprint cache/cooldowns. Reaction bounds: intensity `0..100`, priority `0..1000`,
+  password/secret-like keys redacted; the director preserves explicit input and context, then fits
+  up to 24 sensor entries into 6000 serialized characters. Oversized requests fail before
+  inference. The latest 16 decisions retain their cooldowns. The panel dispatch history keeps
+  the 256 most recently sent distinct signatures. Reaction bounds: intensity `0..100`, priority `0..1000`,
   duration `0` or `100..600000` ms, cooldown `0..600000` ms, timeout `5..60` s; v2 runtime
   state max 8 tracks, 4 effects, bubble text 24 chars, value/secondary 16 chars, compiled
   payload max 1024 bytes. AI temperature `0.0..2.0`, max tokens `0` or a positive whole number.

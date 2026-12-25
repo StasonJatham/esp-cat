@@ -58,6 +58,7 @@ impl V2Reason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V2Outcome {
     Accepted,
+    Played,
     NoReaction,
     Rejected(V2Reason),
 }
@@ -65,22 +66,23 @@ pub enum V2Outcome {
 impl V2Outcome {
     pub fn status_code(self) -> u16 {
         match self {
-            Self::Accepted | Self::NoReaction => 200,
+            Self::Accepted | Self::Played | Self::NoReaction => 200,
             Self::Rejected(_) => 409,
         }
     }
     pub fn reason(self) -> &'static str {
         match self {
-            Self::Accepted => "started",
+            Self::Accepted => "suppressed",
+            Self::Played => "started",
             Self::NoReaction => "no_reaction",
             Self::Rejected(r) => r.as_str(),
         }
     }
     pub fn accepted(self) -> bool {
-        matches!(self, Self::Accepted)
+        matches!(self, Self::Accepted | Self::Played)
     }
     pub fn played(self) -> bool {
-        matches!(self, Self::Accepted)
+        matches!(self, Self::Played)
     }
 }
 
@@ -270,12 +272,18 @@ pub fn response_json(animation: &str, outcome: V2Outcome) -> Buf<192> {
     let mut buf = Buf::<192>::new();
     let accepted = outcome.accepted();
     let played = outcome.played();
-    let _ = write!(
+    let (quote, name) = if animation.is_empty() {
+        ("", "null")
+    } else {
+        ("\"", animation)
+    };
+    if write!(
         &mut buf,
-        "{{\"received\":true,\"accepted\":{accepted},\"played\":{played},\"reason\":\"{}\",\"animation\":\"{}\",\"version\":2}}",
-        outcome.reason(),
-        animation
-    );
+        "{{\"received\":true,\"accepted\":{accepted},\"played\":{played},\"reason\":\"{}\",\"animation\":{quote}{name}{quote},\"version\":2}}",
+        outcome.reason()
+    ).is_err() {
+        return Buf::overflow();
+    }
     buf
 }
 
@@ -285,4 +293,27 @@ pub fn v2_default_animation() -> u8 {
 
 pub fn v2_no_reaction_token() -> &'static str {
     "no_reaction"
+}
+
+pub struct V2Request {
+    pub id: u32,
+    state: V2State,
+    deadline: u64,
+}
+
+impl V2Request {
+    pub fn new(id: u32, state: V2State, deadline: u64) -> Self {
+        Self {
+            id,
+            state,
+            deadline,
+        }
+    }
+    pub fn dispatch(self, engine: &mut crate::pet::Engine, now: u64) -> V2Outcome {
+        if now >= self.deadline {
+            V2Outcome::Rejected(V2Reason::Timeout)
+        } else {
+            engine.react_v2(self.state, now)
+        }
+    }
 }

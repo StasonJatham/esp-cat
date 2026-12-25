@@ -343,6 +343,7 @@ async def test_react_service_validation_errors_do_not_dispatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log("coordinator", "WARNING", "ESP Cat panel ", 1)
 async def test_react_service_panel_errors_and_multiple_entries(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -494,6 +495,9 @@ async def test_reaction_priority_cooldown_and_unload_cleanup(
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log(
+    "coordinator", "WARNING", "Skipping invalid ESP Cat reaction rule at index ", 1
+)
 async def test_rule_engine_state_trigger_threshold_condition_and_event(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:

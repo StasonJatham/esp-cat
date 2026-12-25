@@ -16,4 +16,21 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libjpeg-dev zlib1g-dev
       - run: pipx install uv==0.14.0
       - run: make setup
-      - run: make fw-test ha-check
+      - name: Install verified Gitleaks for policy checks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: scripts/strict.sh make policy-test fw-test ha-check ha-startup-check
+      - name: Install RustSec and OSV scanners
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz -o audit.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz" | sha256sum -c -
+          tar -xzf audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
+          curl -fsSL https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64 -o osv-scanner
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  osv-scanner" | sha256sum -c -
+          chmod 755 osv-scanner
+      - run: scripts/strict.sh make security

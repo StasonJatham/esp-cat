@@ -5,32 +5,18 @@ pub const SPEC: Clip = Clip {
     play: |r, e| {
         if r % 120 < 20 + e.hungry as u32 {
             &[
-                (6, 170),
-                (7, 170),
-                (8, 280),
-                (9, 165),
-                (8, 260),
-                (7, 180),
-                (6, 210),
-                (10, 390),
+                (6, 140), (7, 180), (8, 220), (9, 190), (10, 230), (11, 180),
+                (12, 210), (13, 180), (14, 180), (15, 320), (0, 360),
             ]
         } else {
             micro(r, SWISH)
         }
     },
+    frames: 16,
     ..DAILY
 };
 pub fn pose(f: usize) -> Pose {
-    let a = bend(f);
     let mut p = sitting(f);
-    p.prop = Prop::Bowl;
-    p.y += 2 * a;
-    if a >= 2 {
-        p.eyes = Eyes::Closed;
-    }
-    if f != 10 {
-        p.gaze_y = 1;
-    }
-    p.mouth = (f == 6) as i32;
+    Dish::Spaghetti.serve(&mut p, f);
     p
 }

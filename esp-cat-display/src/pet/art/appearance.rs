@@ -119,6 +119,14 @@ impl Outline {
     }
 }
 impl Hat {
+    pub const fn headroom(self) -> i32 {
+        match self {
+            Self::None | Self::Headset => 0,
+            Self::Cap | Self::Santa => 4,
+            Self::Crown | Self::Party | Self::Beanie | Self::Chef | Self::Beret | Self::Wizard => 2,
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "none" => Self::None,
@@ -144,6 +152,7 @@ impl Hat {
             Self::Chef => "chef",
             Self::Beret => "beret",
             Self::Wizard => "wizard",
+            Self::Santa => "santa",
         }
     }
 }

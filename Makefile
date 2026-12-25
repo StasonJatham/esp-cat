@@ -11,6 +11,9 @@ HA_MYPY := $(HA_BIN)/mypy
 HA_SYNC := UV_PROJECT_ENVIRONMENT="$(abspath $(HA_VENV))" uv sync --locked --group calendar
 
 export PYTHONDONTWRITEBYTECODE := 1
+override export RUSTDOCFLAGS := -Dwarnings
+override export PYTEST_ADDOPTS := -p no:cacheprovider
+override export PYTHONWARNINGS := error
 HA_SRC := .
 HOST_TRIPLE ?= $(shell rustc -vV | sed -n 's/^host: //p')
 
@@ -53,14 +56,14 @@ ha-venv:
 
 ha-lint: source-check
 	cd esp-cat-ha-plugin && $(HA_SYNC) --check
-	cd esp-cat-ha-plugin && $(HA_RUFF) check --no-fix $(HA_SRC)
-	cd esp-cat-ha-plugin && $(HA_RUFF) format --check $(HA_SRC)
+	cd esp-cat-ha-plugin && ../scripts/strict.sh $(HA_RUFF) check --no-fix $(HA_SRC)
+	cd esp-cat-ha-plugin && ../scripts/strict.sh $(HA_RUFF) format --check $(HA_SRC)
 
 ha-typecheck:
-	cd esp-cat-ha-plugin && $(HA_MYPY) --config-file pyproject.toml --no-incremental
+	cd esp-cat-ha-plugin && ../scripts/strict.sh $(HA_MYPY) --config-file pyproject.toml --no-incremental
 
 ha-protocol-test:
-	cd esp-cat-ha-plugin && $(HA_PY) -W error -m unittest tests.test_protocol tests.test_reactions tests.test_packaging tests.test_director tests.test_widgets tests.test_widget_validation
+	cd esp-cat-ha-plugin && ../scripts/strict.sh $(HA_PY) -W error -m unittest tests.test_protocol tests.test_reactions tests.test_packaging tests.test_director tests.test_widgets tests.test_widget_validation
 
 ha-startup-check:
 	cd esp-cat-ha-plugin && ../scripts/strict.sh $(HA_PY) -W error -m tools.strict_pytest --collect-only
@@ -95,8 +98,8 @@ fw-rust-only:
 
 fw-lint: fw-rust-only source-check
 	cd esp-cat-display && cargo fmt --all -- --check
-	cd esp-cat-display && cargo clippy --locked --workspace --all-targets --target "$(HOST_TRIPLE)" -- -D warnings
-	cd esp-cat-display && cargo clippy --locked --workspace --all-targets --target "$(HOST_TRIPLE)" --features debug-api -- -D warnings
+	cd esp-cat-display && ../scripts/strict.sh cargo clippy --locked --workspace --all-targets --target "$(HOST_TRIPLE)" -- -D warnings
+	cd esp-cat-display && ../scripts/strict.sh cargo clippy --locked --workspace --all-targets --target "$(HOST_TRIPLE)" --features debug-api -- -D warnings
 
 fw-test: fw-lint
 	scripts/strict.sh esp-cat-display/scripts/test.sh

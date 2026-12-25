@@ -8,6 +8,7 @@ pub struct Context {
     pub guard: bool,
     pub cold: bool,
     pub gain: bool,
+    pub loss: bool,
     pub hour: u8,
     pub minute: u8,
     pub signals: u16,
@@ -27,6 +28,12 @@ impl Context {
     pub const FROST: u16 = 1 << 11;
     pub fn holiday(self, code: char) -> bool {
         Self::signal_from_char(code) == Some(self.signals & 0xf000)
+    }
+
+    pub(super) fn summer_outfit(self, signal: u16) -> bool {
+        self.has(signal)
+            && !self.has(Self::SNOW | Self::FROST)
+            && (signal == Self::HOT || !self.has(Self::RAIN | Self::OVERCAST))
     }
 
     pub fn has(self, signal: u16) -> bool {

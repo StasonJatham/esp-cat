@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from . import replay
@@ -28,14 +33,8 @@ from .ai_protocol import (
     build_context,
     redact_context,
 )
-from .api import (
-    PanelAuthError,
-    PanelConnectionError,
-    PanelDebugDisabledError,
-    PanelError,
-    PanelResponseError,
-)
-from .capabilities import caps_supports_state_wire, compile_state_payload
+from .api import PanelClient, PanelError
+from .capabilities import caps_supports_state_wire
 from .const import (
     ATTR_ACTION,
     ATTR_ANIMATION,
@@ -54,31 +53,25 @@ from .const import (
     ATTR_HAT,
     ATTR_INPUT,
     ATTR_INTENSITY,
-    ATTR_LEVEL,
     ATTR_MODEL,
     ATTR_MOUTH_ITEM,
     ATTR_PREVIEW,
     ATTR_PRIORITY,
     ATTR_REACTION,
     ATTR_RESET,
-    ATTR_SECTION,
     ATTR_TAIL,
     CONF_AI_API_KEY,
     CONF_API_KEY,
     CONFIG_ENTRY_VERSION,
-    DEBUG_SECTIONS,
     DOMAIN,
-    LOG_LEVELS,
     PLATFORMS,
-    SERVICE_FETCH_DEBUG,
-    SERVICE_FETCH_LOGS,
     SERVICE_PERSONALITY,
     SERVICE_REACT,
-    SERVICE_REACT_AI,
 )
-from .coordinator import ESPCatConfigEntry, ESPCatCoordinator
+from .coordinator import ESPCatConfigEntry, ESPCatCoordinator, entry_stores
 from .credentials import resolve_key
 from .director import (
+    RUNTIME_ONLY_KEYS,
     DirectorError,
     bound_context,
     build_response_schema,
@@ -89,9 +82,11 @@ from .director import (
     state_to_reaction,
     summarize_input,
 )
+from .inbox import inbox_store
+from .panel_services import panel_error, register_panel_services, resolve_entry
 from .personality import METRIC_NAMES
 from .protocol import migrate_entry, normalize_config
-from .reaction import LOOK_KEYS, ReactionValidationError, build_reaction_path
+from .reaction import LOOK_KEYS, ReactionValidationError
 from .validation import vol
 from .visitor import VisitorView
 
@@ -126,146 +121,20 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _resolve_entry(hass: HomeAssistant, entry_id: str | None) -> ESPCatConfigEntry:
-    entries = hass.config_entries.async_entries(DOMAIN)
-    if entry_id:
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None or entry.domain != DOMAIN:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="unknown_entry",
-            )
-        return cast(ESPCatConfigEntry, entry)
-    if len(entries) == 1:
-        return cast(ESPCatConfigEntry, entries[0])
-    if not entries:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="not_loaded",
-        )
-    raise ServiceValidationError(
-        translation_domain=DOMAIN,
-        translation_key="multiple_entries",
-    )
-
-
-def _panel_error(err: PanelError, host: str) -> HomeAssistantError:
-    if isinstance(err, PanelAuthError):
-        return HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="panel_auth_failed",
-            translation_placeholders={"host": host},
-        )
-    if isinstance(err, PanelConnectionError):
-        return HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="panel_unreachable",
-            translation_placeholders={"host": host},
-        )
-    if isinstance(err, PanelResponseError):
-        return HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="panel_bad_response",
-            translation_placeholders={"host": host},
-        )
-    return HomeAssistantError(str(err))
-
-
 def _async_register_services(hass: HomeAssistant) -> None:
-    if not hass.services.has_service(DOMAIN, "test_video"):
-
-        async def test_video(call: ServiceCall) -> None:
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
-            await entry.runtime_data.visitor.test_video(use_replay=call.data["replay"])
-
-        async_register_admin_service(
-            hass,
-            DOMAIN,
-            "test_video",
-            test_video,
-            schema=vol.Schema(
-                {
-                    vol.Optional(ATTR_ENTRY_ID): cv.string,
-                    vol.Optional("replay", default=False): cv.boolean,
-                }
-            ),
-        )
-    if not hass.services.has_service(DOMAIN, SERVICE_FETCH_LOGS):
-        fetch_schema = vol.Schema(
-            {
-                vol.Optional(ATTR_LEVEL, default="debug"): vol.In(LOG_LEVELS),
-                vol.Optional(ATTR_ENTRY_ID): cv.string,
-            }
-        )
-
-        async def _handle_fetch_logs(call: ServiceCall) -> dict[str, Any]:
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
-            coordinator = entry.runtime_data
-            level = str(call.data.get(ATTR_LEVEL, "debug"))
-            try:
-                body = await coordinator.async_fetch_logs(level)
-            except PanelError as err:
-                raise _panel_error(err, coordinator.host_port) from err
-            return {"status": 200, "body": body}
-
-        async_register_admin_service(
-            hass,
-            DOMAIN,
-            SERVICE_FETCH_LOGS,
-            _handle_fetch_logs,
-            schema=fetch_schema,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_FETCH_DEBUG):
-        debug_schema = vol.Schema(
-            {
-                vol.Optional(ATTR_SECTION, default="all"): cv.string,
-                vol.Optional(ATTR_ENTRY_ID): cv.string,
-            }
-        )
-
-        async def _handle_fetch_debug(call: ServiceCall) -> dict[str, Any]:
-            section = str(call.data.get(ATTR_SECTION, "all")).strip().lower()
-            if section not in DEBUG_SECTIONS:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="invalid_debug_section",
-                )
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
-            coordinator = entry.runtime_data
-            try:
-                data = await coordinator.async_fetch_debug(section)
-            except PanelDebugDisabledError as err:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="debug_disabled",
-                    translation_placeholders={"host": coordinator.host_port},
-                ) from err
-            except PanelError as err:
-                raise _panel_error(err, coordinator.host_port) from err
-            return {
-                "status": 200,
-                "host": coordinator.host_port,
-                "section": section,
-                "debug": redact_context(data),
-                "data": redact_context(data),
-            }
-
-        async_register_admin_service(
-            hass,
-            DOMAIN,
-            SERVICE_FETCH_DEBUG,
-            _handle_fetch_debug,
-            schema=debug_schema,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
-
+    register_panel_services(hass)
     if not hass.services.has_service(DOMAIN, SERVICE_REACT):
         optional_token = vol.Any(cv.string, None)
         react_schema = vol.Schema(
             {
                 vol.Optional(ATTR_ENTRY_ID): cv.string,
+                vol.Optional(ATTR_INPUT): vol.Any(dict, str),
+                vol.Optional(ATTR_CONTEXT): vol.Any(dict, str),
+                vol.Optional(ATTR_ENTITIES): vol.All(cv.ensure_list, [cv.entity_id]),
+                vol.Optional(ATTR_BASE_URL): str,
+                vol.Optional(ATTR_MODEL): str,
+                vol.Optional(ATTR_API_KEY): str,
+                vol.Optional(ATTR_FALLBACK): vol.Boolean(),
                 vol.Optional(ATTR_REACTION): vol.Any(dict, None),
                 vol.Optional(ATTR_EMOTION): optional_token,
                 vol.Optional(ATTR_ACTION): optional_token,
@@ -286,15 +155,38 @@ def _async_register_services(hass: HomeAssistant) -> None:
         )
 
         async def _handle_react(call: ServiceCall) -> dict[str, Any]:
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
+            data = call.data
+            ai = any(key in data for key in (ATTR_INPUT, ATTR_CONTEXT, ATTR_ENTITIES))
+            manual = any(key in data for key in (ATTR_REACTION, *REACTION_FLAT_FIELDS))
+            overrides = any(
+                key in data for key in (ATTR_BASE_URL, ATTR_MODEL, ATTR_API_KEY, ATTR_FALLBACK)
+            )
+            if (ai and manual) or (overrides and not ai):
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="reaction_mode"
+                )
+            if ai:
+                if call.context.user_id:
+                    user = await hass.auth.async_get_user(call.context.user_id)
+                    if user is None:
+                        raise UnknownUser(context=call.context)
+                    if not user.is_admin:
+                        raise Unauthorized(context=call.context)
+                return await _direct_animation(call)
+            entry = resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
             coordinator = entry.runtime_data
             reaction = call.data.get(ATTR_REACTION)
             flat = {field: call.data[field] for field in REACTION_FLAT_FIELDS if field in call.data}
             preview = bool(call.data.get(ATTR_PREVIEW, False))
             try:
-                result = await coordinator.async_dispatch_reaction(
-                    reaction, flat=flat, preview=preview
-                )
+                if isinstance(reaction, dict) and RUNTIME_ONLY_KEYS.intersection(reaction):
+                    if flat:
+                        raise ReactionValidationError({"reaction": "mixed_runtime_fields"})
+                    result = await coordinator.async_dispatch_state(reaction, preview=preview)
+                else:
+                    result = await coordinator.async_dispatch_reaction(
+                        reaction, flat=flat, preview=preview
+                    )
             except ReactionValidationError as err:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -302,7 +194,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     translation_placeholders={"error": str(err)},
                 ) from err
             except PanelError as err:
-                raise _panel_error(err, coordinator.host_port) from err
+                raise panel_error(err, coordinator.host_port) from err
             status = result.get("status")
             if not isinstance(status, int):
                 status = 204 if result.get("dispatched") else 200
@@ -311,29 +203,6 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 "host": coordinator.host_port,
                 **result,
             }
-
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_REACT,
-            _handle_react,
-            schema=react_schema,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_REACT_AI):
-        react_ai_schema = vol.Schema(
-            {
-                vol.Optional(ATTR_ENTRY_ID): cv.string,
-                vol.Optional(ATTR_ENTITIES): vol.All(cv.ensure_list, [cv.entity_id]),
-                vol.Optional(ATTR_CONTEXT): vol.Any(dict, cv.string, None),
-                vol.Optional(ATTR_INPUT): vol.Any(dict, cv.string, None),
-                vol.Optional(ATTR_BASE_URL): vol.Any(cv.string, None),
-                vol.Optional(ATTR_MODEL): vol.Any(cv.string, None),
-                vol.Optional(ATTR_API_KEY): vol.Any(cv.string, None),
-                vol.Optional(ATTR_PREVIEW, default=False): vol.Boolean(),
-                vol.Optional(ATTR_FALLBACK, default=True): vol.Boolean(),
-            }
-        )
 
         def _ai_info(settings: Mapping[str, object] | None) -> dict[str, Any]:
             if settings is None:
@@ -372,8 +241,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 translation_placeholders=placeholders,
             ) from err
 
-        async def _handle_react_ai(call: ServiceCall) -> dict[str, Any]:
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
+        async def _direct_animation(call: ServiceCall) -> dict[str, Any]:
+            entry = resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
             coordinator = entry.runtime_data
             preview = bool(call.data.get(ATTR_PREVIEW, False))
             allow_fallback = bool(call.data.get(ATTR_FALLBACK, True))
@@ -449,7 +318,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
             if raw_input is not None and raw_input != "":
                 context["input"] = redact_context(raw_input)
             context["environment"] = _director_environment(facts)
-            context = bound_context(context)
+            try:
+                context = bound_context(context)
+            except ValueError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="ai_context_too_large"
+                ) from err
             binding_values = collect_binding_values(entities)
             caps = coordinator.capabilities
             provider_key = (
@@ -467,8 +341,6 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     fingerprint, mono_now
                 )
             decision: dict[str, Any] | None = None
-            fallback = False
-            fallback_reason: str | None = None
             ai_error_code: str | None = None
             latency_ms: float | None = None
             repairs = 0
@@ -551,91 +423,23 @@ def _async_register_services(hass: HomeAssistant) -> None:
                             )
                             _raise_ai_failure(err, settings)
                 else:
-                    if not allow_fallback:
-                        raise ServiceValidationError(
-                            translation_domain=DOMAIN,
-                            translation_key="ai_not_configured",
-                        )
                     ai_error_code = "ai_not_configured"
                     validation_outcome = "ai_not_configured"
                 if generated_decision is None:
                     generated_decision = deterministic_fallback(
                         facts, coordinator.personality, caps, entities
                     )
-                    fallback = True
-                    fallback_reason = ai_error_code or "ai_not_configured"
+                    generated_decision["fallback_reason"] = ai_error_code or "ai_not_configured"
                 decision = generated_decision
                 if not preview:
                     coordinator.director_cache.store(fingerprint, decision, mono_now)
             if decision is None:
                 raise HomeAssistantError("Missing director decision")
-            if cache_status == "cooldown":
-                state = decision.get("state")
-                reaction = (
-                    decision.get("legacy_reaction")
-                    if decision.get("legacy_reaction") is not None
-                    else state_to_reaction(state, caps)
-                    if isinstance(state, Mapping) and not decision.get("no_reaction")
-                    else None
-                )
-                result = {
-                    "dispatched": False,
-                    "reason": "cooldown",
-                    "outcome": "suppressed",
-                    "status": 200,
-                    "protocol": protocol,
-                    "received": False,
-                    "accepted": None,
-                    "played": None,
-                    "reaction": reaction,
-                    "state": state,
-                    "cached": True,
-                }
-                state_wire = caps_supports_state_wire(caps, coordinator.capabilities_negotiated)
-                if state_wire and isinstance(state, Mapping) and not decision.get("no_reaction"):
-                    result["path"] = "/v2/state"
-                    result["payload"] = compile_state_payload(state, caps)
-                elif reaction is not None:
-                    result["path"] = build_reaction_path(reaction)
-            elif preview:
-                if decision.get("no_reaction"):
-                    result = {
-                        "dispatched": False,
-                        "reason": "no_reaction",
-                        "outcome": "no_reaction",
-                        "preview": True,
-                        "no_reaction": True,
-                        "status": 200,
-                        "protocol": protocol,
-                        "received": False,
-                        "accepted": False,
-                        "played": False,
-                        "reaction": None,
-                        "state": decision.get("state"),
-                        "path": None,
-                    }
-                else:
-                    state = decision["state"]
-                    reaction = decision.get("legacy_reaction") or state_to_reaction(state, caps)
-                    result = {
-                        "dispatched": False,
-                        "reason": "preview",
-                        "outcome": "preview",
-                        "preview": True,
-                        "status": 200,
-                        "protocol": protocol,
-                        "received": False,
-                        "accepted": None,
-                        "played": None,
-                        "reaction": reaction,
-                        "state": state,
-                    }
-                    if caps_supports_state_wire(caps, coordinator.capabilities_negotiated):
-                        result["path"] = "/v2/state"
-                        result["payload"] = compile_state_payload(state, caps)
-                    else:
-                        result["path"] = build_reaction_path(reaction)
-            elif decision.get("no_reaction"):
+            fallback = decision.get("source") == "fallback"
+            fallback_reason = decision.get("fallback_reason")
+            if fallback:
+                ai_error_code = fallback_reason
+            if decision.get("no_reaction"):
                 result = {
                     "dispatched": False,
                     "reason": "no_reaction",
@@ -650,14 +454,29 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     "state": decision.get("state"),
                     "path": None,
                 }
-            elif caps_supports_state_wire(caps, coordinator.capabilities_negotiated):
-                result = await coordinator.async_dispatch_state(decision["state"])
+                if preview:
+                    result["preview"] = True
             else:
-                reaction = decision.get("legacy_reaction") or state_to_reaction(
-                    decision["state"], caps
-                )
+                dry_run = preview or cache_status == "cooldown"
                 try:
-                    result = await coordinator.async_dispatch_reaction(reaction)
+                    if protocol == "v2-state":
+                        result = await coordinator.async_dispatch_state(
+                            decision["state"], preview=dry_run
+                        )
+                    else:
+                        reaction = decision.get("legacy_reaction") or state_to_reaction(
+                            decision["state"], caps
+                        )
+                        result = await coordinator.async_dispatch_reaction(
+                            reaction, preview=dry_run
+                        )
+                        if dry_run:
+                            result["state"] = decision["state"]
+                    if cache_status == "cooldown" and result.get("reason") == "preview":
+                        result.pop("preview")
+                        result.update(reason="cooldown", outcome="suppressed", cached=True)
+                except PanelError as err:
+                    raise panel_error(err, coordinator.host_port) from err
                 except ReactionValidationError as err:
                     raise HomeAssistantError(
                         translation_domain=DOMAIN,
@@ -724,12 +543,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 "director": director_summary,
             }
 
-        async_register_admin_service(
-            hass,
+        hass.services.async_register(
             DOMAIN,
-            SERVICE_REACT_AI,
-            _handle_react_ai,
-            schema=react_ai_schema,
+            SERVICE_REACT,
+            _handle_react,
+            schema=react_schema,
             supports_response=SupportsResponse.OPTIONAL,
         )
 
@@ -749,7 +567,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         )
 
         async def _handle_personality(call: ServiceCall) -> dict[str, Any]:
-            entry = _resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
+            entry = resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
             coordinator = entry.runtime_data
             values = {name: call.data[name] for name in METRIC_NAMES if name in call.data}
             snapshot = await coordinator.async_update_personality(
@@ -779,17 +597,48 @@ async def async_setup_entry(hass: HomeAssistant, entry: ESPCatConfigEntry) -> bo
         raise ConfigEntryNotReady("Check ESP Cat credentials in secrets.yaml") from None
     coordinator = ESPCatCoordinator(hass, entry, config=config)
     await coordinator.async_load()
+    await coordinator.inbox.load()
     await coordinator.async_first_push()
-    entry.async_on_unload(await replay.subscribe(hass, config, coordinator.visitor.play))
-    coordinator.async_start()
+    entry.async_on_unload(
+        await replay.subscribe(hass, config, coordinator.visitor.play, coordinator.visitor.covered)
+    )
     entry.runtime_data = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        coordinator.async_start()
+        coordinator.inbox.start()
+    except BaseException:
+        await _stop_runtime(coordinator)
+        raise
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
+
+
+async def _stop_runtime(coordinator: ESPCatCoordinator) -> None:
+    try:
+        await coordinator.inbox.stop()
+    finally:
+        await coordinator.async_stop()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ESPCatConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        await entry.runtime_data.async_stop()
+        await _stop_runtime(entry.runtime_data)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ESPCatConfigEntry) -> None:
+    store = inbox_store(hass, entry.entry_id)
+    try:
+        if (await store.async_load() or {}).get("id"):
+            cfg = normalize_config(entry.data, entry.options)
+            key = await resolve_key(hass, cfg[CONF_API_KEY])
+            client = PanelClient(async_get_clientsession(hass), cfg["host"], cfg["port"], key)
+            await client.async_notify("0")
+    except PanelError, ValueError, OSError:
+        pass
+    finally:
+        await store.async_remove()
+        for state_store in entry_stores(hass, entry.entry_id):
+            await state_store.async_remove()

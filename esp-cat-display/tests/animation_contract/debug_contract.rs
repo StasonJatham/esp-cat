@@ -61,8 +61,10 @@ fn debug_json_is_bounded_valid_deterministic_and_reflects_counters() {
     debug::record_animation(Some(5), 3, 2);
     debug::record_clip(Id::Meeting as u8, 2);
     debug::record_state_post(8_500, 204);
-    debug::record_render(1_200, Some(2_300), true);
-    debug::record_render(900, Some(1_100), false);
+    debug::record_render(1_200, 80);
+    debug::record_event(2_300);
+    debug::record_render(900, 16);
+    debug::record_event(1_100);
     debug::record_skipped_redraw();
     debug::reaction_received();
     debug::reaction_accepted();
@@ -128,9 +130,9 @@ fn debug_json_is_bounded_valid_deterministic_and_reflects_counters() {
         find(display, "max_render_us"),
         Some(&json::Json::Num(1200.0))
     );
-    assert_eq!(find(display, "spi_strips"), Some(&json::Json::Num(160.0)));
-    assert_eq!(find(display, "spi_bytes"), Some(&json::Json::Num(614400.0)));
-    assert_eq!(find(display, "full_updates"), Some(&json::Json::Num(2.0)));
+    assert_eq!(find(display, "spi_strips"), Some(&json::Json::Num(16.0)));
+    assert_eq!(find(display, "spi_bytes"), Some(&json::Json::Num(61440.0)));
+    assert_eq!(find(display, "full_updates"), Some(&json::Json::Num(1.0)));
     assert_eq!(find(display, "dirty_updates"), Some(&json::Json::Num(1.0)));
     assert_eq!(
         find(display, "skipped_redraws"),

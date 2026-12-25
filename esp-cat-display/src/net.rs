@@ -1,29 +1,31 @@
+use core::cell::RefCell;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use embassy_futures::select::{Either, select};
 use embassy_net::Runner;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
 use embassy_time::{Duration, Instant, with_timeout};
-use esp_cat::animation::{self, V2Outcome, V2Reason, V2State};
+use esp_cat::animation::{self, V2Outcome, V2Reason, V2Request, V2State};
 use esp_cat::logbuf::Buf;
+use esp_cat::notice::{Presentation, Status};
 use esp_cat::pet::Reaction;
 use esp_cat::state::Data;
 use esp_cat::{debug, info, logbuf, state, warn};
 use esp_println::println;
 use esp_radio::wifi::Interface;
+mod body;
 pub(crate) mod wifi;
 
 include!(concat!(env!("OUT_DIR"), "/network.rs"));
 const PANEL_KEY: state::PanelKey = state::PanelKey(*include_bytes!(env!("ESP_CAT_KEY_DIGEST")));
 
+pub(crate) static PRESENTATION: Mutex<CriticalSectionRawMutex, RefCell<Presentation>> =
+    Mutex::new(RefCell::new(Presentation::new()));
 pub(crate) static UPDATES: Signal<CriticalSectionRawMutex, Data> = Signal::new();
 pub(crate) static REACTIONS: Signal<CriticalSectionRawMutex, Reaction> = Signal::new();
-
-#[derive(Clone, Copy)]
-pub(crate) struct V2Request {
-    pub id: u32,
-    pub state: V2State,
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct V2Ack {
@@ -40,7 +42,9 @@ pub(crate) fn ack_v2(ack: V2Ack) {
 }
 
 enum Request {
-    Visitor,
+    Documentation(bool),
+    NoContent,
+    Notification(Status),
     State(Data, bool),
     StateInvalid,
     React(Reaction),
@@ -109,14 +113,12 @@ async fn serve_debug(sock: &mut embassy_net::tcp::TcpSocket<'_>, section: esp_ca
     send_json_body(sock, 200, body.as_bytes()).await;
 }
 
-async fn wait_v2_ack(id: u32) -> Option<V2Outcome> {
-    let start = Instant::now();
+async fn wait_v2_ack(id: u32, deadline: u64) -> Option<V2Outcome> {
     loop {
-        let elapsed = start.elapsed().as_millis();
-        if elapsed >= V2_ACK_TIMEOUT_MS {
+        let remaining = deadline.saturating_sub(Instant::now().as_millis());
+        if remaining == 0 {
             return None;
         }
-        let remaining = (V2_ACK_TIMEOUT_MS - elapsed).max(1);
         match with_timeout(Duration::from_millis(remaining), V2_ACK.wait()).await {
             Ok(ack) if ack.id == id => return Some(ack.outcome),
             Ok(_) => continue,
@@ -186,6 +188,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
 
         let mut last_seen = Instant::now();
         let (mut rx, mut tx) = ([0; 1460], [0; 1460]);
+        let mut buf = [0u8; 1280];
         let ha = HA;
         let ha_addr = embassy_net::Ipv4Address::new(ha[0], ha[1], ha[2], ha[3]);
         let mut announce = true;
@@ -230,7 +233,6 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     embassy_net::IpAddress::Ipv4(v4) => Some(v4.octets()),
                 });
             let request = with_timeout(Duration::from_millis(1700), async {
-                let mut buf = [0u8; 1280];
                 let mut n = 0usize;
                 loop {
                     if n == buf.len() {
@@ -247,9 +249,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     let Some(end) = buf[..n].windows(4).position(|s| s == b"\r\n\r\n") else {
                         continue;
                     };
-                    let mut v2_state = false;
-                    let mut content_length = 0usize;
-                    let mut v2_limit = false;
+                    let (notify, content_length);
                     {
                         let Ok(head) = core::str::from_utf8(&buf[..end + 4]) else {
                             return Some(Request::BadRequest);
@@ -258,64 +258,50 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                         let mut parts = first_line.split_ascii_whitespace();
                         let method = parts.next().unwrap_or("");
                         let target = parts.next().unwrap_or("");
+                        if method == "GET" && matches!(target, "/" | "/openapi.json") {
+                            return Some(Request::Documentation(target == "/"));
+                        }
                         if method == "GET" && target != "/v2/caps" && !target.starts_with("/logs") {
                             debug!("non-caps GET length {}", target.len());
                         }
-                        if matches!(target, "/v2/visitor" | "/v2/watch") {
+                        if matches!(
+                            target,
+                            "/v2/visitor" | "/v2/watch" | "/v2/bell" | "/v2/bell/quiet"
+                        ) {
                             if remote != Some(ha) || !state::authorized(head, PANEL_KEY) {
                                 return Some(Request::Forbidden);
                             }
                             let Some(len) = state::visitor::visitor_length(head) else {
                                 return Some(Request::BadRequest);
                             };
-                            if target == "/v2/watch" {
+                            if target != "/v2/visitor" {
                                 if n != end + 4 {
                                     return Some(Request::BadRequest);
                                 }
-                                crate::visitor::watch().await;
-                                return Some(Request::Visitor);
+                                crate::visitor::watch(target).await;
+                                return Some(Request::NoContent);
                             }
                             return Some(
                                 if crate::visitor::command(&mut sock, &buf[end + 4..n], len).await {
-                                    Request::Visitor
+                                    Request::NoContent
                                 } else {
                                     Request::BadRequest
                                 },
                             );
                         }
-                        if target == "/v2/state" {
+                        notify = target == "/v2/notify";
+                        if notify || target == "/v2/state" {
                             if remote != Some(ha) || !state::authorized(head, PANEL_KEY) {
                                 return Some(Request::Forbidden);
                             }
                             if method != "POST" {
                                 return Some(Request::BadRequest);
                             }
-                            let mut cl: Option<usize> = None;
-                            for line in head.lines().skip(1) {
-                                if let Some((k, v)) = line.split_once(':') {
-                                    if k.trim().eq_ignore_ascii_case("Content-Length") {
-                                        if cl.is_some() {
-                                            return Some(Request::BadRequest);
-                                        }
-                                        match v.trim().parse::<usize>() {
-                                            Ok(v) => cl = Some(v),
-                                            Err(_) => return Some(Request::BadRequest),
-                                        }
-                                    }
-                                }
-                            }
-                            let Some(cl) = cl else {
+                            let Some(len) = body::content_length(head, notify) else {
                                 return Some(Request::BadRequest);
                             };
-                            if cl > 1024 {
-                                v2_limit = true;
-                                content_length = 0;
-                            } else {
-                                content_length = cl;
-                            }
-                            v2_state = true;
-                        }
-                        if !v2_state {
+                            content_length = len;
+                        } else {
                             if method == "GET"
                                 && (target == "/logs" || target.starts_with("/logs?"))
                             {
@@ -398,11 +384,11 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                                 .or(Some(Request::StateInvalid));
                         }
                     }
-                    if v2_limit {
+                    if content_length > 1024 {
                         return Some(Request::V2Reject(V2Reason::LimitExceeded));
                     }
                     let total = end + 4 + content_length;
-                    if total > buf.len() {
+                    if total > buf.len() || (notify && n > total) {
                         return Some(Request::BadRequest);
                     }
                     while n < total {
@@ -420,6 +406,17 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     let Ok(body) = core::str::from_utf8(&buf[end + 4..total]) else {
                         return Some(Request::BadRequest);
                     };
+                    if notify {
+                        let now = Instant::now().as_millis();
+                        let status = PRESENTATION.lock(|cell| cell.borrow_mut().command(body, now));
+                        let Some(status) = status else {
+                            return Some(Request::BadRequest);
+                        };
+                        if body != "?" || status.status == "expired" {
+                            crate::visitor::CHANGED.signal(());
+                        }
+                        return Some(Request::Notification(status));
+                    }
                     return Some(match animation::parse_pipe_state(body) {
                         Ok(st) => Request::V2State(st),
                         Err(animation::V2ParseError::Malformed) => Request::BadRequest,
@@ -432,8 +429,27 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                 crate::visitor::CHANGED.signal(());
                 Some(Request::BadRequest)
             });
+            body::clear(&mut buf);
             match request {
-                Some(Request::Visitor) => {
+                Some(Request::Documentation(true)) => {
+                    let page = include_bytes!(concat!(env!("OUT_DIR"), "/swagger.html"));
+                    let mut head = Buf::<192>::new();
+                    let _ = write!(
+                        &mut head,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        page.len()
+                    );
+                    if tcp_send(&mut sock, head.as_bytes()).await {
+                        let _ = tcp_send(&mut sock, page).await;
+                    }
+                    sock.close();
+                    let _ = with_timeout(Duration::from_millis(300), sock.flush()).await;
+                }
+                Some(Request::Documentation(false)) => {
+                    let spec = include_bytes!(concat!(env!("OUT_DIR"), "/openapi.json"));
+                    send_json_body(&mut sock, 200, spec).await;
+                }
+                Some(Request::NoContent) => {
                     let _ = tcp_send(
                         &mut sock,
                         b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
@@ -500,8 +516,9 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     debug::reaction_received();
                     let anim = animation::animation_name(st.animation);
                     let id = V2_NEXT_ID.fetch_add(1, Relaxed);
-                    V2_REQUESTS.signal(V2Request { id, state: st });
-                    let outcome = match wait_v2_ack(id).await {
+                    let deadline = Instant::now().as_millis() + V2_ACK_TIMEOUT_MS;
+                    V2_REQUESTS.signal(V2Request::new(id, st, deadline));
+                    let outcome = match wait_v2_ack(id, deadline).await {
                         Some(outcome) => outcome,
                         None => {
                             #[cfg(feature = "debug-api")]
@@ -526,7 +543,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     send_json_body(
                         &mut sock,
                         outcome.status_code(),
-                        animation::response_json("-", outcome).as_bytes(),
+                        animation::response_json("", outcome).as_bytes(),
                     )
                     .await;
                 }
@@ -543,6 +560,10 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                     sock.close();
                     let _ = with_timeout(Duration::from_millis(200), sock.flush()).await;
                 }
+                Some(Request::Notification(status)) => {
+                    let payload = body::status_json(status.id, status.status, status.remaining_ms);
+                    send_json_body(&mut sock, 200, payload.as_bytes()).await;
+                }
                 Some(Request::BadRequest) => {
                     let _ = tcp_send(&mut sock, RESP_400).await;
                     debug!("http request bad");
@@ -557,6 +578,8 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>) {
                 }
                 _ => sock.close(),
             }
+            drop(sock);
+            body::clear(&mut rx);
         }
         warn!("network config down");
         crate::visitor::stop();

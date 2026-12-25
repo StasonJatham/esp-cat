@@ -551,7 +551,6 @@
     "scared": "shiver",
     "christmas": "celebrate",
     "coffee": "espresso",
-    "latte": "espresso",
     "sleep": "sleeping",
     "look": "laptop",
     "purr": "happy",
@@ -1808,6 +1807,50 @@
         "mouth_item": "espresso",
         "fur": "orange",
         "build": "slim",
+        "tail": "classic"
+      },
+      "face": {
+        "eyes": "half",
+        "mouth": "sip",
+        "ears": "pointed",
+        "gaze": "down",
+        "brows": "neutral"
+      },
+      "transition_ms": 200,
+      "restore": true,
+      "start_ms": 0,
+      "end_ms": 0,
+      "loop": true,
+      "tracks": [
+        {
+          "channel": "body_breath",
+          "value": 1,
+          "duration_ms": 1200,
+          "repeat": 2,
+          "intensity": true
+        },
+        {
+          "channel": "paw_right",
+          "value": "hold",
+          "duration_ms": 1200,
+          "repeat": 2
+        }
+      ]
+    },
+    "latte": {
+      "clip": "latte",
+      "emotion": "coffee",
+      "action": "latte",
+      "default_duration_ms": 600000,
+      "priority": 85,
+      "cooldown_ms": 1000,
+      "expression": "sip",
+      "look": {
+        "hat": "none",
+        "glasses": "none",
+        "mouth_item": "latte",
+        "fur": "orange",
+        "build": "normal",
         "tail": "classic"
       },
       "face": {

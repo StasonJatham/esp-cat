@@ -74,7 +74,7 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, sleep: bool, motion: i32) {
         draw_sleep_extras(p, curl, motion);
         return;
     }
-    if pose.prop != Prop::Laptop {
+    if !matches!(pose.prop, Prop::Laptop | Prop::Butterfly) {
         hind_legs(p, pose);
     }
     let body = [

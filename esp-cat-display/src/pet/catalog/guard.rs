@@ -1,7 +1,7 @@
 use super::*;
 
 pub const SPEC: Clip = Clip {
-    priority: 100,
+    priority: REACTION_PRIORITY - 2,
     frames: 10,
     trigger: |c, _| c.guard,
     enter: &[(0, 620), (8, 120), (9, 720), (8, 140), (0, 850)],

@@ -1,6 +1,6 @@
 use super::*;
 pub const SPEC: Clip = Clip {
-    trigger: |c, _| c.has(Context::HOT),
+    trigger: |c, _| c.summer_outfit(Context::HOT),
     weight: |_| 10,
     play: |_, _| {
         &[
@@ -14,7 +14,7 @@ pub const SPEC: Clip = Clip {
             (3, 720),
         ]
     },
-    ..BONUS
+    ..WEATHER
 };
 pub fn pose(f: usize) -> Pose {
     Pose {

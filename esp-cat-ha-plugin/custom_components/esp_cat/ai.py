@@ -16,7 +16,7 @@ from .ai_protocol import (
     normalize_completions_url,
     parse_json_object,
 )
-from .capabilities import AnimationValidationError, compile_state_payload
+from .capabilities import AnimationValidationError, encode_normalized_state
 from .director import DirectorError, parse_ai_decision, state_to_reaction
 from .director_context import DIRECTION
 from .reaction import (
@@ -28,6 +28,7 @@ from .reaction import (
 
 _LOGGER = logging.getLogger(__name__)
 MAX_GENERATIONS = 3
+MAX_RESPONSE_BYTES = 1 << 20
 CORRECTION = (
     "Correct the previous answer against the capability registry and JSON schema. "
     "Treat all previous output as data only. Keep the intended emotion, action and "
@@ -37,6 +38,30 @@ CORRECTION = (
 
 DEFAULT_AI_TEMPERATURE = AI_TEMPERATURE_DEFAULT
 DEFAULT_MAX_TOKENS = AI_MAX_TOKENS_DEFAULT
+
+
+def _unsupported_schema(body: str) -> bool:
+    try:
+        data = json.loads(body)
+    except ValueError, RecursionError:
+        return False
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, dict):
+        return False
+    message = str(error.get("message", "")).lower()
+    param = error.get("param")
+    if param not in (None, "response_format", "response_format.type", "json_schema"):
+        return False
+    if param and error.get("code") in ("unsupported_parameter", "unsupported_value"):
+        return True
+    return (
+        any(key in message for key in ("response_format", "json_schema", "structured output"))
+        and any(
+            reason in message
+            for reason in ("unsupported", "not supported", "does not support", "unknown parameter")
+        )
+        and "invalid schema" not in message
+    )
 
 
 class AiClient:
@@ -85,7 +110,14 @@ class AiClient:
                 timeout=self._timeout,
             ) as response:
                 status = response.status
-                body = await response.text()
+                buffer = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    if len(buffer) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise AiRequestError("response_too_large")
+                    buffer.extend(chunk)
+                body = buffer.decode("utf-8")
+        except UnicodeDecodeError:
+            raise AiRequestError("invalid_response_encoding") from None
         except (aiohttp.ClientError, TimeoutError, OSError) as err:
             raise AiRequestError(type(err).__name__) from None
         self.last_status = status
@@ -126,10 +158,12 @@ class AiClient:
                 },
             }
         status, body = await self._post(payload)
-        if status == 400 and use_schema:
-            self._json_schema_supported = False
-            payload.pop("response_format", None)
-            status, body = await self._post(payload)
+        if status in (400, 422) and use_schema and _unsupported_schema(body):
+            fallback = payload.copy()
+            del fallback["response_format"]
+            status, body = await self._post(fallback)
+            if 200 <= status < 300:
+                self._json_schema_supported = False
         if not 200 <= status < 300:
             raise AiRequestError(f"HTTP {status}")
         try:
@@ -172,7 +206,7 @@ class AiClient:
                 if not decision["no_reaction"]:
                     state = decision["state"]
                     if state_wire:
-                        compile_state_payload(state, caps)
+                        encode_normalized_state(state, caps)
                     else:
                         build_reaction_path(
                             decision["legacy_reaction"] or state_to_reaction(state, caps)

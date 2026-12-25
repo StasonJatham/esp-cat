@@ -122,8 +122,9 @@ pub(super) fn format_msg(msg: &mut [u8; MSG_LEN], args: fmt::Arguments<'_>) -> u
         }
     }
     let mut writer = Writer { buf: msg, len: 0 };
-    let _ = fmt::write(&mut writer, args);
-    writer.len as u8
+    match fmt::write(&mut writer, args) {
+        Ok(()) | Err(fmt::Error) => writer.len as u8,
+    }
 }
 
 pub fn log(level: Level, args: fmt::Arguments<'_>) {

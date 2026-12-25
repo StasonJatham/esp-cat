@@ -26,6 +26,7 @@ pub struct ViewState {
     pub day: bool,
     pub frame: Frame,
     pub widgets: WidgetProfile,
+    pub quiet_bell: Bell,
 }
 impl ViewState {
     pub fn dashboard(mut data: Data, day: bool, frame: Frame) -> Self {
@@ -109,6 +110,7 @@ impl ViewState {
             data,
             day,
             frame,
+            quiet_bell: Bell::Off,
             widgets: WidgetProfile::new(),
         }
     }
@@ -117,6 +119,7 @@ impl ViewState {
             data,
             day,
             frame,
+            quiet_bell: Bell::Off,
             widgets,
         }
     }
@@ -188,6 +191,9 @@ impl DirtyColumns {
     }
 
     pub fn transfer(prev: &ViewState, next: &ViewState, full: bool) -> Self {
+        if let Some(changes) = room::dirty(prev, next, full) {
+            return changes;
+        }
         let same_content = prev.day == next.day && prev.data == next.data;
         let same_dashboard = same_content && prev.widgets == next.widgets;
         if same_content && prev.frame == next.frame {
@@ -214,7 +220,22 @@ impl DirtyColumns {
             }
             return dirty;
         }
-        let visitor = prev.frame.id == Id::Visitor || next.frame.id == Id::Visitor;
+        if prev.day == next.day
+            && prev.frame == next.frame
+            && prev.widgets == next.widgets
+            && !slot_custom(&next.data, 0, &next.widgets.slots[0])
+            && !next.widgets.slots[1..]
+                .iter()
+                .any(|w| w.enabled && w.kind == WidgetKind::Clock)
+            && (Data {
+                clock: next.data.clock,
+                epoch_ms: next.data.epoch_ms,
+                ..prev.data
+            }) == next.data
+        {
+            return Self::clock_delta(&prev.data, &next.data, next.day, full);
+        }
+        let visitor = prev.frame.id.is_visitor() || next.frame.id.is_visitor();
         let moved_pet = same_dashboard
             && prev
                 .widgets
@@ -256,6 +277,26 @@ impl DirtyColumns {
                     return Self::all();
                 }
                 dirty.set(x);
+            }
+        }
+        dirty
+    }
+
+    fn clock_delta(prev: &Data, next: &Data, day: bool, full: bool) -> Self {
+        let mut dirty = Self::EMPTY;
+        let a = clock_text(prev);
+        let b = clock_text(next);
+        for i in 0..a.len() {
+            if a[i] == b[i] {
+                continue;
+            }
+            for x in i * CLOCK.w..(i + 1) * CLOCK.w {
+                if CLOCK.text(day, &a, x, false).id != CLOCK.text(day, &b, x, false).id {
+                    if full {
+                        return Self::all();
+                    }
+                    dirty.set(12 + x);
+                }
             }
         }
         dirty
@@ -307,6 +348,16 @@ impl DirtyColumns {
     pub fn bytes(&self) -> usize {
         self.strips() * STRIP_BYTES
     }
+    pub fn single_window(self) -> Option<DirtyRange> {
+        let mut ranges = self.strip_ranges();
+        let first = ranges.next()?;
+        let end = ranges.last().unwrap_or(first).end;
+        Some(DirtyRange {
+            start: first.start / 2 * 2,
+            end: end.next_multiple_of(2),
+        })
+    }
+
     pub fn column_ranges(&self) -> DirtyRanges {
         DirtyRanges {
             mask: *self,
@@ -327,7 +378,7 @@ pub fn window_bytes(start: usize, end: usize) -> [u8; 4] {
     let end = end as u16;
     [(start >> 8) as u8, start as u8, (end >> 8) as u8, end as u8]
 }
-fn seasonal_hat(d: &Data) -> u8 {
+pub(crate) fn seasonal_hat(d: &Data) -> u8 {
     if !d.holiday_mode || !d.online {
         return 0;
     }
@@ -341,7 +392,13 @@ fn seasonal_hat(d: &Data) -> u8 {
         _ => 0,
     }
 }
-fn accessories(d: &Data, frame: Frame) -> [u8; 3] {
+fn weather_frame(d: &Data, mut frame: Frame) -> Frame {
+    if matches!(frame.id, Id::Rain | Id::Snow | Id::Frost) && seasonal_hat(d) != 0 {
+        frame.index |= 4;
+    }
+    frame
+}
+pub(super) fn accessories(d: &Data, frame: Frame) -> [u8; 3] {
     if d.active
         || frame.id == Id::Meeting
         || (!d.holiday_mode
@@ -350,7 +407,7 @@ fn accessories(d: &Data, frame: Frame) -> [u8; 3] {
     {
         return [0; 3];
     }
-    let defaults = ANCHORS[frame.sprite()].2;
+    let defaults = ANCHORS[weather_frame(d, frame).sprite()].2;
     let reaction = frame.id.spec().mode == crate::pet::Mode::React;
     let mut ids = d.accessories;
     for (id, default) in ids.iter_mut().zip(defaults) {
@@ -360,7 +417,7 @@ fn accessories(d: &Data, frame: Frame) -> [u8; 3] {
             *id = 0;
         }
     }
-    if ids[0] == 0 && defaults[0] == 0 && !matches!(frame.id, Id::Snow | Id::Christmas) {
+    if ids[0] == 0 && defaults[0] == 0 && frame.id != Id::Christmas {
         ids[0] = seasonal_hat(d);
     }
     ids
@@ -386,13 +443,13 @@ pub fn column_signature_widgets(
     frame: Frame,
     widgets: &WidgetProfile,
 ) -> u64 {
-    if custom_covers(d, widgets, x) {
+    if room::selected(d, frame, widgets).is_some() || custom_covers(d, widgets, x) {
         column_pixels_signature(d, day, x, frame, widgets)
     } else {
         column_signature(d, day, x, frame)
     }
 }
-const SPRITE_PARTS: [SpritePart; 6] = [FEET, TAIL, PAWS, FACE, EARS, TUFT];
+pub(super) const SPRITE_PARTS: [SpritePart; 6] = [FEET, TAIL, PAWS, FACE, EARS, TUFT];
 
 fn same_pixels(a: &ViewState, b: &ViewState, x: usize, same_base: bool) -> bool {
     let render = |v: &ViewState, out: &mut [u16; FRAME_HEIGHT]| {
@@ -452,6 +509,14 @@ pub fn column_widgets(
     frame: Frame,
     widgets: &WidgetProfile,
 ) {
+    if let Some(scene) = room::selected(d, frame, widgets) {
+        footer(d, false, x).decode(&mut output[12..44]);
+        output[..2].fill(NIGHT_BG);
+        widgets::footer_overlays(d, x, output, frame, widgets);
+        room::render(scene, d, frame, widgets, x, output);
+        cache.fill(usize::MAX);
+        return;
+    }
     column(d, day, x, output, cache, frame);
     if custom_covers(d, widgets, x) {
         apply_widget_overlays(d, day, x, output, frame, widgets);
@@ -485,6 +550,7 @@ fn column_impl(
     frame: Frame,
     mut note: impl FnMut(bool),
 ) {
+    let frame = weather_frame(d, frame);
     let mut used = 0;
     let mut slot = 0;
     compose(d, day, x, frame, |c| {
@@ -501,7 +567,7 @@ fn column_impl(
     let parts = accessories(d, frame);
     if parts != [0; 3] && (32..272).contains(&x) {
         let (cx, cy, _) = ANCHORS[frame.sprite()];
-        let (left, top, scale) = if frame.id == Id::Visitor {
+        let (left, top, scale) = if frame.id.is_visitor() {
             (-4, 52, 5)
         } else if frame.id.compact() {
             (56, 104, 4)
@@ -523,14 +589,13 @@ fn column_impl(
             }
             let start = ACCESSORY_COLS[i] as usize;
             let end = ACCESSORY_COLS[i + 1] as usize;
+            let floor = if top == 104 { top } else { 40 };
+            let mut anchor = i32::from(cy);
+            if layer == 0 {
+                anchor = anchor.max(HAT_HEADROOM[usize::from(id)] - (top - floor) / scale);
+            }
             for &(dy, len, rgb) in &ACCESSORY_RUNS[start..end] {
-                let anchor = if layer == 0 && id == SANTA_HAT {
-                    cy.max(2)
-                } else {
-                    cy
-                };
-                let y = top + scale * (anchor as i32 + dy as i32);
-                let floor = if top == 104 { top } else { 40 };
+                let y = top + scale * (anchor + i32::from(dy));
                 let a = y.clamp(floor, 264) as usize;
                 let b = (y + scale * len as i32).clamp(floor, 264) as usize;
                 output[320 - b..320 - a].fill(rgb.to_be());
@@ -539,6 +604,32 @@ fn column_impl(
                 cache.fill(usize::MAX);
             }
         }
+    }
+}
+pub(super) fn clock_text(d: &Data) -> [u8; 8] {
+    let [a, b, _, c, e] = d.clock;
+    let sec = ((d.epoch_ms / 1000) % 60) as u8;
+    if d.online {
+        [a, b, b':', c, e, b':', b'0' + sec / 10, b'0' + sec % 10]
+    } else {
+        *b"--:--:--"
+    }
+}
+
+pub(super) fn footer(d: &Data, day: bool, x: usize) -> Column {
+    let (digits, anchor) = match x {
+        0..120 => (&d.climate[0], 92usize),
+        120..232 => (&d.climate[1], 198),
+        232..324 => (&d.wan[0], 262),
+        _ => (&d.wan[1], 342),
+    };
+    let first = digits.iter().position(|&b| b != b' ').unwrap_or(0);
+    let width = (6 - first - (digits[5] == b' ') as usize) * 10;
+    let left = if x < 232 { anchor - width } else { anchor };
+    if (left..left + width).contains(&x) {
+        RATE.text(day, &digits[first..], x - left, false)
+    } else {
+        FOOT.column(day, 0, x)
     }
 }
 fn compose(d: &Data, day: bool, x: usize, frame: Frame, mut write: impl FnMut(Column)) {
@@ -550,26 +641,13 @@ fn compose(d: &Data, day: bool, x: usize, frame: Frame, mut write: impl FnMut(Co
         1
     };
     write(BASE.column(day, 0, x));
-    let (digits, anchor) = match x {
-        0..120 => (&d.climate[0], 92usize),
-        120..232 => (&d.climate[1], 198),
-        232..324 => (&d.wan[0], 262),
-        _ => (&d.wan[1], 342),
-    };
-    let first = digits.iter().position(|&b| b != b' ').unwrap_or(0);
-    let width = (6 - first - (digits[5] == b' ') as usize) * 10;
-    let left = if x < 232 { anchor - width } else { anchor };
-    write(if (left..left + width).contains(&x) {
-        RATE.text(day, &digits[first..], x - left, false)
-    } else {
-        FOOT.column(day, 0, x)
-    });
+    write(footer(d, day, x));
     write(RIM.column(day, 0, x));
     let digit = Asset {
         start: DIGIT.start + s * 16 * 13,
         ..DIGIT
     };
-    let visitor = frame.id == Id::Visitor;
+    let visitor = frame.id.is_visitor();
     let bounds = if visitor { 21..236 } else { 32..272 };
     if bounds.contains(&x) {
         let p = frame.sprite();
@@ -584,25 +662,40 @@ fn compose(d: &Data, day: bool, x: usize, frame: Frame, mut write: impl FnMut(Co
             }
             match (frame.id, d.mood) {
                 (
-                    Id::Gain,
-                    Mood::Gain {
-                        symbol,
+                    Id::Gain | Id::Loss,
+                    Mood::Quote {
+                        label,
                         price,
                         change,
+                        ..
                     },
                 ) => {
-                    let live = if (PRICE_X..PRICE_X + 7 * 12).contains(&u) {
-                        Some((&price, u - PRICE_X))
-                    } else if (PCT_X..PCT_X + 7 * 12).contains(&u) {
-                        Some((&change, u - PCT_X))
+                    let loss = frame.id == Id::Loss;
+                    let delta = if loss { QUOTE_LOSS } else { QUOTE_GAIN };
+                    let price = price.trim_ascii_start();
+                    let change = change.trim_ascii_end();
+                    let (asset, text, center) = if u < 122 {
+                        (QUOTE_PRICE, price, 71)
                     } else {
-                        None
+                        (delta, change, 185)
                     };
-                    match live {
-                        Some((text, x)) => write(GLYPH.text(day, text, x, true)),
-                        None => write(QUOTE_BOT.column(day, symbol, u)),
-                    }
-                    write(QUOTE_TOP.column(day, symbol, u));
+                    let width = match text.len() {
+                        8 => 12,
+                        7 => 13,
+                        _ => asset.w,
+                    };
+                    let offset = u.wrapping_sub(center - text.len() * width / 2);
+                    write(if offset < text.len() * width {
+                        let x = if width == asset.w {
+                            offset
+                        } else {
+                            offset * asset.w / width
+                        };
+                        asset.text(day, text, x, true)
+                    } else {
+                        QUOTE_BOT.column(day, usize::from(loss), u)
+                    });
+                    write(quote::header(day, &label, u));
                 }
                 _ => write(BUBBLE.column(day, frame.id.bubble().unwrap_or(0), u)),
             }
@@ -631,13 +724,7 @@ fn compose(d: &Data, day: bool, x: usize, frame: Frame, mut write: impl FnMut(Co
     }
     write(match x {
         12..100 => {
-            let [a, b, _, c, e] = d.clock;
-            let sec = ((d.epoch_ms / 1000) % 60) as u8;
-            let clock = if d.online {
-                [a, b, b':', c, e, b':', b'0' + sec / 10, b'0' + sec % 10]
-            } else {
-                *b"--:--:--"
-            };
+            let clock = clock_text(d);
             CLOCK.text(day, &clock, x - 12, false)
         }
         110..200 if d.online => {
@@ -649,9 +736,6 @@ fn compose(d: &Data, day: bool, x: usize, frame: Frame, mut write: impl FnMut(Co
         _ => TOP.column(day, d.online as usize, x),
     });
 }
-
-const PRICE_X: usize = 24;
-const PCT_X: usize = 132;
 
 #[test]
 fn holiday_hats_respect_dates_and_existing_headwear() {
@@ -675,16 +759,25 @@ fn holiday_hats_respect_dates_and_existing_headwear() {
         d.date = *date;
         assert_eq!(accessories(&d, Id::Work.rest())[0], hat);
     }
+    for index in 0..Id::Sleep.spec().frames {
+        let frame = Frame {
+            id: Id::Sleep,
+            index,
+        };
+        let pose = Id::Sleep.pose(usize::from(index));
+        if pose.curl.is_some_and(|curl| curl >= 3) {
+            let (x, y, _) = ANCHORS[frame.sprite()];
+            assert_eq!(x, 11);
+            assert_eq!(i32::from(y), pose.y + pose.breath + 3);
+        }
+    }
     d.date = *b"24.12.2026";
     for &id in crate::pet::ALL {
         for index in 0..id.spec().frames {
             let frame = Frame { id, index };
-            if matches!(
-                id,
-                Id::Meeting | Id::Snow | Id::Christmas | Id::Guard | Id::Frost
-            ) {
+            if matches!(id, Id::Meeting | Id::Christmas | Id::Guard) {
                 assert_eq!(accessories(&d, frame)[0], 0, "{id:?}");
-            } else if ANCHORS[frame.sprite()].2[0] == 0 {
+            } else if ANCHORS[weather_frame(&d, frame).sprite()].2[0] == 0 {
                 assert_eq!(accessories(&d, frame)[0], SANTA_HAT, "{id:?}");
             }
         }

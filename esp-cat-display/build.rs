@@ -1,5 +1,9 @@
 #[path = "build/labels.rs"]
 mod labels;
+#[path = "build/openapi.rs"]
+mod openapi;
+#[path = "build/rooms.rs"]
+mod rooms;
 use std::{env, fs, path::PathBuf};
 #[path = "build/accessories.rs"]
 mod accessories;
@@ -13,6 +17,8 @@ mod duration;
 mod json;
 #[path = "src/pet/bake.rs"]
 pub mod pet;
+#[path = "build/quote.rs"]
+mod quote;
 #[path = "art/tabby/mod.rs"]
 pub mod tabby;
 type Color = u32;
@@ -52,28 +58,6 @@ impl Canvas {
                 *bg = rgb;
             }
         });
-    }
-    fn pixel_text(&mut self, x: i32, y: i32, scale: usize, text: &str, ink: Color) {
-        let mut cx = x;
-        for ch in text.chars() {
-            for (ry, row) in pixel_glyph(ch).iter().enumerate() {
-                for rx in 0..5 {
-                    if row & (1 << (4 - rx)) == 0 {
-                        continue;
-                    }
-                    for py in 0..scale {
-                        for px in 0..scale {
-                            let u = cx + (rx * scale + px) as i32;
-                            let v = y + (ry * scale + py) as i32;
-                            if u >= 0 && u < self.w as i32 && v >= 0 && v < self.h as i32 {
-                                self.p[v as usize * self.w + u as usize] = ink;
-                            }
-                        }
-                    }
-                }
-            }
-            cx += 6 * scale as i32;
-        }
     }
     fn emit(self, out: &mut Vec<u8>) {
         for x in 0..self.w {
@@ -119,50 +103,45 @@ impl Canvas {
                 x,
                 y,
                 &[
-                    (-3, 3),
-                    (-3, -8),
-                    (-2, -10),
-                    (0, -11),
-                    (2, -10),
-                    (3, -8),
-                    (3, 3),
-                    (5, 5),
-                    (5, 8),
-                    (3, 11),
-                    (0, 12),
-                    (-3, 11),
-                    (-5, 8),
-                    (-5, 5),
-                    (-3, 3),
+                    (-2, 1),
+                    (-2, -5),
+                    (-1, -6),
+                    (1, -6),
+                    (2, -5),
+                    (2, 1),
+                    (3, 2),
+                    (3, 4),
+                    (1, 6),
+                    (-1, 6),
+                    (-3, 4),
+                    (-3, 2),
+                    (-2, 1),
                 ],
-                1.9,
+                1.5,
                 c,
             );
-            self.line((x, y - 2), (x, y + 7), 2., c);
-            self.line((x, y + 7), (x, y + 7), 4.6, c);
+            self.line((x, y - 1), (x, y + 3), 1.2, c);
+            self.line((x, y + 3), (x, y + 3), 2.8, c);
         } else {
             self.path(
                 x,
                 y,
                 &[
-                    (0, -11),
-                    (-6, -2),
-                    (-8, 2),
-                    (-8, 5),
-                    (-6, 9),
-                    (-3, 11),
-                    (0, 11),
-                    (3, 11),
-                    (6, 9),
-                    (8, 5),
-                    (8, 2),
-                    (6, -2),
-                    (0, -11),
+                    (0, -6),
+                    (-4, 0),
+                    (-5, 2),
+                    (-4, 4),
+                    (-2, 6),
+                    (2, 6),
+                    (4, 4),
+                    (5, 2),
+                    (4, 0),
+                    (0, -6),
                 ],
-                1.9,
+                1.7,
                 c,
             );
-            self.path(x, y, &[(-4, 4), (-3, 6), (-1, 7)], 1.7, c);
+            self.line((x - 2, y + 2), (x - 1, y + 3), 1.3, c);
         }
     }
     fn arrow(&mut self, x: i32, y: i32, d: i32, c: Color) {
@@ -302,7 +281,7 @@ fn pixel_glyph(c: char) -> [u8; 7] {
             0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101,
         ],
         '€' => [
-            0b00110, 0b01001, 0b11100, 0b01000, 0b11100, 0b01001, 0b00110,
+            0b00111, 0b01000, 0b11110, 0b01000, 0b11110, 0b01000, 0b00111,
         ],
         _ => [0; 7],
     }
@@ -315,6 +294,7 @@ fn main() {
         println!("cargo:rerun-if-changed={path}");
     }
     let dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    openapi::generate(&dir);
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("xtensa") {
         for key in ["WIFI_SSID", "HA_IP", "HA_PORT"] {
             println!("cargo:rerun-if-env-changed={key}");
@@ -350,6 +330,11 @@ fn main() {
     let emotions_refs: Vec<&str> = model.emotions.iter().map(|e| e.token.as_str()).collect();
     let actions_refs: Vec<&str> = model.actions.iter().map(|a| a.token.as_str()).collect();
     let expressions_refs: Vec<&str> = model.expressions.iter().map(|(n, _)| n.as_str()).collect();
+    let items: Vec<_> = pet::art::ITEM_TOKENS
+        .iter()
+        .copied()
+        .chain(pet::art::Dish::ALL.iter().map(|d| d.token()))
+        .collect();
     let neck = ["none", "scarf"];
     let props = [
         "none",
@@ -363,7 +348,7 @@ fn main() {
     let rust = animation::RustRegistry {
         hat: pet::art::HAT_TOKENS,
         glasses: pet::art::GLASSES_TOKENS,
-        item: pet::art::ITEM_TOKENS,
+        item: &items,
         fur: pet::art::FUR_TOKENS,
         build: pet::art::BUILD_TOKENS,
         tail: pet::art::TAIL_TOKENS,
@@ -409,6 +394,7 @@ fn main() {
             assert!(!text.is_empty(), "clip {} empty bubble", id.name());
         }
     }
+    let mut advances = [[0u8; 90]; 2];
     for day in [false, true] {
         let mut save = |name: &str, c: Canvas, sprite: bool| {
             let (w, h) = (c.w, c.h);
@@ -437,16 +423,16 @@ fn main() {
                     while let Some(pixel) = pixels.next() {
                         let color = *colors.entry(pixel.to_vec()).or_insert_with(|| {
                             let n = palette.len() / 2;
-                            assert!(n < 1024);
+                            assert!(n < 2048);
                             palette.extend_from_slice(pixel);
                             n as u16
                         });
                         let mut repeat = 0u16;
-                        while pixels.next_if_eq(&pixel).is_some() {
+                        while repeat < 31 && pixels.next_if_eq(&pixel).is_some() {
                             repeat += 1;
                         }
-                        assert!(repeat < 64);
-                        pool.extend((color | (repeat << 10)).to_le_bytes());
+                        assert!(repeat < 32);
+                        pool.extend((color | (repeat << 11)).to_le_bytes());
                     }
                     ids.insert(column.to_vec(), id);
                     id
@@ -464,6 +450,7 @@ fn main() {
                 part_ids.push(*id);
             }
         };
+        rooms::bake(&mut save, &mut advances);
         let (bg, card, fg, sub, contrast, soft, rule, blue) = if day {
             (
                 0xf1f1f1, 0xffffff, 0x101010, 0x505050, 0x000000, 0xffffff, 0xc0c0c0, 0x20668f,
@@ -502,36 +489,21 @@ fn main() {
         save("BASE", band(&c, 308, 12), false);
         save("FOOT", band(&c, 276, 32), false);
         save("RIM", band(&c, 264, 12), false);
+        let mut unit = Canvas::new(24, 32, card);
+        unit.label(12, 16, 19., "ms", sub);
+        save("MILLIS", unit, false);
+        let mut pulse = Canvas::new(16, 32, card);
+        pulse.path(
+            8,
+            16,
+            &[(-7, 0), (-4, 0), (-2, -6), (1, 6), (4, 0), (7, 0)],
+            1.8,
+            contrast,
+        );
+        save("PULSE", pulse, false);
         let bubble = if day { 0xeeeeee } else { 0x222222 };
 
-        let mut tops = Vec::new();
-        let mut bots = Vec::new();
-        for label in ["World IT", "Realty Income", "S&P 500", "NVIDIA"] {
-            let mut b = Canvas::new(240, 64, soft);
-            b.rect(4, 4, 232, 42, 18, bubble);
-            b.rect(122, 48, 9, 9, 4, bubble);
-            b.rect(111, 57, 5, 5, 2, bubble);
-            let width = label.chars().count() as i32 * 12 - 2;
-            b.pixel_text(120 - width / 2, 8, 2, label, fg);
-            b.pixel_text(109, 28, 2, "€", fg);
-            tops.push(Canvas {
-                w: 240,
-                h: 26,
-                p: b.p[..26 * 240].to_vec(),
-            });
-            bots.push(Canvas {
-                w: 240,
-                h: 38,
-                p: b.p[26 * 240..].to_vec(),
-            });
-        }
-        for (i, c) in tops.into_iter().enumerate() {
-            save(if i == 0 { "QUOTE_TOP" } else { "" }, c, false);
-        }
-        for (i, c) in bots.into_iter().enumerate() {
-            save(if i == 0 { "QUOTE_BOT" } else { "" }, c, false);
-        }
-
+        quote::bake(soft, &mut save);
         for (idx, &id) in pet::ALL.iter().enumerate() {
             let mut b = Canvas::new(240, 64, soft);
             b.rect(4, 4, 232, 42, 18, bubble);
@@ -546,12 +518,6 @@ fn main() {
                 b.label(120, 25, size, label, ink);
             }
             save(if idx == 0 { "BUBBLE" } else { "" }, b, false);
-        }
-        for (i, ch) in "0123456789-,:. +%".chars().enumerate() {
-            let mut b = Canvas::new(12, 38, soft);
-            b.rect(0, 0, 12, 20, 0, bubble);
-            b.pixel_text(1, 2, 2, &ch.to_string(), fg);
-            save(if i == 0 { "GLYPH" } else { "" }, b, false);
         }
         let mut panels = Vec::new();
         for (state, title) in ["Status offen", "Kein Meeting", "Im Meeting"]
@@ -708,6 +674,10 @@ fn main() {
                     }
                 }
             }
+            let first = c.p.iter().position(|&v| v != bg).unwrap() / c.w;
+            let last = c.p.iter().rposition(|&v| v != bg).unwrap() / c.w;
+            let target = (c.h - (last - first + 1)) / 2;
+            c.p.rotate_left(((first + c.h - target) % c.h) * c.w);
             save(if i == 0 { "WX_ICONS" } else { "" }, c, false);
         }
         for (name, w, h, size, paper, ink) in [
@@ -727,9 +697,10 @@ fn main() {
             }
         }
     }
+    code += &format!("static IDLE_ADVANCE: [[u8;90];2] = {advances:?};\n");
     code += &format!("static PART_IDS: &[u16] = &{part_ids:?};\n");
     code += &format!("static PARTS: &[[u16; 48]] = &{parts:?};\n");
-    palette.resize(2048, 0);
+    palette.resize(4096, 0);
     code += &format!("static INDEX: &[u16] = &{index:?};\n");
     code += &format!("static OFFSETS: &[u32] = &{offsets:?};\n");
     for (name, bytes) in [("RUNS", pool), ("PALETTE", palette)] {

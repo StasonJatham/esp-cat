@@ -16,6 +16,17 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize) {
             "#bbbbaaacccbbbbaaacccbbb#",
             "#aaaacccbbbbaaacccbbbaaa#",
             ".#######################.",
+        ],
+    );
+    if pose.prop == Prop::Door {
+        super::gust::scarf(p, f);
+        return;
+    }
+    p.stamp(
+        x - 12,
+        26 + br,
+        1,
+        &[
             ".................#abb#",
             ".................#caa#",
             ".................#bbc#",
@@ -23,17 +34,6 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize) {
             ".................#c#c#",
         ],
     );
-    if pose.prop == Prop::Door {
-        if f == 1 || f == 2 {
-            p.stamp(
-                32,
-                8 + f as i32,
-                1,
-                &["..aa", ".a..", "..aa", "bb..", ".bbb"],
-            );
-        }
-        return;
-    }
     for u in [1, 37] {
         p.stamp(
             u,

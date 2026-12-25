@@ -1,4 +1,6 @@
+mod idle;
 mod schema;
+pub use idle::IdleScene;
 pub use schema::*;
 mod catalog;
 pub use catalog::{ALL, Id};
@@ -34,8 +36,14 @@ pub struct Engine {
     minute_at: u64,
     next_bonus: u64,
     bonus_until: u64,
+    idle: Option<IdleScene>,
+    last_bonus: Option<Id>,
+    idle_actions: u16,
+    idle_styles: [u16; idle::ACTIONS.len()],
+    bonus_glasses: art::Glasses,
     bonus_seconds: u16,
     ready: [u64; ALL.len()],
+    recent: [(u32, u64); 16],
 }
 impl Engine {
     pub fn new(c: Context, now: u64) -> Self {
@@ -51,8 +59,14 @@ impl Engine {
             minute_at: now,
             next_bonus: now + 20000,
             bonus_until: 0,
+            idle: None,
+            last_bonus: None,
+            idle_actions: 0,
+            idle_styles: [0; idle::ACTIONS.len()],
+            bonus_glasses: art::Glasses::None,
             bonus_seconds: 60,
             ready: [0; ALL.len()],
+            recent: [(0, 0); 16],
             reaction: None,
             v2: None,
             context: c,
@@ -65,6 +79,7 @@ impl Engine {
     }
 
     fn enter(&mut self, id: Id, now: u64) {
+        self.idle = None;
         self.base = id;
         self.frame = id.rest();
         self.steps = id.spec().enter;
@@ -81,8 +96,12 @@ impl Engine {
         self.steps = &self.steps[1..];
         self.frame.index = index;
         self.due = now + delay as u64;
+        if self.idle.is_some() {
+            self.due = self.due.min(self.bonus_until);
+        }
     }
     fn start(&mut self, id: Id, now: u64, random: u32) {
+        self.idle = None;
         let a = id.spec();
         self.frame = id.rest();
         self.steps = (a.play)(random, self.feelings);
@@ -171,18 +190,48 @@ impl Engine {
         if playing.mode == Mode::Tap {
             return V2Outcome::Rejected(V2Reason::Touch);
         }
-        if playing.mode != Mode::React && playing.priority as u16 > anim.priority {
+        if (self.idle.is_none()
+            && playing.mode != Mode::React
+            && u16::from(playing.priority) > state.priority)
+            || self
+                .v2
+                .as_ref()
+                .is_some_and(|active| now < active.until && active.priority > state.priority)
+        {
             return V2Outcome::Rejected(V2Reason::Priority);
         }
-        if now < self.ready[anim.clip as usize] {
-            return V2Outcome::Rejected(V2Reason::Cooldown);
+        if state.signature == 0 {
+            if now < self.ready[anim.clip as usize] {
+                return V2Outcome::Rejected(V2Reason::Cooldown);
+            }
+        } else {
+            let recent = self
+                .recent
+                .iter()
+                .position(|&(id, _)| id == state.signature);
+            if let Some(i) = recent
+                && now.saturating_sub(self.recent[i].1) < u64::from(state.cooldown_ms)
+            {
+                return V2Outcome::Rejected(V2Reason::Cooldown);
+            }
+            let end = recent.unwrap_or(self.recent.len() - 1);
+            self.recent[..=end].rotate_right(1);
+            self.recent[0] = (state.signature, now);
         }
         let duration = state.resolved_duration_ms();
         state.duration_ms = duration;
         let previous = self.v2_composition(now).unwrap_or_else(Composition::base);
         let previous_set = self.v2.is_some();
         self.reaction = None;
-        self.start(anim.clip, now, now as u32);
+        let clip = if matches!(anim.clip, Id::ReactDrink | Id::Espresso | Id::Latte)
+            && state.look[2].is_some_and(|item| {
+                crate::animation::token_str(crate::animation::V2_ITEM_TOKENS, item) == "latte"
+            }) {
+            Id::Latte
+        } else {
+            anim.clip
+        };
+        self.start(clip, now, now as u32);
         let until = now.saturating_add(duration as u64);
         self.v2 = Some(V2ActiveView {
             state,
@@ -192,7 +241,7 @@ impl Engine {
             until,
             intensity: state.intensity,
             speed_pct: state.speed_pct,
-            priority: anim.priority,
+            priority: state.priority,
             previous,
             previous_set,
         });
@@ -217,6 +266,9 @@ impl Engine {
                 art::Glasses::parse(c.look_glasses()).unwrap_or(art::Glasses::None) as u8,
                 art::Item::parse(c.look_item()).unwrap_or(art::Item::None) as u8,
             ];
+        }
+        if self.frame.id.spec().mode == Mode::Bonus {
+            return [0, self.bonus_glasses as u8, 0];
         }
         [0; 3]
     }
@@ -256,6 +308,10 @@ impl Engine {
             } else {
                 self.enter(id, now);
             }
+        } else if let Some(scene) = self.idle {
+            if !scene.compatible(c) {
+                self.enter(id, now);
+            }
         } else if !live {
             let playing = self.frame.id.spec();
             if playing.mode != Mode::Base && !(playing.trigger)(c, self.feelings) {
@@ -264,7 +320,7 @@ impl Engine {
         }
         if !live
             && let Some(event) = self.choose(c, Mode::Event, now, 0)
-            && event.spec().priority > self.frame.id.spec().priority
+            && (self.idle.is_some() || event.spec().priority > self.frame.id.spec().priority)
         {
             self.start(event, now, 0);
         }
@@ -288,44 +344,39 @@ impl Engine {
         if now < self.due {
             return;
         }
-        if let Some(active) = self.reaction {
-            if !self.steps.is_empty() {
-                self.step(now);
-            } else {
-                let id = self.frame.id;
-                self.steps = (id.spec().play)(random, self.feelings);
-                if self.steps.is_empty() {
-                    self.due = active.until;
-                } else {
-                    self.step(now);
-                }
+        if let Some(until) = self
+            .reaction
+            .as_ref()
+            .map(|r| r.until)
+            .or_else(|| self.v2.as_ref().map(|v| v.until))
+        {
+            if self.steps.is_empty() {
+                self.steps = (self.frame.id.spec().play)(random, self.feelings);
             }
-            self.due = self.due.min(active.until);
+            if self.steps.is_empty() {
+                self.due = until;
+            } else {
+                self.step(now);
+                self.due = self.due.min(until);
+            }
             return;
         }
-        if let Some(active) = self.v2 {
-            if !self.steps.is_empty() {
-                self.step(now);
-            } else {
-                let id = self.frame.id;
-                self.steps = (id.spec().play)(random, self.feelings);
-                if self.steps.is_empty() {
-                    self.due = active.until;
-                } else {
-                    self.step(now);
-                }
-            }
-            self.due = self.due.min(active.until);
-            return;
+        if self.idle.is_some() && now >= self.bonus_until {
+            self.idle = None;
+            self.steps = &[];
         }
         if !self.steps.is_empty() {
             self.step(now);
             return;
         }
         let clip = self.frame.id.spec();
-        if clip.mode == Mode::Bonus && now < self.bonus_until {
+        if (clip.mode == Mode::Bonus || self.idle.is_some()) && now < self.bonus_until {
             self.frame = self.frame.id.rest();
-            self.steps = (clip.play)(random, self.feelings);
+            self.steps = if let Some(scene) = self.idle.as_mut() {
+                scene.next_steps(self.frame.id, random, self.feelings)
+            } else {
+                (clip.play)(random, self.feelings)
+            };
             self.due = now + 1000 + u64::from(random % 2001);
             if self.due >= self.bonus_until {
                 self.steps = &[];
@@ -338,14 +389,28 @@ impl Engine {
             self.due = now + self.base.spec().pause as u64 + (random % 1800) as u64;
             return;
         }
-        if now >= self.next_bonus {
+        if self.base.allows_idle() && now >= self.next_bonus {
             self.next_bonus = now + 30000 + (random % 60001) as u64;
-            if let Some(id) = self.choose(c, Mode::Bonus, now, random) {
-                self.start(id, now, random);
+            let selected = self.choose(c, Mode::Bonus, now, random);
+            if let Some(id) = self.pick_idle(selected, random) {
+                self.last_bonus = Some(id);
                 let duration = u64::from(self.bonus_seconds) * 1000;
                 self.bonus_until = now + duration;
                 self.next_bonus += duration;
-                self.ready[id as usize] += duration;
+                if self.idle.is_some() {
+                    self.frame = id.rest();
+                    let spec = id.spec();
+                    self.steps = if spec.enter.is_empty() {
+                        (spec.play)(if id == Id::Lunch { 0 } else { random }, self.feelings)
+                    } else {
+                        spec.enter
+                    };
+                    self.step(now);
+                } else {
+                    self.start(id, now, random);
+                    self.bonus_glasses = idle::bonus_glasses(id, random);
+                    self.ready[id as usize] += duration;
+                }
                 return;
             }
         }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import math
@@ -8,15 +9,19 @@ import re
 import shutil
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping
+from datetime import timedelta
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import urlsplit
 
 from aiohttp import ClientTimeout
+from homeassistant.components.recorder import history
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.core import callback as ha_callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.recorder import get_instance
+from homeassistant.util import dt as dt_util
 
 from .protocol.config import replay_errors
 from .protocol.schema import DEFAULTS
@@ -27,6 +32,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 DURATION_SECONDS = 60
 FRAME_BYTES = 192 * 128 * 9 // 8
+CACHE_FRAMES = 24
 FPS = 3
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -84,7 +90,37 @@ def _match(after: object, camera: str, zone: str) -> tuple[str, int, int] | None
     return key, max(0, int(start) - 2, stop - 60), stop
 
 
-async def latest(hass: HomeAssistant, camera: str, zone: str) -> bytes | None:
+async def perimeter_preview(hass: HomeAssistant, camera: str, stamp: int) -> bytes | None:
+    return await preview(hass, camera, stamp - 6, stamp + 4)
+
+
+async def last_detection(hass: HomeAssistant, entity: str) -> int:
+    if not entity or "recorder" not in hass.config.components:
+        return 0
+    now = dt_util.utcnow()
+    rows = await get_instance(hass).async_add_executor_job(
+        history.state_changes_during_period,
+        hass,
+        now - timedelta(hours=1),
+        now,
+        entity,
+        True,
+        True,
+        32,
+        False,
+    )
+    states = sorted(rows.get(entity, []), key=lambda s: s.last_changed)
+    return max(
+        (
+            int(b.last_changed.timestamp())
+            for a, b in itertools.pairwise(states)
+            if a.state == "off" and b.state == "on"
+        ),
+        default=0,
+    )
+
+
+async def latest(hass: HomeAssistant, camera: str, zone: str, entity: str = "") -> bytes | None:
     entries = [
         entry
         for entry in hass.config_entries.async_entries("frigate")
@@ -97,9 +133,14 @@ async def latest(hass: HomeAssistant, camera: str, zone: str) -> bytes | None:
         events = await client.async_get_reviews(
             cameras=[camera], labels=["person"], zones=[zone], severity="alert", limit=5
         )
+        stamp = await last_detection(hass, entity)
         for event in events:
             if match := _match(event, camera, zone):
+                if stamp > match[2]:
+                    break
                 return await preview(hass, camera, match[1], match[2])
+        if stamp:
+            return await perimeter_preview(hass, camera, stamp)
     return None
 
 
@@ -145,7 +186,10 @@ async def preview(hass: HomeAssistant, camera: str, start: int, end: int) -> byt
 
 
 async def subscribe(
-    hass: HomeAssistant, config: Mapping[str, object], callback: Callable[[bytes], None]
+    hass: HomeAssistant,
+    config: Mapping[str, object],
+    callback: Callable[[bytes], None],
+    covered: Callable[[int, int], bool] | None = None,
 ) -> Callable[[], None]:
     camera = str(config.get("replay_camera") or "")
     if not camera or replay_errors(config) or "mqtt" not in hass.config.components:
@@ -167,7 +211,7 @@ async def subscribe(
         except Exception as err:
             _LOGGER.warning("Frigate replay unavailable (%s)", type(err).__name__)
             return
-        if clip and task == asyncio.current_task():
+        if clip and task == asyncio.current_task() and not (covered and covered(start, end)):
             callback(clip)
 
     @ha_callback
@@ -180,6 +224,8 @@ async def subscribe(
             return
         key, start, end = match
         recent.append(key)
+        if covered and covered(start, end):
+            return
         if task is not None and not task.done():
             task.cancel()
         task = hass.async_create_background_task(
@@ -250,6 +296,10 @@ async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
     if process.returncode or not video or len(video) % FRAME_BYTES:
         return
     loop = asyncio.get_running_loop()
+    frames: tuple[bytes, ...] = ()
+    if smooth and len(video) <= CACHE_FRAMES * FRAME_BYTES:
+        frames = tuple(video[i : i + FRAME_BYTES] for i in range(0, len(video), FRAME_BYTES))
+        video = b""
     started = loop.time()
     index = 0
     while index < DURATION_SECONDS * rate:
@@ -257,6 +307,9 @@ async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
         index = max(index, int((loop.time() - started) * rate))
         if index >= DURATION_SECONDS * rate:
             break
-        offset = index * FRAME_BYTES % len(video)
-        yield video[offset : offset + FRAME_BYTES]
+        if frames:
+            yield frames[index % len(frames)]
+        else:
+            offset = index * FRAME_BYTES % len(video)
+            yield video[offset : offset + FRAME_BYTES]
         index += 1

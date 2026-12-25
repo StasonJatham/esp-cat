@@ -1,6 +1,6 @@
 # ESP Cat
 
-ESP32-S3 desk panel for the office: a 480×320 LCD with an interactive pixel cat, live room climate, WAN rates, clock/date, meeting timer, and Home Assistant mood/reaction events.
+ESP32-S3 desk panel for the office: a 480×320 LCD with Paul, our orange pixel cat, live room climate, WAN rates with optional HA ping (orange from 50 ms, red from 100 ms), clock/date, meeting timer, and Home Assistant mood/reaction events.
 
 ![Panel preview: night and day](docs/preview.png)
 
@@ -79,7 +79,7 @@ The pet is a deterministic, allocation-free scheduler (`src/pet`) combined with 
 - Clips are registered once in `src/pet/catalog.rs`. Each clip defines its trigger, priority, mode (Base/Bonus/Event/Tap/React), cooldown, frame steps, speech bubble, and pose function.
 - At build time `build.rs` walks the same catalogue, validates `cat/states.json`, bakes every frame into column-run assets (`OUT_DIR/assets.rs`), and emits generated reaction tables (`OUT_DIR/reaction_tables.rs`). Firmware and build script share one catalogue, so sprite offsets cannot drift.
 - At runtime `screen::column` writes 320-pixel columns directly into a DMA strip. There is no framebuffer; day/night themes and speech bubbles are baked variants.
-- Base priority order: `Meeting` (255) > `Door` (110) > `Guard` (100) > drink clips (30) > time-of-day clips > `Work`. Bonus/event clips (gain, hearts, chase, rain, heat, box, Christmas, break) run between idle gestures.
+- Meeting (255) always wins. When online, temporary reactions (85) can interrupt Door (84) and Guard (83). On expiry, the current sensor state determines which pose resumes. Bonus/event clips (gain, hearts, chase, rain, heat, box, Christmas, break) run between idle gestures.
 - Speech/thought bubbles are baked per clip from `Clip::bubble` (`Text` or `Quote`). Adding a clip with a `Bubble::Text` needs no baker or renderer edits. `Quote` uses a pixel-font thinking bubble for the stock name, live price and change percentage.
 - Shared gesture building blocks (`BLINK`, `SWISH`, `FLICK`, `micro()`, `POP`, `REACT`, `coffee_steps`, `coffee_pose`) live in `catalog/blocks.rs`. See [docs/extending-animations.md](docs/extending-animations.md).
 
@@ -148,7 +148,7 @@ X-Panel-Key: <PANEL_KEY>
 - `tail`: `classic|fluffy|short`
 - Response: `204 No Content`, connection closed; malformed request `400`; wrong key or non-HA peer `403`
 - The action or emotion selects the baked clip. Hat, glasses and mouth-item layers follow its head anchor on the LCD. Meeting mode clears reaction accessories.
-- Priority/cooldown orchestration is handled by Home Assistant and is not in the `/react` path. Firmware reaction clips use internal priority 85 (below Meeting/Door/Guard, above Cold/Work; touch petting takes over) and a 1 s internal clip cooldown; meeting/offline preempt reactions, and active reactions expire back to the current base clip.
+- Priority/cooldown orchestration is handled by Home Assistant and is not in the `/react` path. Firmware reaction clips use internal priority 85 (above Door, Guard, Cold and Work. Touch petting takes over) and a 1 s internal clip cooldown; meeting/offline preempt reactions, and active reactions expire back to the current base clip.
 
 ## Hardware and firmware
 
@@ -278,7 +278,7 @@ Left out on purpose: old `.venv` symlink, build outputs, device backup binaries,
 - `POST /v2/state` accepts compact bounded pipe payloads (<=1024 bytes) compiled by HA from declarative runtime animation JSON; `POST /v2/react/<animation>/<intensity>/<duration_ms>/<speed_pct>/<text>` remains supported. Responses distinguish received/accepted/played/rejected with JSON acks; Meeting/offline/touch/priority/cooldown remain deterministic invariants. Legacy `POST /react/...` and 11-segment state posts remain compatible.
 - State POST may append an optional bounded widgets segment (<=512 bytes) for slots 0..8 (`clock`, `calendar`, `room_status`, `pet`, `meeting`, `sensor`) only after capability negotiation; invalid/oversized segments are rejected. See `../docs/panel-widgets-architecture.md`.
 - `GET /debug?section=...` is compile-time gated behind non-default Cargo feature `debug-api` (development scripts enable it; release build requires `ESP_CAT_DEBUG_API=1` to opt in); it returns bounded read-only identity/runtime/display/reaction/network JSON with no secrets. See `../docs/debug-interface.md`.
-- The production AXS15231B skips unchanged frames and streams each changed frame in one continuous window using six-column DMA strips. Partial windows remain available for testing after reports of visible glitches.
+- The production AXS15231B streams each changed frame in one continuous window using six-column DMA strips. Room themes reuse unchanged columns in a single 300 KiB RGB565 buffer allocated once in external PSRAM. Camera frames and notification overlays bypass the buffer. If allocation fails, the panel renders directly into DMA strips. Partial windows remain available for host tests only.
 - The default dashboard uses the original baked typography and icons. Change the source entity in HA while retaining the matching unit and icon. The clock, BUERO label and four standard readings keep their original positions. Sensor labels remain metadata in these slots. A window alert adds a small marker. Custom widget types still use the overlay renderer.
 
 
@@ -295,3 +295,31 @@ The normal bonus scheduler chooses a matching weather scene alongside other idle
 ### Doorstep video
 
 Firmware 0.4.0 pairs with ESP Cat HA 2.3.0. Use the existing delayed person sensor. The HA integration sends a per-visit credential to the trusted panel and starts FFmpeg only when the panel opens its HTTP/1.0 stream. One connection carries 240×216 planar YUV410p frames, each 58,320 bytes. Frames stay in memory. The control socket remains available for regular updates and meeting interruption. The first complete frame switches the right widget to video. A stop command, lost connection or stalled frame restores the dashboard. The LAN transport uses plaintext HTTP, so keep both devices on a trusted network.
+
+## Panel API
+
+Open `http://<panel-ip>:8080/` for Swagger UI or download `/openapi.json`. Both GET routes are public on the panel network. The browser fetches integrity-pinned Swagger UI assets from jsDelivr. The endpoint list, example and JSON remain local and usable without internet. No online validator or interactive API submissions are enabled.
+
+Run the example on the configured Home Assistant host with `PANEL_KEY` set privately. HTTP exposes credentials to observers, so use a trusted network. Read `GET /v2/caps` first. The panel accepts compiled text at `POST /v2/state`. Send declarative JSON through the HA integration.
+
+Edit the route docstrings and examples in `build/openapi.rs`. Cargo generates both documents in the build output directory. Run `make fw-test` from the repository root to verify the sample against the firmware parser and check debug route visibility.
+
+### Doorbell
+
+The authenticated HA host sends an empty POST to `/v2/bell` with Content-Length 0. The display plays the baked bell animation for ten seconds with or without a video feed. HA owns clip selection and arbitration. Existing visitor streaming continues using the same buffer. Meeting and offline states clear the bell immediately.
+
+For a ring during a meeting HA sends `POST /v2/bell/quiet` instead. The small amber icon stays in the left clock margin for 30 seconds. No video is requested and the meeting animation remains unchanged.
+
+### Rooms
+
+Choose the classic dashboard or the Berlin apartment under **Assign sensors → Weather and events** in ESP Cat for Home Assistant 2.14 or later. The plugin chooses the local solar phase and weather. Neither geographic coordinates nor weather credentials travel to the display. Without a local weather reading the window uses a neutral sky. The time, climate, meeting and internet widgets keep their existing sources.
+
+The apartment uses the clock, weather, Wi-Fi, pet and meeting layout. A different upper or central widget layout, an opened message or a visitor video uses the classic positions to keep custom content and touch targets intact. Closing the message or video restores the room. A meeting retains the apartment and always shows the headset and timer.
+
+Rust compiles the scenery in `build/rooms.rs` into shared RGB565 column assets. The render path in `src/screen/room.rs` composites the existing pet and widgets. To add a room, register its option and capability in HA and the wire decoder, supply its paint function, and test the layout and incremental redraw against a fresh frame in `tests/display_partial/widgets.rs`.
+
+### Room information panel
+
+Firmware advertising `idle_v1` accepts an optional `,K0,main,detail,` after the room weather suffix and before other signals. K is W (window), P (printer), B (bin), S (sunset), N (sunrise) or C (cat). The digit selects icon state. Main and detail allow 11 and 22 ASCII bytes, respectively. Underscore encodes space, ! encodes percent, ~ encodes ü and @ encodes ä. The HA integration selects the source, computes the values and omits the extension in meetings. The firmware enforces meeting priority independently.
+
+Panels advertising `office_v1` also support E for combined charge and live watts, F for forecast Wh and local peak time, A for office and headset status, H for occupied time, R for PC and rack watts, U for UPS and T for a two-hour temperature trend. Example `,E1,9.7,1010_229,` shows 9.7% charge, 1010 W production and 229 W usage. The level digit controls the icon. These cards share the same bounded idle fields and meeting override.

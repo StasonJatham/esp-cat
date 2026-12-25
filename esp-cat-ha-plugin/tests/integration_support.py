@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from typing import Any, Self
 from unittest.mock import AsyncMock, patch
 
@@ -46,6 +47,21 @@ def _nested_options(**overrides: object) -> dict[str, Any]:
     stocks = {f"stock_{index}_entity": "" for index in range(4)}
     advanced = {CONF_PUSH_INTERVAL: 5}
     return {
+        "coffee": {k: core.pop(k) for k in tuple(core) if k.startswith("coffee_")},
+        "security": {k: core.pop(k) for k in ("door_entity", "door_delay_minutes", "guard_entity")},
+        "idle": {},
+        "weather": {
+            **{
+                k: climate.pop(k)
+                for k in (
+                    "cold_temperature_entity",
+                    "sun_entity",
+                    "cold_threshold",
+                    "hot_threshold",
+                )
+            },
+            **{k: events.pop(k) for k in ("rain_entity", "parcel_entity")},
+        },
         "core": core,
         "climate": climate,
         "events": events,
@@ -125,8 +141,14 @@ class _FakeResponse:
     async def __aexit__(self, *args: object) -> bool:
         return False
 
-    async def text(self) -> str:
-        return self._body
+    @property
+    def content(self) -> Self:
+        return self
+
+    async def iter_chunked(self, size: int) -> AsyncIterator[bytes]:
+        raw = self._body.encode()
+        for start in range(0, len(raw), size):
+            yield raw[start : start + size]
 
 
 class _FakeSession:

@@ -41,7 +41,7 @@ async def test_secret_references_stay_out_of_storage_and_diagnostics(
             await resolve_key(hass, ref)
     with pytest.raises(Unauthorized):
         await hass.services.async_call(
-            DOMAIN, "react_ai", {}, context=Context(user_id="unknown"), blocking=True
+            DOMAIN, "react", {"input": {}}, context=Context(user_id="unknown"), blocking=True
         )
 
 

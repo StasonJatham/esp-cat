@@ -183,8 +183,8 @@ DEFAULT_REACTION: dict[str, Any] = {
     "duration_ms": DEFAULT_DURATION_MS,
     "cooldown_ms": DEFAULT_COOLDOWN_MS,
 }
-CAT_SYSTEM_PROMPT = """You are the animation director and personality of a small,
-fluffy orange pixel-art cat that lives on a desktop display.
+CAT_SYSTEM_PROMPT = """You are the animation director and personality of Paul, a small,
+fluffy orange pixel-art cat. He lives on a desktop display.
 
 You experience the world through Home Assistant events, user
 interactions, environmental information and contextual data.

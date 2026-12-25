@@ -397,6 +397,25 @@ class DirectorPersonalityTests(unittest.TestCase):
             cache.store(f"k{index}", decision, 100.0 + index)
         self.assertLessEqual(len(cache._entries), director.CACHE_MAX_ENTRIES)
 
+    def test_evicted_decisions_cannot_leave_orphan_cooldowns(self) -> None:
+        cache = director.DirectorCache()
+        for index in range(1000):
+            key = str(index)
+            cache.store(key, {"action": "wave"}, index / 1000)
+            cache.mark_dispatched(key, index / 1000)
+        cache.mark_dispatched("0", 1.0)
+        self.assertEqual(cache.check("0", 1.1), ("miss", None))
+        self.assertEqual(cache.check("999", 1.1), ("cooldown", {"action": "wave"}))
+        self.assertEqual(len(cache._entries), director.CACHE_MAX_ENTRIES)
+
+    def test_input_survives_sensor_pressure(self) -> None:
+        text = "a" * 5900
+        bounded = director.bound_context(
+            {"input": text, "entities": {"sensor.test": {"state": "x" * 200}}}
+        )
+        self.assertEqual(bounded.get("input"), text)
+        self.assertLessEqual(len(json.dumps(bounded)), director.MAX_CONTEXT_CHARS)
+
     def test_parse_ai_decision_modes_validation_and_binding(self) -> None:
         caps = capabilities.fallback_capabilities()
         no_react = director.parse_ai_decision({"no_reaction": True, "reason": "quiet"}, caps)

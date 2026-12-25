@@ -130,7 +130,7 @@ def snapshot_attributes(
     if isinstance(entry, Mapping):
         attrs = entry.get("attributes")
         if isinstance(attrs, Mapping):
-            return cast(Mapping[str, object], attrs)
+            return cast("Mapping[str, object]", attrs)
     return {}
 
 

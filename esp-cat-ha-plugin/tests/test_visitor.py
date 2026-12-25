@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import zlib
 from collections.abc import AsyncGenerator
@@ -13,6 +14,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.esp_cat.api import PanelClient, PanelResponseError
 from custom_components.esp_cat.visitor import (
+    VIDEO_CHUNK,
     VISITOR_BYTES,
     VisitorStream,
     delta_packet,
@@ -279,3 +281,165 @@ async def test_backpressure_skips_frames_without_resetting_delta(hass: HomeAssis
     transport.abort.assert_not_called()
     assert response.write.await_count == 2
     assert zlib.decompress(response.write.await_args_list[1].args[0][2:]) == bytes([1 ^ 14]) * size
+
+
+@pytest.mark.parametrize(("encoding", "calls"), [("delta-replay", 3), ("delta-live", 12)])
+async def test_packet_reuse_is_limited_to_replay(
+    hass: HomeAssistant, encoding: str, calls: int
+) -> None:
+    stream = VisitorStream(hass, MagicMock(spec=PanelClient), {}, lambda: False)
+    request = MagicMock()
+    request.transport.is_closing.return_value = False
+    request.transport.get_write_buffer_size.return_value = 0
+    response = MagicMock()
+    response.headers = {"X-ESP-Cat-Video": encoding}
+    response.write = AsyncMock()
+    size = 27648 if encoding == "delta-replay" else 25920
+    cycle = (bytes([17]) * size, bytes([58]) * size)
+
+    async def frames() -> AsyncGenerator[bytes]:
+        for frame in cycle * 6:
+            yield frame
+
+    with (
+        patch.object(stream, "_active", return_value=True),
+        patch.object(stream, "_video", return_value=frames()),
+        patch("custom_components.esp_cat.visitor.delta_packet", wraps=delta_packet) as encode,
+    ):
+        await stream._stream(request, response)
+    assert encode.call_count == calls
+    assert response.write.await_count == 12
+    previous = b""
+    for write, frame in zip(response.write.await_args_list, cycle * 6, strict=True):
+        assert write.args[0] == delta_packet(frame, previous)
+        previous = frame
+
+
+async def test_ring_preempts_perimeter_and_meeting_stops_both(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bell = "binary_sensor.intercom"
+    meeting = "binary_sensor.meeting"
+    hass.states.async_set(meeting, "off")
+    hass.states.async_set(bell, "unavailable")
+    entry = await _add_entry(
+        hass,
+        options=_flat_options(doorbell_entity=bell, replay_camera="front", replay_zone="entry"),
+    )
+    coordinator, push = await _setup_with_push(hass, entry, monkeypatch)
+    stream: VisitorStream = coordinator.visitor
+
+    def current_clip() -> bytes | None:
+        return stream.clip
+
+    started = asyncio.Event()
+    ready = asyncio.Event()
+
+    async def preview(_: HomeAssistant, camera: str, start: int, end: int) -> bytes:
+        assert camera == "front"
+        assert end - start == 60
+        started.set()
+        await ready.wait()
+        return b"bell"
+
+    async def change(state: str) -> None:
+        hass.states.async_set(bell, state)
+        await hass.async_block_till_done()
+
+    with patch("custom_components.esp_cat.replay.preview", side_effect=preview) as fetch:
+        await change("on")
+        fetch.assert_not_called()
+        await change("off")
+        stream.play(b"old")
+        hass.states.async_set(bell, "on")
+        async with asyncio.timeout(2):
+            await started.wait()
+        stream.play(b"perimeter")
+        assert current_clip() is None
+        ready.set()
+        await hass.async_block_till_done()
+        assert current_clip() == b"bell"
+        stream.play(b"later perimeter")
+        await change("on")
+        await change("off")
+        assert current_clip() == b"bell"
+        hass.states.async_set(meeting, "on")
+        await change("on")
+        assert current_clip() is None
+        fetch.assert_awaited_once()
+        assert sum(c.args == ("/v2/bell",) for c in push.await_args_list) == 1
+        assert sum(c.args == ("/v2/bell/quiet",) for c in push.await_args_list) == 1
+
+
+@pytest.mark.parametrize("buffered", [0, VIDEO_CHUNK])
+async def test_chunk_pacing_follows_write_buffer(hass: HomeAssistant, buffered: int) -> None:
+    stream = VisitorStream(hass, MagicMock(spec=PanelClient), {}, lambda: False)
+    request = MagicMock()
+    request.transport.is_closing.return_value = False
+    response = MagicMock()
+    response.headers = {"X-ESP-Cat-Video": "delta-replay"}
+    response.write = AsyncMock()
+    frame = hashlib.shake_256(b"frame").digest(27648)
+    packet = delta_packet(frame, b"")
+    chunks = [packet[i : i + VIDEO_CHUNK] for i in range(0, len(packet), VIDEO_CHUNK)]
+    assert len(chunks) > 2
+    request.transport.get_write_buffer_size.side_effect = [0, buffered, *([0] * (len(chunks) - 2))]
+
+    async def frames() -> AsyncGenerator[bytes]:
+        yield frame
+
+    with (
+        patch.object(stream, "_active", return_value=True),
+        patch.object(stream, "_video", return_value=frames()),
+        patch("custom_components.esp_cat.visitor.asyncio.sleep") as sleep,
+    ):
+        await stream._stream(request, response)
+    assert [write.args[0] for write in response.write.await_args_list] == chunks
+    if buffered:
+        sleep.assert_awaited_once()
+        assert sleep.await_args_list[0].args[0] > 0
+    else:
+        sleep.assert_not_awaited()
+
+
+async def test_perimeter_without_review_retries_and_streams_during_solar(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = "binary_sensor.property"
+    hass.config.components.add("http")
+    hass.http = HomeAssistantHTTP(hass, None, None, None, None, 8123, [], "modern")
+    hass.states.async_set(outside, "off")
+    hass.states.async_set("binary_sensor.meeting", "off")
+    entry = await _add_entry(
+        hass,
+        options=_flat_options(
+            visitor_property_entity=outside,
+            replay_camera="front",
+            replay_zone="entry",
+            idle_widget="solar",
+            room_theme="berlin",
+        ),
+    )
+    commands: asyncio.Queue[bytes] = asyncio.Queue()
+    with (
+        patch.object(PanelClient, "async_visitor", side_effect=commands.put),
+        patch("custom_components.esp_cat.replay.preview", side_effect=[None, b"preview"]) as fetch,
+    ):
+        await _setup_with_push(hass, entry, monkeypatch)
+        visitor = entry.runtime_data.visitor
+        hass.states.async_set(outside, "on")
+        state = hass.states.get(outside)
+        assert state is not None
+        stamp = int(state.last_changed.timestamp())
+        await hass.async_block_till_done()
+        hass.states.async_set(outside, "off")
+        async with asyncio.timeout(13):
+            token = await commands.get()
+            assert visitor.authorized(token)
+            assert visitor.covered(stamp - 5, stamp + 2)
+            assert not visitor.covered(stamp + 10, stamp + 14)
+            assert fetch.await_count == 2
+            fetch.assert_awaited_with(hass, "front", stamp - 6, stamp + 4)
+            hass.states.async_set("binary_sensor.meeting", "on")
+            assert await commands.get() == b""
+        await hass.config_entries.async_unload(entry.entry_id)

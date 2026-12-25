@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from contextlib import AbstractAsyncContextManager
@@ -120,6 +121,43 @@ class PanelClient:
             raise PanelResponseError("invalid_visitor_token")
         await self._post_no_content("/v2/visitor", token)
 
+    async def async_notify(self, payload: str) -> tuple[int, str, int]:
+        status, body = await self._request(
+            "POST", "/v2/notify", PUSH_TIMEOUT, data=payload.encode(), content_type="text/plain"
+        )
+        if status in AUTH_STATUSES:
+            raise PanelAuthError(f"HTTP {status}")
+        if status != 200 or len(body) > 256:
+            raise PanelResponseError("invalid_notification_response")
+        try:
+            data = json.loads(body)
+        except ValueError, RecursionError:
+            raise PanelResponseError("invalid_notification_response") from None
+        if not isinstance(data, dict):
+            raise PanelResponseError("invalid_notification_response")
+        identifier, state, remaining = data.get("id"), data.get("status"), data.get("remaining_ms")
+        if (
+            type(identifier) is not int
+            or not 0 <= identifier <= 0xFFFFFFFF
+            or type(remaining) is not int
+            or not 0 <= remaining <= 86400000
+            or state
+            not in (
+                "empty",
+                "showing",
+                "blocked",
+                "ready",
+                "badge",
+                "open",
+                "later",
+                "read",
+                "expired",
+            )
+            or (identifier == 0) != (state == "empty")
+        ):
+            raise PanelResponseError("invalid_notification_response")
+        return identifier, state, remaining
+
     async def _post_no_content(self, path: str, data: bytes | None = None) -> None:
         status, _ = await self._request(
             "POST",
@@ -133,6 +171,15 @@ class PanelClient:
         if status in AUTH_STATUSES:
             raise PanelAuthError(f"HTTP {status}")
         raise PanelResponseError(f"HTTP {status}")
+
+    async def async_negotiate(self, *, retry: bool) -> dict[str, object]:
+        if retry:
+            for delay in (0.15, 0.3, 0.45, 0.6):
+                try:
+                    return await self.async_get_caps()
+                except PanelConnectionError:
+                    await asyncio.sleep(delay)
+        return await self.async_get_caps()
 
     async def async_get_caps(self) -> dict[str, object]:
         status, body = await self._request("GET", "/v2/caps", CAPS_TIMEOUT)

@@ -1,7 +1,7 @@
 use super::*;
 
 pub const SPEC: Clip = Clip {
-    trigger: |c, _| c.has(Context::SUN),
+    trigger: |c, _| c.summer_outfit(Context::SUN),
     ..WEATHER
 };
 

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING or __package__:
+    from .protocol import TRUTHY_STATES, parse_float, truthy
+else:
+    from protocol import TRUTHY_STATES, parse_float, truthy
 
 SLOT_COUNT: Final = 9
 LEGACY_SLOT_COUNT: Final = 4
@@ -15,17 +19,7 @@ MAX_UNIT_LEN: Final = 12
 MAX_VALUE: Final = 99999.99
 MAX_SEGMENT_BYTES: Final = 512
 WIDGET_TYPES: Final = ("clock", "calendar", "room_status", "pet", "meeting", "sensor")
-DEFAULT_SLOT_TYPES: Final = (
-    "clock",
-    "calendar",
-    "room_status",
-    "pet",
-    "meeting",
-    "sensor",
-    "sensor",
-    "sensor",
-    "sensor",
-)
+DEFAULT_SLOT_TYPES: Final = WIDGET_TYPES + ("sensor",) * 3
 SLOT_REGIONS: Final = ("top", "top", "top", "main", "main", "bottom", "bottom", "bottom", "bottom")
 SLOT_POSITIONS: Final = (
     "top-left",
@@ -33,16 +27,11 @@ SLOT_POSITIONS: Final = (
     "top-right",
     "main-left",
     "main-right",
-    "bottom-left",
-    "bottom-left",
-    "bottom-right",
-    "bottom-right",
+    *("bottom-left",) * 2,
+    *("bottom-right",) * 2,
 )
 ROOM_STATUS_ONLINE: Final = "ONLINE"
 ROOM_STATUS_OFFLINE: Final = "OFFLINE"
-TRUTHY_STATES: Final = frozenset(
-    {"on", "true", "yes", "1", "home", "open", "occupied", "active", "detected"}
-)
 ICONS: Final = (
     "thermo",
     "drop",
@@ -234,36 +223,6 @@ def default_widget_config() -> dict[str, dict[str, Any]]:
     return default_profile()
 
 
-def parse_float(value: object) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-    elif isinstance(value, str):
-        text = value.strip()
-        if not text or "/" in text or any(ch.isspace() for ch in text):
-            return None
-        try:
-            number = float(text)
-        except TypeError, ValueError:
-            return None
-    else:
-        return None
-    if not math.isfinite(number):
-        return None
-    return number
-
-
-def truthy(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    if value is None:
-        return False
-    if isinstance(value, (int, float)):
-        return value == 1
-    return bool(str(value).strip().lower() in TRUTHY_STATES)
-
-
 def normalize_icon(value: object) -> str:
     text = str(value or "").strip().lower()
     if not text:
@@ -329,13 +288,14 @@ def _valid_bool(value: object) -> bool:
     return False
 
 
-def _nested_widgets(input: Mapping[str, object]) -> dict[int, Mapping[str, object]]:
-    source = input.get("panel_widgets")
+def _nested_widgets(config: Mapping[str, object]) -> dict[int, Mapping[str, object]]:
+    source = config.get("panel_widgets")
     slots: dict[int, Mapping[str, object]] = {}
     if isinstance(source, Mapping):
         for raw_key, value in source.items():
-            if isinstance(value, Mapping) and str(raw_key).strip().isdigit():
-                slot = int(str(raw_key).strip())
+            key = str(raw_key).strip()
+            if isinstance(value, Mapping) and len(key) == 1 and key.isdecimal():
+                slot = int(key)
                 if 0 <= slot < SLOT_COUNT:
                     slots[slot] = value
     elif isinstance(source, Sequence) and not isinstance(source, (str, bytes, bytearray)):
@@ -364,12 +324,12 @@ def _slot_input(
     return raw
 
 
-def clean_widgets_settings(input: Mapping[str, object]) -> dict[str, dict[str, Any]]:
-    nested = _nested_widgets(input)
+def clean_widgets_settings(config: Mapping[str, object]) -> dict[str, dict[str, Any]]:
+    nested = _nested_widgets(config)
     base_profile = default_profile()
     cleaned: dict[str, dict[str, Any]] = {}
     for slot in range(SLOT_COUNT):
-        raw = _slot_input(input, nested, slot)
+        raw = _slot_input(config, nested, slot)
         base = base_profile[str(slot)]
         raw_type = str(raw.get("type") or "").strip().lower()
         slot_type = raw_type if raw_type in slot_types(slot) else str(base["type"])
@@ -546,9 +506,9 @@ def _sensor_payload(
 
 
 def _weather_payload(
-    item: Mapping[str, object], config: Mapping[str, object], snapshot: Mapping[str, object]
+    item: Mapping[str, object], snapshot: Mapping[str, object], weather: str
 ) -> str:
-    entry = _entry(snapshot, str(item["entity_id"] or config.get("rain_entity", "")))
+    entry = _entry(snapshot, str(item["entity_id"] or weather))
     attrs = _attributes(entry)
     state = _state(entry)
     temperature = parse_float(state)
@@ -557,7 +517,7 @@ def _weather_payload(
         if str(state).lower() not in {"unavailable", "unknown", "none"}:
             temperature = parse_float(attrs.get("temperature"))
     else:
-        condition = _state(_entry(snapshot, str(config.get("rain_entity", ""))))
+        condition = _state(_entry(snapshot, weather))
     unit = attrs.get("temperature_unit", attrs.get("unit_of_measurement"))
     if temperature is not None and unit == "°F":
         temperature = (temperature - 32) / 1.8
@@ -660,27 +620,44 @@ def format_widget_segment(
     snapshot: Mapping[str, object],
     now: datetime | None = None,
     caps: Mapping[str, object] | None = None,
+    *,
+    rooms: bool = False,
+    profile: Mapping[str, Mapping[str, object]] | None = None,
 ) -> str:
-    cfg = clean_widgets_settings(config)
+    cfg = clean_widgets_settings(config) if profile is None else profile
     current = now if now is not None else datetime.now(UTC).astimezone()
     allowed_slots, allowed_types, max_bytes = _caps_limits(caps)
     parts: list[str] = []
+    latency = config.get("latency_entity")
+    combine_wan = (
+        latency
+        and all(
+            item["enabled"]
+            and item["type"] == "sensor"
+            and item["icon"] == icon
+            and item["unit"] in ("", "mbit")
+            and item["label"] in ("", label)
+            and not item["alert_entity"]
+            for item, icon, label in ((cfg["7"], "down", "WAN_DOWN"), (cfg["8"], "up", "WAN_UP"))
+        )
+        and (allowed_types is None or "calendar" in allowed_types)
+        and (allowed_slots is None or {7, 8} <= allowed_slots)
+    )
     for slot in range(SLOT_COUNT):
         if allowed_slots is not None and slot not in allowed_slots:
             continue
         item = cfg[str(slot)]
-        if not item["enabled"]:
+        if not item["enabled"] or (combine_wan and slot == 8):
             marker = "WIDE" if slot in (6, 8) else "BLANK"
             if allowed_types is None or "calendar" in allowed_types:
                 parts.append(f"{slot}=calendar:{marker}")
             continue
-        slot_type = str(item["type"])
+        slot_type = "internet" if combine_wan and slot == 7 else str(item["type"])
         source = slot_type
         if source in {"weather", "climate", "internet", "entity_state"}:
             slot_type = "calendar"
         if slot_type == "wifi_rssi":
             slot_type = "room_status"
-            item["text"] = "WIFI_RSSI"
         if allowed_types is not None and slot_type not in allowed_types:
             fallback_type = DEFAULT_SLOT_TYPES[slot]
             if fallback_type in allowed_types:
@@ -691,16 +668,35 @@ def format_widget_segment(
             payload = current.strftime("%H%M")
         elif slot_type == "calendar":
             if source == "weather":
-                payload = _weather_payload(item, config, snapshot)
+                source_id = config.get("room_weather_entity") if rooms else ""
+                payload = _weather_payload(
+                    item, snapshot, str(source_id or config.get("rain_entity", ""))
+                )
             elif source == "entity_state":
                 state = _state(_entry(snapshot, str(item["entity_id"])))
                 payload = "TXT_" + (clean_room_status_text(state) or "-")
+            elif source == "internet" and latency:
+                values = []
+                for key in (
+                    cfg["7"]["entity_id"] or config.get("wan_down_entity"),
+                    cfg["8"]["entity_id"] or config.get("wan_up_entity"),
+                    latency,
+                ):
+                    entry = _entry(snapshot, str(key))
+                    n = parse_float(_state(entry))
+                    if (
+                        key == latency
+                        and _attributes(entry).get("unit_of_measurement", "ms") != "ms"
+                    ):
+                        n = None
+                    values.append(str(int(n + 0.5)) if n is not None and 0 <= n <= 9999 else "--")
+                payload = "N_" + "_".join(values)
             elif source in {"climate", "internet"}:
                 payload = source.upper()
             else:
                 payload = "-"
         elif slot_type == "room_status":
-            payload = _room_status_payload(item, snapshot)
+            payload = "WIFI_RSSI" if source == "wifi_rssi" else _room_status_payload(item, snapshot)
         elif slot_type == "sensor":
             payload = _sensor_payload(slot, item, config, snapshot)
         else:

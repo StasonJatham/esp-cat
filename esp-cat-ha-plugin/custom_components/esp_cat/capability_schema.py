@@ -160,6 +160,7 @@ DEFAULT_ANIMATIONS: tuple[str, ...] = (
     "sleeping",
     "stock",
     "espresso",
+    "latte",
     "no_reaction",
 )
 DEFAULT_ANIMATION_DURATIONS: dict[str, int] = {
@@ -334,6 +335,8 @@ def parse_v2_ack(status: int, body: str) -> dict[str, Any]:
             raise AckParseError("invalid_reason")
         result["reason"] = token
     animation = parsed.get("animation")
+    if status == 409 and result["accepted"] is False and animation == "-":
+        animation = None
     if isinstance(animation, str) and animation.strip():
         token = animation.strip().lower()
         if not TOKEN_RE.fullmatch(token) or len(token) > 64:
@@ -355,7 +358,7 @@ def parse_v2_ack(status: int, body: str) -> dict[str, Any]:
     elif result["accepted"] is True and result["played"] is True:
         result["outcome"] = "played"
     elif result["accepted"] is True:
-        result["outcome"] = "accepted"
+        result["outcome"] = "suppressed" if reason_code == "suppressed" else "accepted"
     elif status == 200 and result["received"] is True:
         result["outcome"] = "received"
     if status >= 400 and result["accepted"] is not False:

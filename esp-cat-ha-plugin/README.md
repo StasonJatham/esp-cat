@@ -1,12 +1,14 @@
 # ESP Cat Panel — Home Assistant integration
 
+Paul is the same orange tabby on the physical display and the standalone dashboard card.
+
 `custom_components/esp_cat` is a Python custom integration for Home Assistant that maps
 Home Assistant entities to the ESP Cat panel HTTP protocol. It owns the panel timers,
 pushes state over the LAN, retries failed pushes, exposes connection status, and adds a
 diagnostics download, a log-fetch action, read-only debug telemetry (`esp_cat.fetch_debug`),
 direct structured reactions (`esp_cat.react`), validated v2 declarative state dispatch
 (`POST /v2/state` via negotiated `GET /v2/caps`), optional OpenAI-compatible AI director
-reactions (`esp_cat.react_ai`), persistent personality/memory (`esp_cat.personality`), and
+reactions (`esp_cat.react`), persistent personality/memory (`esp_cat.personality`), and
 deterministic UI rules.
 Everything is configured in the UI — no YAML packages, automations, `input_text`,
 `input_datetime`, or Jinja templates are required.
@@ -26,21 +28,21 @@ with secret redaction, local brand images, and clean unload of listeners/timers.
 
 Use ESP Cat on an existing Home Assistant dashboard without installing the integration or owning a panel. Only the single bundled JavaScript file is needed. It includes the same pixel art and animation tracks as the Rust renderer. It uses the current user's Home Assistant states and timezone, with no external requests, tokens, cameras or service calls.
 
-1. Copy the release file [esp-cat-card.js](https://github.com/StasonJatham/esp-cat/releases/latest/download/esp-cat-card.js) to `/config/www/esp-cat-card.js`.
+1. Copy the release file `esp-cat-card.js` to `/config/www/esp-cat-card.js`.
 2. In advanced mode go to **Settings → Dashboards → Resources**, add `/local/esp-cat-card.js?v=1` as a JavaScript module and reload the browser. Change the version suffix when replacing the file.
-3. Edit any dashboard, select **Add card → ESP Cat** and choose optional entities in the visual editor. Enable **Show only the cat** for a transparent companion.
+3. Edit any dashboard, select **Add card → ESP Cat** and choose optional entities in the visual editor. The cat appears alone by default. Enable **Show current state** for a short label underneath. **Transparent background** works with either setting.
 
 ```yaml
 type: custom:esp-cat-card
-name: Office
+show_state: true
 scene: auto
 meeting: binary_sensor.office_meeting
 presence: binary_sensor.office_occupied
-temperature: sensor.office_temperature
-humidity: sensor.office_humidity
+animation: input_select.cat_animation
+weather: weather.home
 ```
 
-All mappings are optional. Automatic mode follows the HA clock, including lunch from 12:00 until 12:30 and a brief weather appearance every ten minutes. The meeting signal overrides everything, including petting. Other signals in descending priority are internet offline, visitor, open door and guard mode or an empty room. Choose a helper that already implements any desired delay. Unavailable inputs are ignored. Tap the cat for a short reaction. Offscreen cards pause, and reduced motion shows a still pose.
+All mappings are optional. The animation selector lists every registered Rust clip and named v2 preset. Use the exact identifier after the dot as the state of a sensor or helper, e.g. `Door`, `LookPilot` or `crown_happy_dance`. Use `auto` to return to the configured default. A meeting always wins. The card plays baked poses and timing, without arbitrary v2 JSON, data bubbles or other dashboard widgets. Previously configured room readings are ignored. Automatic mode follows the HA clock, including lunch from 12:00 until 12:30 and a brief weather appearance every ten minutes. The meeting signal overrides everything, including petting. Other signals in descending priority are internet offline, visitor, open door and guard mode or an empty room. Choose a helper that already implements any desired delay. Unavailable inputs are ignored. Tap the cat for a short reaction. Offscreen cards pause, and reduced motion shows a still pose.
 
 Developers can run `make dashboard` at the repository root with the host Rust toolchain, Node.js 22+, OpenSSL and ImageMagick 7. The result is `.tools/releases/esp-cat-card.js`. This build does not modify the ESP32 image.
 
@@ -99,54 +101,81 @@ until reauthenticated; a connection failure puts it in setup retry.
 
 ## Configuration options (behavior and entities)
 
-Open **Configure** for a menu-based editor. Menu entries are **Entities and sensors**
-(the existing sections form), **Panel widgets / layout**, **AI director defaults**,
-**Reaction rules**, and **Save & close**. Changes stay in a draft until **Save & close**;
-cancelling discards them. Optional entity fields can be left empty; invalid input keeps the
-values you entered so you can fix only the error. Sections are collapsed except **Desk and
-events**, so onboarding stays short.
+Open **Configure → Assign sensors**. Room climate opens first. Expand Meetings,
+Internet or another group to select existing entities and helpers. Confirm the form,
+then select **Save & close**. Clearing a source removes its assignment.
 
-### Desk and events (`core`, expanded)
+The form shows a snapshot of the four default readings when opened. Expand
+**Widget sources and outdoor temperature** to select a weather entity or an outdoor
+temperature sensor for the weather widget. Edit the city in **Widgets and display → Top center**.
+The device page also offers door delay in minutes and animation duration in seconds.
+A different sensor selected in a bottom widget overrides its default. Clear that
+widget source to follow the main assignment again. Personality sliders are disabled
+by default on new installations. Enable them individually from the device entity list.
+
+### Info panel outside meetings
+
+In **Assign sensors → Info panel · City and Mountains** choose one widget. Original layout is the default. Keep the room's clock, weather or date, Wi-Fi, pet and meeting slots enabled. A meeting immediately restores the full meeting panel. Firmware without `idle_v1` keeps the original layout.
+
+| Widget | Home Assistant sources |
+|---|---|
+| Ventilation | Office window contact. Shows elapsed time while open and the most recent complete opening interval when closed. |
+| 3D printer | Percent complete and estimated finish timestamp from the same printer. |
+| Next collection | A waste sensor with ISO date attributes and collection types or a waste calendar with a start time and event title. |
+| Daylight | The configured sun entity supplies elevation, next sunset, dusk and sunrise. |
+| Cat in the hall | The selected cat occupancy sensor, cat count or detection timestamp. |
+
+For the window and cat, enable Recorder for those entities. Setup reads up to 128 recent changes per selected entity within ten days. The entry stores the last observed event with its entity ID. Changing the source cannot transfer an old event to the new sensor. No video or images are needed.
+
+### Meetings, door and coffee
 
 | Field | Default | Semantics |
 |---|---|---|
 | `meeting_entity` | empty | Any entity whose state is truthy (`on`, `true`, `yes`, `1`, `home`, `open`, `occupied`, `active`, `detected`) means a meeting is active. A calendar entity or a binary sensor both work; the integration tracks elapsed and total time itself. |
 | `coffee_entity` | empty | Entity that enters `coffee_trigger_state` when a coffee is finished (for example a finished binary sensor). |
-| `coffee_program_entity` | empty | Optional sensor with the active coffee program (for example `sensor.coffee_program`). The last recognized type is remembered until the finished event. |
+| `coffee_program_entity` | empty | Optional sensor with the active coffee program (for example `sensor.kaffeevollautomat_aktives_programm`). The last recognized type is remembered until the finished event. |
 | `coffee_trigger_state` | `on` | Comma-separated case-insensitive state list meaning “coffee made”. Program names are not filtered. |
 | `coffee_window_minutes` | `10` | Minutes the coffee-mug/drink signal stays active after a coffee (1–1440). |
 | `coffee_espresso_states` | `Espresso` | Comma-separated case-insensitive program states for espresso (signal `e`). |
-| `coffee_latte_states` | `Latte Macchiato, Latte` | Comma-separated case-insensitive program states for latte macchiato (signal `l`). |
+| `coffee_latte_states` | Milk drink presets | Comma-separated program names, matched without case sensitivity. Signal `l` shows milk foam after the first sip. |
 | `coffee_coffee_states` | `Coffee, Kaffee` | Comma-separated case-insensitive program states for normal coffee (signal `k`, also the fallback when unmatched/empty/missing). |
 | `bonus_seconds` | 60 | Minimum seconds per random scene including weather and holidays (1–900, firmware 0.8+). Each new scene uses the latest value. Meetings, alerts and loss of the triggering condition take priority. |
 | `visitor_entity` | empty | Binary sensor indicating someone is at the door. Use the already delayed HA sensor. A rising edge keeps the live widget visible for 60 seconds or until the sensor clears, whichever comes later. The first video frame activates the watch expression. Meetings take priority. |
-| `visitor_property_entity` | empty | Optional binary person sensor. An on/off transition on a separate property sensor triggers a 10-second watch expression outside meetings. Only the door sensor starts video. |
+| `visitor_property_entity` | empty | Optional binary person sensor. An on/off transition on a separate property sensor triggers a 10-second watch expression outside meetings. When a replay camera is configured, an off-to-on transition also requests the Frigate preview from six seconds before to four seconds after detection. A delayed matching MQTT review does not restart the same clip. The manual replay test also checks Recorder for a more recent perimeter crossing within the last hour. |
+| `doorbell_entity` | empty | Optional binary doorbell. An off-to-on transition rings the cat’s bell for ten seconds. With Frigate configured, the preceding minute plays as an accelerated 60-second loop in the small video widget. |
 | `visitor_camera_entity` | empty | HA camera exposing a local RTSP stream without embedded credentials or query. Firmware 0.6 and plugin 2.6 negotiate lossless zlib-compressed differences at up to 4 fps live and 6 fps replay. Live video uses 160×144 YUV410p for the 240×216 widget. Firmware 0.4.1–0.5.1 requests 2 fps. Older panels use 240×216 at 3 fps. HA needs FFmpeg on PATH. The temporary bearer token and video travel over unencrypted HTTP. Use a trusted network. |
 | `replay_camera`, `replay_zone` | empty | Optional Frigate camera and zone identifiers. Requires one loaded Frigate integration plus MQTT. Completed person alerts in this zone play an accelerated preview in the middle-right widget for 60 seconds. Live door video and meetings take precedence. |
 | `replay_topic` | `frigate/reviews` | MQTT reviews topic for that Frigate instance. |
 | `visitor_framing` | `fit` | Show the entire camera image with padding, or fill the widget with the `left`, `center` or `right` crop. |
 | `door_entity` | empty | Entity whose truthy state means the door is open. |
 | `door_delay_minutes` | `10` | Minutes the door must remain open before the door mood starts (0–1440). Uses the entity's `last_changed`. |
-| `guard_entity` | empty | Any truthy guard sensor. The office package combines an explicitly empty room with the manual switch using OR. Select `binary_sensor.office_guard_active` and toggle `input_boolean.office_guard_mode` to guard even while occupied. Meetings always take priority. |
+| `guard_entity` | empty | Any truthy guard sensor. The office package combines an explicitly empty room with the manual switch using OR. Select `binary_sensor.buero_guard_active` and toggle `input_boolean.buero_guard_mode` to guard even while occupied. Meetings always take priority. |
 
-### Climate and day/night (`climate`, collapsed)
+### Room climate and weather
+
+In **Configure → Assign sensors → Weather and events**, select **Room → Berlin apartment**. The window follows Home Assistant local time and the configured location. Choosing the Berlin artwork does not change your location. Panels without `rooms_v1` keep the classic dashboard.
+
+Morning starts at civil dawn (sun elevation −6°), noon at 11:00, afternoon at 14:00, and evening at 18:00 or when the sun drops to 6° after 14:00, whichever comes first. Night starts below −6°. Without solar elevation the five local transitions are 06:00, 11:00, 14:00, 18:00 and 22:00.
 
 | Field | Default | Semantics |
 |---|---|---|
 | `temperature_entity` | empty | Room temperature sensor shown in °C. Also enables the hot signal and is the cold-mood fallback when no separate cold sensor is set. |
 | `cold_temperature_entity` | empty | Optional separate temperature sensor for the cold mood; empty uses `temperature_entity`. |
 | `humidity_entity` | empty | Room humidity sensor shown in %. |
+| `room_theme` | `classic` | Choose Classic, City (`berlin`), Mountains (`mountains`), Mountain Retreat (`retreat`), Pixel Office (`office`) or Smart Door Sign (`sign`). The latter three require layouts_v1. All scenes use HA local time and the configured room weather entity. |
+| `room_weather_entity` | empty | Optional local `weather.*` for the window. Defaults to `rain_entity`. An unavailable reading sends an unknown condition. |
 | `sun_entity` | `sun.sun` | Sun entity; `above_horizon` selects day rendering, anything else renders night. |
 | `cold_threshold` | `19.0` | Temperatures below this value (°C) trigger the cold mood. |
 | `hot_threshold` | `26.0` | Temperatures at or above this value (°C) enable the hot signal (`h`). |
 
-### Network and outside events (`events`, collapsed)
+### Internet and events
 
 | Field | Default | Semantics |
 |---|---|---|
 | `wan_down_entity` | empty | Download speed sensor in Mbit/s. |
 | `wan_up_entity` | empty | Upload speed sensor in Mbit/s. |
-| `internet_entity` | empty | Optional connectivity sensor. Off, offline, disconnected, false or zero reports an outage. Unknown and unavailable are inconclusive. The office example uses the native Ping integration for 1.1.1.1 and 8.8.8.8. Select binary_sensor.office_panel_internet after configuring both probes, or use your own router sensor. The example waits for both probes to fail for ten seconds. |
+| `latency_entity` | empty | Optional latency in ms. Enable the average round-trip time sensor in Home Assistant Ping and select it under Internet. Firmware 0.10.12 or newer shows it beside rounded speeds. |
+| `internet_entity` | empty | Optional connectivity sensor. Off, offline, disconnected, false or zero reports an outage. Unknown and unavailable are inconclusive. The office example uses the native Ping integration for 1.1.1.1 and 8.8.8.8. Select binary_sensor.buero_panel_internet after configuring both probes, or use your own router sensor. The example waits for both probes to fail for ten seconds. |
 | `holiday_entity` | empty | Active calendar or text sensor for [holiday outfits](#holiday-outfits). |
 | `rain_entity` | empty | Weather or rain sensor. Accepts a weather entity, a condition sensor or the original binary rain sensor. |
 | `parcel_entity` | empty | Entity whose truthy state means a parcel arrived; enables the parcel signal (`p`). |
@@ -159,7 +188,8 @@ the gain data the firmware needs:
 
 | Field | Semantics |
 |---|---|
-| `stock_0_entity` … `stock_3_entity` | Sensor for slot 0–3. Sent only when the state is a valid positive price (0–10000), `currency == "EUR"`, `change_pct > 0`, `traded_today` is truthy, `last_updated` is today, and the rounded price/cents and percentage/tenths fit the protocol bounds. The mood rotates between qualifying slots by `minute % slot_count`. |
+| `stock_0_entity` … `stock_3_entity` | Sensor for slot 0–3. Sent only when the state is a valid positive price (0–10000), `currency == "EUR"`, `change_pct`, `traded_today` is truthy, `last_updated` is today, and the rounded price/cents and percentage/hundredths fit the protocol bounds. Every 15 minutes selection is weighted by absolute daily change. A configured slot selector overrides the draw. Both manual price and change must have been updated today in HA local time. An explicit false `traded_today` blocks either input. The selector itself may stay unchanged. |
+| `stock_gain_threshold`, `stock_loss_threshold` | Independent positive percentages, both default to 1.5. Automatic celebrations require a gain strictly above the threshold. Sad reactions require a decline at least as large as the loss threshold. |
 
 ### Advanced (`advanced`, collapsed)
 
@@ -205,7 +235,7 @@ Choose **sensor** on a bottom card and enable the second reading to edit two sen
 
 With a holiday source configured and firmware 0.9.2 or newer, hatless animations wear a Santa hat from December 7 through 29 and a party hat from December 30 through January 2. Dates follow the Home Assistant local clock every year, even when the calendar has no event. Existing headwear and meeting mode take priority. Clear the holiday source to disable both seasonal hats and holiday outfits.
 
-Upgrade the panel first. In **Entities → Events**, choose a dedicated calendar or text sensor. Blank disables seasonal outfits. Calendar entities supply their active event title through `message`. The match ignores case, accents, punctuation and spaces. Unrecognized, inactive or unavailable inputs send no code. For a regional observance, return an outfit name from your own template. Exact aliases live in [HOLIDAY_OUTFITS](custom_components/esp_cat/protocol/schema.py).
+Upgrade the panel first. In **Assign sensors → Weather and events**, choose a dedicated calendar or text sensor. Blank disables seasonal outfits. Calendar entities supply their active event title through `message`. The match ignores case, accents, punctuation and spaces. Unrecognized, inactive or unavailable inputs send no code. For a regional observance, return an outfit name from your own template. Exact aliases live in [HOLIDAY_OUTFITS](custom_components/esp_cat/protocol/schema.py).
 
 | Code | Sensor value | Examples |
 | --- | --- | --- |
@@ -222,7 +252,9 @@ Upgrade the panel first. In **Entities → Events**, choose a dedicated calendar
 | K | starry | Epiphany, Guru Nanak Jayanti, Birth of the Báb |
 | L | evergreen | New Year, winter solstice |
 
-The optional [office package](examples/esp_cat_helpers.example.yaml) supplies `sensor.office_panel_holiday` for 2026–2035. It rotates overlapping choices hourly, then returns off outside its range. Each outfit is a random bonus with a ten-minute cooldown. Meetings preempt it.
+For occasional breaks from guard duty, bind the panel and card guard inputs to `binary_sensor.esp_cat_wachkatze` from the office package. It follows `binary_sensor.buero_guard_active` for six of every eight minutes. The two-minute break starts after either two or four minutes, selected once per cycle. The regular scene rules apply during breaks. The underlying occupancy and security sensors never change.
+
+The optional [office package](examples/esp_cat_helpers.example.yaml) supplies `sensor.buero_panel_holiday` for 2026–2035. It rotates overlapping choices hourly, then returns off outside its range. Each outfit is a random bonus with a ten-minute cooldown. Meetings preempt it.
 
 Dates are civil-day defaults for selected traditions. Use a community calendar for regional variations, other observances, local moon sightings or sunset boundaries. The offline generator uses national holiday calendars, Gregorian and Orthodox Easter, diaspora Jewish dates and Umm al-Qura dates. Additional sources include the [Bahá’í date table](https://bahaisofhilo.org/wp-content/uploads/2016/02/20141211_UHJ_50-Yr_Table_of_Dates_English.pdf), [Paryushan dates](https://manyfaithscalender.com/festivals/paryushan-parva/) and [Elon University](https://www.elon.edu/u/truitt-center/events-and-programs/multifaith-calendar/). Review the annual date tuples before extending the range. Regenerate from this directory with these development-only packages.
 
@@ -322,7 +354,7 @@ Wave, Feed, Purr and Dance use the same dispatch rules as `esp_cat.react`.
 The buttons are unavailable while disconnected or in meeting mode. Last interaction
 shows the most recently recorded action. Legacy transport cannot confirm playback.
 
-The seven 0–100% sliders edit the cat's stored personality in Home Assistant.
+The seven optional 0–100% sliders edit the cat's stored personality in Home Assistant.
 Values evolve with time and interactions. Moving a slider does not send an animation.
 Push interval (2–300 seconds) saves the existing option and reloads the integration.
 Meeting mode follows the configured meeting entity. Reaction protocol and Widget
@@ -346,7 +378,7 @@ integration entry for data sources, widget slots, AI and reaction rules.
   flat fields, flat overrides nested) through the unified normalizing/scheduling dispatcher.
 - `esp_cat.react` supports `preview: true` (validate/return without panel dispatch) and
   `text` (short bubble text).
-- `esp_cat.react_ai` action: optional OpenAI-compatible AI animation director using collected
+- `esp_cat.react` action: optional OpenAI-compatible AI animation director using collected
   HA context; supports `input` (arbitrary untrusted text/structured event), `preview` (no
   dispatch), and `fallback` (default true deterministic validated fallback when AI is
   unconfigured or initially unreachable). Invalid generated states get up to two
@@ -411,11 +443,11 @@ helper, or automation is needed.
 Use the entity that reports a finished coffee program and optionally the active program sensor
 so espresso/latte/normal coffee are distinguished:
 
-- `coffee_entity`: `binary_sensor.coffee_done`
+- `coffee_entity`: `binary_sensor.kaffeevollautomat_programme_finished`
 - `coffee_trigger_state`: `on`
-- `coffee_program_entity`: `sensor.coffee_program`
+- `coffee_program_entity`: `sensor.kaffeevollautomat_aktives_programm`
 - `coffee_espresso_states`: `Espresso`
-- `coffee_latte_states`: `Latte Macchiato, Latte`
+- `coffee_latte_states`: `Latte Macchiato, Latte, Caffe latte, Cappuccino, Flat white, Milk froth, Warm milk, Milchschaum, Milchkaffee, Espresso macchiato, XL cappuccino, XL latte macchiato`
 - `coffee_coffee_states`: `Coffee, Kaffee`
 
 Because program names are not filtered for the finished trigger, Espresso, Latte Macchiato,
@@ -430,7 +462,38 @@ the Espresso finished event at 05:22 UTC through this entity.
 |---|---|---|
 | `esp_cat.fetch_logs` | `level` optional (`debug` default, `info`, `warn`, `error`), `entry_id` optional | Calls the panel's `GET /logs?level=…` with the stored key and returns `{"status": 200, "body": "…"}`. With multiple config entries you must pass `entry_id`; with none loaded an error is raised. |
 | `esp_cat.react` | `entry_id` optional, `reaction` mapping optional, flat `emotion`/`action`/`animation`/`intensity`/`hat`/`glasses`/`mouth_item`/`fur`/`build`/`tail`/`priority`/`duration_ms`/`cooldown_ms` | Validates/normalizes, applies priority/cooldown scheduling, and POSTs `/react/<emotion>/<action>/<intensity>/<duration_ms>/<hat>/<glasses>/<mouth_item>/<fur>/<build>/<tail>`. Flat fields override nested `reaction`. Returns `status` (204 dispatched, 200 suppressed), `dispatched`, `reason` (`dispatched`/`priority`/`cooldown`), normalized `reaction`, `path`, and `host`. |
-| `esp_cat.react_ai` | `entry_id` optional, `entities` optional, `context` optional mapping/string, `input` optional arbitrary text/dict, `preview` optional (no dispatch), `fallback` optional (default true), per-call `base_url`/`model`/`api_key` optional | Collects configured entity states + extra entities/time/context (secret-like keys redacted), calls the configured OpenAI-compatible `/chat/completions` endpoint with the cat system prompt, validates the reaction, dispatches it, and returns the same shape plus `ai: {base_url, model}` (never the key). With multiple config entries you must pass `entry_id`. |
+| `esp_cat.react` (AI) | `entry_id` optional, `entities` optional, `context` optional mapping/string, `input` optional arbitrary text/dict, `preview` optional (no dispatch), `fallback` optional (default true), per-call `base_url`/`model`/`api_key` optional | Collects configured entity states + extra entities/time/context (secret-like keys redacted), calls the configured OpenAI-compatible `/chat/completions` endpoint with the cat system prompt, validates the reaction, dispatches it, and returns the same shape plus `ai: {base_url, model}` (never the key). With multiple config entries you must pass `entry_id`. |
+
+### Touchscreen notifications
+
+Choose **ESP Cat Panel → Show notification** in an automation or call `esp_cat.notify`
+with this JSON as action data. Include `entry_id` when you have more than one panel.
+
+```json
+{
+  "message": "Coffee is ready! Tap to confirm.",
+  "duration_seconds": 45,
+  "require_ack": true
+}
+```
+
+Set `duration_seconds` on every call (1–86400 whole seconds). The panel counts visible
+time and pauses during meetings. Use 1–150 printable ASCII characters or äöüÄÖÜß°€,
+without line breaks. By default the message expires after its display time.
+With `require_ack` enabled, an expired message stays behind the red badge until
+confirmed on the touchscreen. Deferring a message also leaves a badge. Tap the
+badge to reopen the oldest pending message for its full duration.
+
+Home Assistant keeps up to four messages per panel in a private local store.
+A successful call queues the message, even if the panel is temporarily offline.
+A full inbox rejects new messages. New messages appear before deferred ones.
+The panel receives only the current bubble or a text-free badge. Meetings and
+camera views pause the timer. Home Assistant polls while the inbox is active,
+resumes after a restart and clears the display when the inbox empties.
+Deleting the integration entry removes its inbox.
+
+The store is local, unencrypted and may be included in backups. Messages travel
+over HTTP and may appear in Home Assistant traces. Avoid sensitive content.
 
 ### AI defaults and reaction rules
 
@@ -442,7 +505,7 @@ In **Configure**:
   cat prompt in `reaction.py`, the canonical Carbon director prompt; capability registry and
   JSON Schema are appended dynamically from negotiated caps). Additional optional fields:
   `ai_temperature` (0.0-2.0, default 0.4), `ai_max_tokens` (0 uses the provider default, positive integers set an explicit budget),
-  `ai_json_schema` (prefer structured JSON Schema output, default true). Per-call `react_ai` overrides are `base_url`, `model`, and
+  `ai_json_schema` (prefer structured JSON Schema output, default true). Per-call the AI branch of `react` overrides are `base_url`, `model`, and
   `api_key`; non-empty overrides win, and `api_key: ""` sends no key.
 - **Reaction rules**: menu with Add rule, Edit rule, Delete rule, and Back. Rules support
   `state` triggers (`entity_id`, optional `from_state`/`to_state`, numeric threshold
@@ -492,8 +555,8 @@ defaults, constants), `values.py` (parsing/formatting/snapshots), `timers.py`
 4. Add a unit test in `tests/test_protocol.py` for the new behavior and, if UI-facing, a
    flow test in `tests/test_integration.py`.
 
-For a new derived signal, add an evaluator and tuple to `SIGNAL_RULES` and update
-`SIGNAL_ORDER`; for a new mood, add an evaluator to `MOOD_RULES` (first match wins). Both
+For a new derived signal, add an evaluator returning its letter or an empty string to the ordered `SIGNAL_RULES`.
+For a new mood, add an evaluator to `MOOD_RULES` (first match wins). Both
 require matching firmware support (signal letter or `Mood` variant) and updated protocol
 docs. Keep `protocol/` free of Home Assistant imports so the protocol tests stay pure
 Python. See [`AGENTS.md`](AGENTS.md) for the module map and agent-oriented checklists.
@@ -508,11 +571,11 @@ Python. See [`AGENTS.md`](AGENTS.md) for the module map and agent-oriented check
 | `already_configured` during add/reconfigure | Another entry already uses that `host:port`; edit that entry instead. |
 | Entity shows `unknown` on the panel | The configured entity is missing, unavailable, or has a non-numeric state outside the allowed range (temperature 0–99.9 °C, humidity 0–100 %, speed 0–9999.9). |
 | Coffee clip does not appear | The coffee entity must enter one of the comma-separated trigger states; window length and trigger state are in options. |
-| `multiple_entries` from `fetch_logs`/`fetch_debug`/`react`/`react_ai`/`personality` | Pass `entry_id` when more than one panel is configured. |
+| `multiple_entries` from `fetch_logs`/`fetch_debug`/`react`/`personality` | Pass `entry_id` when more than one panel is configured. |
 | `debug_disabled` from `fetch_debug` or diagnostics `panel_debug.error` | Firmware debug endpoint is compile-time off by default; use an opt-in development build exposing `GET /debug`. |
 | Coffee type not detected | Check `coffee_program_entity` reports one of the configured program states before (or at) the finished trigger; last recognized state is reused, otherwise normal `coffee`/`k` is sent. |
 | `ai_not_configured` / `ai_request_failed` / `ai_invalid_json` / `ai_invalid_reaction` | Set AI defaults or per-call `base_url`/`model`; check the endpoint is OpenAI-compatible and reachable, and the model returns one valid reaction JSON object. Use HTTPS or local/LAN HTTP without credentials/query. |
-| Stock mood never appears | Check all five stock conditions: positive EUR price, `currency: EUR`, `change_pct > 0`, truthy `traded_today`, and `last_updated` today. |
+| Stock mood never appears | Check all five stock conditions: positive EUR price, `currency: EUR`, `change_pct`, truthy `traded_today`, and `last_updated` today. |
 | Duplicate reauth prompt | Auth errors start reauth once per coordinator lifetime; finish or dismiss the flow, then reload the entry after fixing the key/source IP. |
 
 ## Known limitations
@@ -562,7 +625,7 @@ The integration and service suites cover config/options/reconfigure/reauth flows
 editor (entities, AI defaults, rule add/edit/delete/save), setup/unload, reauth and retry
 behavior, state-change pushes, coffee kind detection and expiry, diagnostics redaction,
 `fetch_logs`, `fetch_debug` (section validation, multi-entry, disabled/auth/offline,
-diagnostics redaction), `react`, `react_ai` (capability-driven prompt/schema, preview,
+diagnostics redaction), `react` (capability-driven prompt/schema, preview,
 fallback, cache/cooldown, dynamic bubble binding, no_reaction), `personality` persistence,
 v2 state compile/ack outcomes, meeting preemption, rule engine triggers/conditions/
 cooldowns/priority, and v1→v2 migration.
@@ -575,7 +638,7 @@ Python tests and integration code live only on the Home Assistant/tooling side.
 
 ## Weather outfits
 
-Choose **Entities → Events → Weather or rain sensor**. The stored field is still `rain_entity`. A binary rain sensor keeps its prior behavior. For the full set, select a weather entity or use `sensor.office_panel_weather` from [the helper package](examples/esp_cat_helpers.example.yaml). Update the panel firmware before enabling extended conditions.
+Choose **Assign sensors → Weather and events → Weather or rain sensor**. The stored field is still `rain_entity`. A binary rain sensor keeps its prior behavior. For the full set, select a weather entity or use `sensor.buero_panel_weather` from [the helper package](examples/esp_cat_helpers.example.yaml). Update the panel firmware before enabling extended conditions.
 
 | Source state | Signal | Occasional scene |
 |---|---|---|
@@ -593,3 +656,13 @@ The example helper uses local Celsius readings. Precipitation wins, followed by 
 Build with your own WIFI_SSID and HA_IP (the IPv4 address that sends panel updates). HA_PORT defaults to 8123. Use a direct, reachable HTTP endpoint on a trusted LAN. TLS-only proxies and RTSP URLs containing credentials are unsupported. No HA access token goes on the panel.
 
 In Developer Tools → Actions, run `esp_cat.test_video` as administrator. Select entry_id if several panels are installed. Leave replay off for a 30-second camera test or turn it on for a 60-second loop of the latest completed matching Frigate event. This leaves occupancy and door automations alone. HA keeps the accelerated preview in memory for the event and streams paced frames to the small widget. The ESP32 holds only the current and incoming frames. USB output `Visitor LCD` counts completed display transfers. A meeting stops playback. A live door alert preempts replay. Frigate review alerts do not distinguish travel direction.
+
+### Doorbell and overlapping video
+
+In Configure → Assign sensors → Security, select the doorbell binary sensor, the Frigate replay camera and the entrance zone. The bell uses the camera timeline directly and needs no matching zone event. It also works without a camera. Use firmware 0.10.11 or newer for the bell animation. Motion alone, startup, unavailable states and repeated on events do not ring the bell.
+
+During a meeting only a small silent bell appears beside the clock for 30 seconds. No video or character changes are allowed. The apartment door live view has priority over replays. A ring replaces a perimeter replay and blocks incoming perimeter clips while the new replay loads and plays. Another distinct ring restarts the window. An unavailable preview leaves the bell animation alone. Video stays on the server and is streamed to the small widget.
+
+With `office_v1` firmware, select Solar & battery, Solar forecast, Presence & headphones, Office time today, Homelab & PC, UPS reserve or Room temperature trend in the City and Mountains info panel. Map the corresponding sensors in Assign sensors. Solar uses combined charge in percent (sum of stored Wh divided by sum of rated Wh times 100), generation and consumption in W or kW. Use a Home Assistant template helper for unequal batteries. Missing inputs must propagate as unavailable. Power updates follow entity changes. Forecast uses remaining energy today and tomorrow's energy in Wh or kWh plus tomorrow's peak timestamp. Presence accepts present/empty or on/off and headphones accept with/without or on/off. Uncertain readings retain the prior indication for up to 30 seconds. Office time and the two-hour temperature history use Recorder. UPS runtime takes seconds or minutes, charge and load take percent. The existing meeting view always takes priority.
+
+Choose **Slideshow** under **Assign sensors → Info panel** to cycle through an ordered list instead of showing one card. Select widgets in playback order and set the duration from 5 to 3600 seconds per card (default 60). Choose a printer status entity as well as progress and completion time for the print slide. Only running, printing, on or active states with valid progress below 100% and an ETA can appear. Unavailable cards are skipped. The timer cancels during meetings and gives the interrupted card a fresh interval on return. The connection diagnostic exposes the most recent successfully sent slide as `last_sent_slide`. This is a delivery confirmation, not a physical screen readback.

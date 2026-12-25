@@ -19,7 +19,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import dispatch
+from . import dispatch, idle_history
 from .api import (
     PanelAuthError,
     PanelClient,
@@ -42,12 +42,12 @@ from .const import (
     TIMER_STORE_VERSION,
 )
 from .director import DirectorCache
+from .inbox import Inbox
 from .personality import METRIC_NAMES, PersonalityState
 from .protocol import (
     COFFEE_KIND_COFFEE,
     DAY_STATES,
     LAST_SESSION_MAX_AGE,
-    STOCK_FIELDS,
     PanelTimers,
     build_panel_url,
     is_rain,
@@ -55,16 +55,14 @@ from .protocol import (
     normalize_config,
     parse_float,
     snapshot_state,
-    stock_gains,
     trigger_states,
     truthy,
 )
 from .protocol.render import coffee_kind as panel_coffee_kind
-from .protocol.render import sensor_meeting
+from .protocol.render import pick_stock, sensor_meeting
+from .protocol.schema import room_supported
 from .protocol.values import snapshot_attributes
-from .reaction import (
-    ReactionValidationError,
-)
+from .reaction import ReactionValidationError
 from .rules import (
     RuleCooldowns,
     condition_matches,
@@ -77,10 +75,18 @@ from .visitor import VisitorStream
 from .widgets import clean_widgets_settings, format_widget_segment, widget_entity_ids
 
 _LOGGER = logging.getLogger(__name__)
-CAPABILITY_CONNECT_ATTEMPTS = 5
-CAPABILITY_CONNECT_RETRY_SECONDS = 0.15
+CAPABILITY_RECHECK_SECONDS = 30
 
 PERSONALITY_STORE_VERSION = 1
+
+
+def entry_stores(
+    hass: HomeAssistant, entry_id: str
+) -> tuple[Store[dict[str, object]], Store[dict[str, object]]]:
+    return (
+        Store(hass, TIMER_STORE_VERSION, f"{DOMAIN}.{entry_id}"),
+        Store(hass, PERSONALITY_STORE_VERSION, f"{DOMAIN}.personality.{entry_id}"),
+    )
 
 
 class ESPCatCoordinator:
@@ -91,6 +97,15 @@ class ESPCatCoordinator:
         self.entry = entry
         self.config = config if config is not None else normalize_config(entry.data, entry.options)
         self.config["panel_widgets"] = clean_widgets_settings(self.config)
+        self.config["southern_hemisphere"] = hass.config.latitude < 0
+        entity_ids = {
+            str(self.config.get(field) or "").strip()
+            for field in ENTITY_FIELDS
+            if idle_history.watched(self.config, field)
+        }
+        entity_ids.update(widget_entity_ids(self.config))
+        entity_ids.discard("")
+        self._entity_ids = sorted(entity_ids)
         self.timers = PanelTimers()
         self.client = PanelClient(
             async_get_clientsession(hass),
@@ -98,21 +113,20 @@ class ESPCatCoordinator:
             self.config["port"],
             self.config["api_key"],
         )
+        self.inbox = Inbox(hass, entry.entry_id, self.client)
         self.visitor = VisitorStream(hass, self.client, self.config, self.meeting_active)
-        self._store: Store[dict[str, object]] = Store(
-            hass, TIMER_STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
-        )
-        self._personality_store: Store[dict[str, object]] = Store(
-            hass, PERSONALITY_STORE_VERSION, f"{DOMAIN}.personality.{entry.entry_id}"
-        )
+        self._store, self._personality_store = entry_stores(hass, entry.entry_id)
         self.capabilities = fallback_capabilities()
         self.capabilities_negotiated = False
         self.capabilities_error: str | None = None
+        self._caps_retry_at: float | None = None
         self.personality = PersonalityState()
         self.director_cache = DirectorCache()
         self.last_director: dict[str, Any] = {}
         self._last_personality_saved: dict[str, object] | None = None
         self._lock = asyncio.Lock()
+        self.sent_slide = ""
+        self._slide_timer = idle_history.SlideTimer()
         self._unsubs: list[Callable[[], None]] = []
         self._listeners: set[Callable[[], None]] = set()
         self._connected = False
@@ -196,6 +210,7 @@ class ESPCatCoordinator:
         else:
             self.timers = PanelTimers()
         self._last_saved = self.timers.to_dict()
+        await idle_history.load_idle_history(self.hass, self.config, self.timers)
         try:
             personality_data = await self._personality_store.async_load()
         except (OSError, ValueError, TypeError) as err:
@@ -206,44 +221,27 @@ class ESPCatCoordinator:
         self._load_rules()
 
     async def async_refresh_capabilities(self) -> None:
-        raw: dict[str, Any] | None = None
-        last_err: PanelError | None = None
-        for attempt in range(1, CAPABILITY_CONNECT_ATTEMPTS + 1):
-            try:
-                raw = await self.client.async_get_caps()
-                break
-            except PanelConnectionError as err:
-                last_err = err
-                if attempt < CAPABILITY_CONNECT_ATTEMPTS:
-                    await asyncio.sleep(CAPABILITY_CONNECT_RETRY_SECONDS * attempt)
-            except PanelError as err:
-                self.capabilities = fallback_capabilities()
-                self.capabilities_negotiated = False
-                self.capabilities_error = str(err)
-                _LOGGER.debug("ESP Cat v2 capabilities unavailable: %s", err)
-                return
-        if raw is None:
-            cap_err = last_err or PanelConnectionError("capabilities unavailable")
-            self.capabilities = fallback_capabilities()
-            self.capabilities_negotiated = False
-            self.capabilities_error = str(cap_err)
-            _LOGGER.debug("ESP Cat v2 capabilities unavailable: %s", cap_err)
-            return
+        retry = self._caps_retry_at is None
+        self._caps_retry_at = None
         try:
+            raw = await self.client.async_negotiate(retry=retry)
             capabilities = normalize_capabilities(raw)
-        except CapabilityError as err:
+        except (PanelError, CapabilityError) as err:
             self.capabilities = fallback_capabilities()
             self.capabilities_negotiated = False
             self.capabilities_error = str(err)
-            _LOGGER.debug("ESP Cat v2 capabilities incompatible: %s", err)
+            if isinstance(err, PanelConnectionError):
+                self._caps_retry_at = time.monotonic() + CAPABILITY_RECHECK_SECONDS
+            _LOGGER.debug("ESP Cat v2 capability negotiation failed: %s", err)
             return
         self.capabilities = capabilities
         self.capabilities_negotiated = True
         self.capabilities_error = None
+        self._notify_listeners()
 
     async def async_first_push(self) -> None:
-        await self.async_push(raise_errors=True)
         await self.async_refresh_capabilities()
+        await self.async_push(raise_errors=True)
 
     def capabilities_snapshot(self) -> dict[str, Any]:
         caps = self.capabilities
@@ -303,37 +301,14 @@ class ESPCatCoordinator:
         )
         day_state = snapshot_state(snapshot, cfg["sun_entity"])
         night = not (isinstance(day_state, str) and day_state.strip().lower() in DAY_STATES)
-        stock_up = bool(stock_gains(cfg, snapshot, current))
-        stock_name = ""
-        stock_value = ""
-        stock_change = ""
-        if cfg["stock_slot_entity"] and stock_up:
-            stock_name = str(
-                snapshot_attributes(snapshot, cfg["stock_price_entity"]).get("symbol", "")
-            )[:24]
-            stock_value = snapshot_state(snapshot, cfg["stock_price_entity"])[:16]
-            stock_change = f"+{snapshot_state(snapshot, cfg['stock_change_entity'])[:12]}%"
-        for field in () if cfg["stock_slot_entity"] else STOCK_FIELDS:
-            entity_id = str(cfg.get(field) or "").strip()
-            if not entity_id:
-                continue
-            state = self.hass.states.get(entity_id)
-            if state is None:
-                continue
-            price = parse_float(state.state)
-            change = parse_float(state.attributes.get("change_pct"))
-            if price is None or change is None or change <= 0:
-                continue
-            symbol = state.attributes.get("symbol")
-            name = (
-                symbol
-                if isinstance(symbol, str) and symbol.strip()
-                else state.attributes.get("friendly_name")
-            )
-            stock_name = str(name).strip()[:24] if isinstance(name, str) else ""
-            stock_value = f"{price:.2f}" if price < 1000 else str(state.state)[:16]
-            stock_change = f"{change:+.2f}%"
-            break
+        quote = pick_stock(cfg, snapshot, current)
+        stock_up = quote is not None and quote.change > 0
+        stock_name = stock_value = stock_change = ""
+        if quote is not None:
+            attrs = snapshot_attributes(snapshot, quote.entity)
+            stock_name = str(attrs.get("symbol") or attrs.get("friendly_name") or "")[:24]
+            stock_value = f"{quote.price:.2f}"
+            stock_change = f"{quote.change:+.2f}%"
         return {
             "now_ts": current.timestamp(),
             "meeting": meeting,
@@ -394,13 +369,9 @@ class ESPCatCoordinator:
     @callback
     def async_start(self) -> None:
         self._stopped = False
+        self._slide_timer.schedule(self.timers.slide_until, self._request_push)
         self.visitor.refresh()
-        entity_ids = sorted(
-            {
-                *{self.config[field] for field in ENTITY_FIELDS if self.config.get(field)},
-                *widget_entity_ids(self.config),
-            }
-        )
+        entity_ids = self._entity_ids
         if entity_ids:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, entity_ids, self._handle_state_event)
@@ -471,10 +442,19 @@ class ESPCatCoordinator:
         entity_id = event.data.get("entity_id")
         new_state: State | None = event.data.get("new_state")
         now = dt_util.now()
+        old = event.data.get("old_state")
+        if entity_id and new_state and (not old or old.state != new_state.state):
+            idle_history.track_office(self.config, self.timers, entity_id, new_state)
+        if entity_id and old and new_state and old.state != new_state.state:
+            if entity_id == self.config["window_entity"]:
+                idle_history.remember(self.timers, "window", entity_id, [old, new_state])
+            if entity_id == self.config["hall_cat_entity"]:
+                idle_history.remember(self.timers, "cat", entity_id, [new_state])
         if (
             not self.config["coffee_kind_entity"]
             and self.config.get("coffee_entity") == entity_id
             and self._coffee_state_matches(new_state)
+            and not self._coffee_state_matches(event.data.get("old_state"))
         ):
             program_entity = str(self.config.get("coffee_program_entity") or "").strip()
             current_match: str | None = None
@@ -579,11 +559,7 @@ class ESPCatCoordinator:
 
     def _build_snapshot(self) -> dict[str, dict[str, object]]:
         snapshot: dict[str, dict[str, object]] = {}
-        entity_ids = [str(self.config.get(field) or "").strip() for field in ENTITY_FIELDS]
-        entity_ids.extend(widget_entity_ids(self.config))
-        for entity_id in entity_ids:
-            if not entity_id or entity_id in snapshot:
-                continue
+        for entity_id in self._entity_ids:
             state = self.hass.states.get(entity_id)
             if state is None:
                 snapshot[entity_id] = {
@@ -679,6 +655,8 @@ class ESPCatCoordinator:
         async with self._lock:
             if self._stopped:
                 return
+            if self._caps_retry_at is not None and time.monotonic() >= self._caps_retry_at:
+                await self.async_refresh_capabilities()
             now = dt_util.now()
             snapshot = self._build_snapshot()
             meeting_entity = self.config.get("meeting_entity")
@@ -699,24 +677,41 @@ class ESPCatCoordinator:
                     ):
                         self.timers.last_session = {"start": start, "end": end}
             await self.async_evolve_personality(now.timestamp(), self.personality_facts(now))
-            widget_segment = ""
-            if caps_supports_widgets(self.capabilities, self.capabilities_negotiated):
-                widget_segment = format_widget_segment(
-                    self.config, snapshot, now=now, caps=self.capabilities
-                )
             features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
+            rooms = room_supported(self.config.get("room_theme"), features)
+            segment = ""
+            if caps_supports_widgets(self.capabilities, self.capabilities_negotiated):
+                segment = format_widget_segment(
+                    self.config,
+                    snapshot,
+                    now,
+                    self.capabilities,
+                    rooms=rooms,
+                    profile=self.config["panel_widgets"],
+                )
             path = build_panel_url(
                 self.config,
                 snapshot,
                 now,
                 self.timers,
-                widget_segment=widget_segment,
+                widget_segment=segment,
                 seasonal_hats="seasonal_hats" in features,
                 internet_status="internet_status" in features,
+                rooms=rooms,
+                idle_widgets=idle_history.idle_features(self.config) in features,
+                weather_effects="weather_fx_v1" in features,
+                quote_labels="quote_label_v1" in features,
+                quote_precision="quote_pct_v2" in features,
+                normalized=True,
             )
+            if self._unsubs and not self._stopped:
+                self._slide_timer.schedule(self.timers.slide_until, self._request_push)
             await self._save_timers_if_changed()
             try:
                 await self._send_path(path)
+                if self.sent_slide != self.timers.slide_name:
+                    self.sent_slide = self.timers.slide_name
+                    self._notify_listeners()
             except PanelAuthError as err:
                 if raise_errors:
                     raise ConfigEntryAuthFailed(
@@ -776,6 +771,7 @@ class ESPCatCoordinator:
         if self._stopped:
             return
         self._stopped = True
+        self._slide_timer.cancel()
         await self.visitor.stop()
         self._push_requested = False
         task = self._push_task

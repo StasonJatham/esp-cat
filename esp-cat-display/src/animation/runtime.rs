@@ -6,6 +6,7 @@ const NONE_TRANSITION: &str = "none";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Composition {
+    pub idle_scene: Option<crate::pet::IdleScene>,
     pub animation: u8,
     pub emotion: u8,
     pub action: u8,
@@ -37,6 +38,7 @@ impl Composition {
         }
         let expr_id = token_id(V2_EXPRESSION_TOKENS, "neutral").unwrap_or(0);
         Self {
+            idle_scene: None,
             animation: V2_DEFAULT_ANIMATION,
             emotion: V2_DEFAULTS.emotion,
             action: V2_DEFAULTS.action,
@@ -193,6 +195,49 @@ impl Composition {
         if let Some(v) = self.channel_value(3) {
             pose.y -= (v as i32) / 2;
         }
+        let n = |i| i32::from(self.channel_value(i).unwrap_or_default());
+        pose.head_dx += n(4) / 2 + n(5) / 2 + n(6);
+        pose.head_dy += n(7);
+        pose.intensity = self.intensity;
+        let lift = |i| match self.channel_token(i) {
+            Some("up" | "wave") => 3,
+            Some("tap" | "reach" | "hold") => 1,
+            _ => 0,
+        };
+        pose.paw_l = lift(8);
+        pose.paw_r = lift(9);
+        let leg = |i| {
+            i32::from(matches!(
+                self.channel_token(i),
+                Some("step" | "walk" | "tuck")
+            ))
+        };
+        pose.leg_l = leg(10);
+        pose.leg_r = leg(11);
+        let ear = |i| match self.channel_token(i) {
+            Some("fold") => 1,
+            Some("perk" | "twitch" | "upright") => -1,
+            _ => 0,
+        };
+        pose.ear_l = ear(28);
+        pose.ear_r = ear(29);
+        if let Some(m) = self.channel_token(16).and_then(Marking::parse) {
+            pose.markings = m;
+        }
+        let brow = self
+            .channel_token(24)
+            .unwrap_or_else(|| token_str(V2_FACE_BROWS_TOKENS, self.face.brows));
+        pose.brow = match brow {
+            "furrowed" => Brow::Angry,
+            "soft" => Brow::Sad,
+            _ => Brow::parse(brow).unwrap_or(pose.brow),
+        };
+        if let Some(item) = self.channel_token(35).and_then(Item::parse) {
+            pose.paw_item_l = item;
+        }
+        if let Some(item) = self.channel_token(36).and_then(Item::parse) {
+            pose.paw_item_r = item;
+        }
         if let Some(tok) = self.channel_token(8) {
             match tok {
                 "wave" | "up" | "tap" => pose.look.arms = Arms::Wave,
@@ -219,7 +264,7 @@ impl Composition {
             };
         }
         if let Some(v) = self.channel_value(13) {
-            pose.curl = Some(v.max(0) as i32);
+            pose.tail_curl = i32::from(v);
         }
         if let Some(tok) = self.channel_token(14) {
             pose.tail = match tok {
@@ -334,6 +379,12 @@ impl Composition {
                 }
             }
         }
+        if self.action_token() == "eat"
+            && let Some(meal) = Dish::parse(self.channel_token(34).unwrap_or(self.look_item()))
+        {
+            let time = self.elapsed_ms.saturating_mul(u32::from(self.speed_pct)) / 100;
+            meal.serve(pose, ((time / 190 % 11 + 6) % 16) as usize);
+        }
     }
 }
 
@@ -394,6 +445,10 @@ fn node_total(nodes: &[V2Node], idx: u16, intensity: u8, force: bool) -> u64 {
     }
 }
 
+fn rounded_ratio(value: i64, divisor: i64) -> i64 {
+    value.saturating_add(value.signum() * (divisor / 2)) / divisor
+}
+
 fn eval_node(
     nodes: &[V2Node],
     idx: u16,
@@ -424,19 +479,25 @@ fn eval_node(
             let within = t % unit;
             let mut value: i64 = if node.has_to {
                 let delta = node.to as i64 - node.value as i64;
-                node.value as i64 + delta.saturating_mul(within as i64) / unit as i64
+                rounded_ratio(
+                    i64::from(node.value) * unit as i64 + delta * within as i64,
+                    unit as i64,
+                )
             } else {
                 node.value as i64
             };
             let is_token = channel_is_token(node.channel);
             if eff && !is_token {
                 let rest = channel_rest(node.channel) as i64;
-                value = rest + (value - rest).saturating_mul(intensity as i64) / 100;
+                value = rest + rounded_ratio((value - rest).saturating_mul(intensity as i64), 100);
             }
             if !is_token && node.transition_ms > 0 && within < node.transition_ms as u64 {
                 let rest = channel_rest(node.channel) as i64;
-                value =
-                    rest + (value - rest).saturating_mul(within as i64) / node.transition_ms as i64;
+                value = rest
+                    + rounded_ratio(
+                        (value - rest).saturating_mul(within as i64),
+                        node.transition_ms as i64,
+                    );
             }
             if is_token {
                 comp.set_channel(node.channel, value.clamp(0, 32767) as i16);
@@ -499,7 +560,7 @@ fn blend(a: &Composition, b: &Composition, pct: u8) -> Composition {
         } else {
             let av = a.numeric(ch);
             let bv = b.numeric(ch);
-            let v = av + (bv - av).saturating_mul(p) / 100;
+            let v = rounded_ratio(av * (100 - p) + bv * p, 100);
             out.values[ch as usize] = v.clamp(-32768, 32767) as i16;
         }
         out.channel_mask |= bit;

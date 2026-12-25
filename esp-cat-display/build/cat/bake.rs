@@ -64,6 +64,7 @@ fn hat_code(v: Hat) -> &'static str {
         Hat::Chef => "Hat::Chef",
         Hat::Beret => "Hat::Beret",
         Hat::Wizard => "Hat::Wizard",
+        Hat::Santa => "Hat::Santa",
     }
 }
 fn glasses_code(v: Glasses) -> &'static str {
@@ -196,24 +197,15 @@ pub fn emit(model: &Model, dir: &Path) {
         "const DEFAULT_DURATION_MS: u32 = {};\n",
         model.default_duration
     );
-    s += "#[allow(non_upper_case_globals, reason = \"generated constants preserve the public enum-style API\")]\nimpl Emotion {\n";
+    s += "impl Emotion {\n";
     for (i, e) in model.emotions.iter().enumerate() {
-        let c = camel(&e.token);
-        let u = e.token.to_ascii_uppercase();
-        s += &format!("    pub const {c}: Self = Self({i});\n");
-        if u != c {
-            s += &format!("    pub const {u}: Self = Self({i});\n");
-        }
+        let name = e.token.to_ascii_uppercase();
+        s += &format!("    pub const {name}: Self = Self({i});\n");
     }
-    s += "}\n";
-    s += "#[allow(non_upper_case_globals, reason = \"generated constants preserve the public enum-style API\")]\nimpl Action {\n";
+    s += "}\nimpl Action {\n";
     for (i, a) in model.actions.iter().enumerate() {
-        let c = camel(&a.token);
-        let u = a.token.to_ascii_uppercase();
-        s += &format!("    pub const {c}: Self = Self({i});\n");
-        if u != c {
-            s += &format!("    pub const {u}: Self = Self({i});\n");
-        }
+        let name = a.token.to_ascii_uppercase();
+        s += &format!("    pub const {name}: Self = Self({i});\n");
     }
     s += "}\n";
     s += "impl Emotion {\n    pub fn parse(s: &str) -> Option<Self> {\n        Some(match s {\n";

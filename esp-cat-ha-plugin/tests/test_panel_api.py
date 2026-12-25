@@ -15,6 +15,7 @@ from custom_components.esp_cat.api import (
     PanelDebugDisabledError,
     PanelResponseError,
 )
+from custom_components.esp_cat.capability_schema import AckParseError, parse_v2_ack
 from custom_components.esp_cat.const import (
     CONF_AI_API_KEY,
     CONF_AI_BASE_URL,
@@ -268,7 +269,7 @@ async def test_debug_data_never_leaks_to_llm_context(
     with patch("custom_components.esp_cat.async_get_clientsession", return_value=fake):
         result = await hass.services.async_call(
             DOMAIN,
-            "react_ai",
+            "react",
             {"input": "hello", "preview": True},
             blocking=True,
             return_response=True,
@@ -281,3 +282,29 @@ async def test_debug_data_never_leaks_to_llm_context(
     assert "debug-secret-marker" not in json.dumps(coordinator.last_director)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+def test_parser_rejection_preserves_reason_without_animation() -> None:
+    body = (
+        '{"received":true,"accepted":false,"played":false,"reason":"limit_exceeded",'
+        '"animation":"-","version":2}'
+    )
+    result = parse_v2_ack(409, body)
+    assert result["outcome"] == "rejected"
+    assert result["reason"] == "limit_exceeded"
+    assert result["animation"] is None
+    assert parse_v2_ack(409, body.replace('"-"', "null")) == result
+    with pytest.raises(AckParseError, match="invalid_animation"):
+        parse_v2_ack(200, body)
+    with pytest.raises(AckParseError, match="invalid_animation"):
+        parse_v2_ack(409, body.replace('"-"', '"-bad"'))
+
+
+def test_hidden_first_frame_is_accepted_without_playback() -> None:
+    result = parse_v2_ack(
+        200,
+        '{"received":true,"accepted":true,"played":false,"reason":"suppressed","animation":"dance","version":2}',
+    )
+    assert result["accepted"] is True
+    assert result["played"] is False
+    assert result["outcome"] == "suppressed"

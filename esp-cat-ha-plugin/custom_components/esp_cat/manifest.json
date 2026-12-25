@@ -1,7 +1,7 @@
 {
   "domain": "esp_cat",
   "name": "ESP Cat Panel",
-  "version": "2.9.6",
+  "version": "2.24.0",
   "config_flow": true,
   "integration_type": "hub",
   "iot_class": "local_push",
@@ -10,7 +10,7 @@
     "@StasonJatham"
   ],
   "dependencies": [],
-  "after_dependencies": ["http", "mqtt", "frigate"],
+  "after_dependencies": ["http", "mqtt", "frigate", "recorder"],
   "documentation": "https://github.com/StasonJatham/esp-cat/tree/main/esp-cat-ha-plugin",
   "issue_tracker": "https://github.com/StasonJatham/esp-cat/issues"
 }

@@ -85,8 +85,8 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
                 "wwwwwwwwyyyyyt###",
                 "wwwwwwwyyyyyt##",
                 "wwwwwyyyyy##",
-                "tttyttttyt#",
-                "+++t++##t#",
+                "tttttttttt#",
+                "++++++####",
             ],
         );
     }

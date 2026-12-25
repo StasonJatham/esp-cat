@@ -93,9 +93,9 @@ class CoffeeTests(unittest.TestCase):
             "sensor.up": snap("2"),
         }
         expected_by_kind = {
-            "coffee": "rpkh",
-            "espresso": "rpeh",
-            "latte_macchiato": "rplh",
+            "coffee": "rpk",
+            "espresso": "rpe",
+            "latte_macchiato": "rpl",
         }
         for kind, expected in expected_by_kind.items():
             with self.subTest(kind=kind):
@@ -114,7 +114,7 @@ class CoffeeTests(unittest.TestCase):
                 self.assertEqual(build_signals(cfg, snapshot, plus_599, timers), expected)
                 plus_600 = now + timedelta(seconds=600)
                 no_coffee = build_signals(cfg, snapshot, plus_600, timers)
-                self.assertEqual(no_coffee, "rph")
+                self.assertEqual(no_coffee, "rp")
                 self.assertFalse(any(letter in no_coffee for letter in "kel"))
         timers = PanelTimers()
         timers.note_coffee(now.timestamp(), "espresso")
@@ -148,7 +148,8 @@ class CoffeeTests(unittest.TestCase):
         self.assertEqual(coffee_kind_for_state(cfg, "Rinsing"), COFFEE_KIND_COFFEE)
         self.assertEqual(DEFAULTS["coffee_window_minutes"], 10)
         self.assertEqual(DEFAULTS["coffee_espresso_states"], "Espresso")
-        self.assertEqual(DEFAULTS["coffee_latte_states"], "Latte Macchiato, Latte")
+        for program in ("Latte Macchiato", "Latte", "Cappuccino", "Milk froth"):
+            self.assertIn(program, str(DEFAULTS["coffee_latte_states"]).split(", "))
         self.assertEqual(DEFAULTS["coffee_coffee_states"], "Coffee, Kaffee")
         self.assertEqual(DEFAULTS["coffee_program_entity"], "")
         self.assertIn("coffee_program_entity", ENTITY_FIELDS)
@@ -241,7 +242,18 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(error_key, de["options"]["error"])
         sections = strings["options"]["step"]["entities"]["sections"]
         de_sections = de["options"]["step"]["entities"]["sections"]
-        expected_sections = {"core", "climate", "events", "stocks", "advanced"}
+        expected_sections = {
+            "core",
+            "climate",
+            "events",
+            "stocks",
+            "advanced",
+            "sources",
+            "security",
+            "coffee",
+            "weather",
+            "idle",
+        }
         self.assertEqual(set(sections), expected_sections)
         self.assertEqual(set(de_sections), expected_sections)
         ai_data = set(strings["options"]["step"]["ai"]["data"])
@@ -290,6 +302,7 @@ class PackagingTests(unittest.TestCase):
             "visitor_framing",
             "visitor_entity",
             "visitor_property_entity",
+            "doorbell_entity",
             "replay_camera",
             "replay_zone",
             "replay_topic",
@@ -302,9 +315,36 @@ class PackagingTests(unittest.TestCase):
             "sun_entity",
             "wan_down_entity",
             "wan_up_entity",
+            "latency_entity",
             "internet_entity",
             "holiday_entity",
             "rain_entity",
+            "room_theme",
+            "room_weather_entity",
+            "weather_warning_entity",
+            "pollen_entity",
+            "idle_widget",
+            "idle_slides",
+            "slide_seconds",
+            "print_status_entity",
+            "window_entity",
+            "print_progress_entity",
+            "print_end_entity",
+            "waste_entity",
+            "hall_cat_entity",
+            "battery_soc_entity",
+            "solar_power_entity",
+            "home_power_entity",
+            "solar_remaining_entity",
+            "solar_tomorrow_entity",
+            "solar_peak_entity",
+            "office_presence_entity",
+            "headphones_entity",
+            "pc_power_entity",
+            "rack_power_entity",
+            "ups_runtime_entity",
+            "ups_charge_entity",
+            "ups_load_entity",
             "parcel_entity",
             "stock_0_entity",
             "stock_1_entity",
@@ -312,6 +352,8 @@ class PackagingTests(unittest.TestCase):
             "stock_3_entity",
             "cold_threshold",
             "hot_threshold",
+            "stock_gain_threshold",
+            "stock_loss_threshold",
             "push_interval",
         }
         found_fields = set()
@@ -320,6 +362,7 @@ class PackagingTests(unittest.TestCase):
             self.assertIn("name", section)
             self.assertIn("description", section)
             self.assertEqual(set(section["data"]), set(section["data_description"]))
+        expected_fields.update(f"source_{slot}" for slot in range(9))
         self.assertEqual(found_fields, expected_fields)
         for section in expected_sections:
             self.assertEqual(
@@ -345,50 +388,52 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(key, de["exceptions"])
         self.assertEqual(
             set(strings["services"]),
-            {"fetch_logs", "fetch_debug", "react", "react_ai", "personality"},
+            {"fetch_logs", "fetch_debug", "notify", "react", "personality"},
         )
         self.assertEqual(
             set(de["services"]),
-            {"fetch_logs", "fetch_debug", "react", "react_ai", "personality"},
+            {"fetch_logs", "fetch_debug", "notify", "react", "personality"},
         )
-        self.assertEqual(
-            set(strings["services"]["react_ai"]["fields"]),
+        fields = set(strings["services"]["react"]["fields"])
+        self.assertEqual(fields, set(de["services"]["react"]["fields"]))
+        self.assertTrue(
             {
-                "entry_id",
-                "entities",
-                "context",
                 "input",
-                "base_url",
-                "model",
-                "api_key",
+                "reaction",
+                "context",
+                "entities",
                 "preview",
                 "fallback",
-            },
-        )
-        self.assertEqual(
-            set(strings["services"]["react"]["fields"]),
-            set(de["services"]["react"]["fields"]),
-        )
-        self.assertEqual(
-            set(strings["services"]["react_ai"]["fields"]),
-            set(de["services"]["react_ai"]["fields"]),
+                "base_url",
+                "api_key",
+                "model",
+            }
+            <= fields
         )
         icons = json.loads((COMPONENT_DIR / "icons.json").read_text())
+        self.assertIn("notify", icons["services"])
+        for locale in (strings, de):
+            self.assertIn("inbox_full", locale["exceptions"])
+            self.assertEqual(
+                set(locale["services"]["notify"]["fields"]),
+                {"entry_id", "message", "duration_seconds", "require_ack"},
+            )
         self.assertIn("react", icons["services"])
-        self.assertIn("react_ai", icons["services"])
+        self.assertNotIn("react_ai", icons["services"])
         self.assertIn("entities", icons["options"]["step"])
         self.assertIn("widgets", icons["options"]["step"])
         self.assertIn("widget_edit", icons["options"]["step"])
         services_yaml = (COMPONENT_DIR / "services.yaml").read_text()
+        self.assertNotIn("react_ai:", services_yaml)
         for name in (
+            "notify:",
             "fetch_logs:",
             "fetch_debug:",
             "react:",
-            "react_ai:",
             "personality:",
         ):
             self.assertIn(name, services_yaml)
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.9.6")
+        self.assertEqual(manifest["version"], "2.24.0")

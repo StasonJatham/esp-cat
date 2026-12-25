@@ -145,9 +145,20 @@ register! {
     Evergreen:evergreen:"catalog/evergreen.rs",
     Visitor:visitor:"catalog/visitor.rs",
     Disconnected:disconnected:"catalog/disconnected.rs",
+    Doorbell:doorbell:"catalog/doorbell.rs",
+    HayFever:hay_fever:"catalog/hay_fever.rs",
+    Fright:fright:"catalog/fright.rs",
+    Loss:loss:"catalog/loss.rs",
 }
 
 impl Id {
+    pub fn allows_idle(self) -> bool {
+        matches!(self, Self::Work | Self::Morning)
+    }
+
+    pub fn is_visitor(self) -> bool {
+        matches!(self, Self::Visitor | Self::Doorbell)
+    }
     pub fn bubble(self) -> Option<usize> {
         match self.spec().bubble {
             Bubble::None => None,

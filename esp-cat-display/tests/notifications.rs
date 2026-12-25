@@ -1,0 +1,155 @@
+use esp_cat::notice::Presentation;
+
+#[test]
+fn no_inbox_on_panel_and_no_text_behind_badge() {
+    assert!(size_of::<Presentation>() <= 224);
+    let mut panel = Presentation::new();
+    assert_eq!(panel.command("?", 0).unwrap().status, "empty");
+    let payload = "17|2|1500|1|Gruß | 23°C";
+    assert_eq!(panel.command(payload, 100).unwrap().status, "showing");
+    assert_eq!(panel.command(payload, 200).unwrap().remaining_ms, 1400);
+    let badge = panel.update(600, true);
+    assert!(badge.message.is_none());
+    assert_eq!(badge.count, 2);
+    assert_eq!(panel.command("?", 5000).unwrap().remaining_ms, 1000);
+    assert_eq!(panel.command(payload, 5100).unwrap().status, "blocked");
+    assert!(panel.update(5250, false).message.is_none());
+    assert_eq!(panel.command("?", 5251).unwrap().status, "ready");
+    assert_eq!(panel.command(payload, 6000).unwrap().remaining_ms, 1000);
+    assert!(panel.update(6999, false).message.is_some());
+    assert_eq!(panel.wait_ms(6999), 1);
+    assert!(panel.update(7000, false).message.is_none());
+    assert_eq!(panel.command(payload, 7100).unwrap().status, "expired");
+    assert_eq!(panel.command("18|2|0|0|", 7110).unwrap().status, "badge");
+    assert!(!panel.tap(300, 450));
+    assert!(panel.tap(255, 208));
+    assert_eq!(panel.command("?", 7200).unwrap().status, "open");
+    assert!(panel.update(7300, false).message.is_none());
+    panel.command("19|2|1500|1|Gruß", 7400).unwrap();
+    assert!(panel.tap(92, 225));
+    assert_eq!(panel.command("?", 7500).unwrap().status, "later");
+    assert!(panel.update(7550, false).message.is_none());
+    panel.command("20|2|1500|1|Gruß", 7600).unwrap();
+    assert!(panel.tap(92, 380));
+    assert_eq!(panel.command("?", 7650).unwrap().status, "read");
+    let badge = panel.update(7700, false);
+    assert_eq!(badge.count, 1);
+    assert!(badge.message.is_none());
+    panel.command("21|1|500|0|Timed", 7800).unwrap();
+    assert_eq!(panel.update(8300, false).count, 0);
+    assert_eq!(panel.command("0", 8300).unwrap().id, 0);
+}
+
+#[test]
+fn interrupted_delivery_and_malformed_commands_never_reveal_text() {
+    let mut panel = Presentation::new();
+    panel.update(0, true);
+    assert_eq!(
+        panel.command("7|1|3000|0|Hello", 0).unwrap().status,
+        "blocked"
+    );
+    for invalid in [
+        "7|1|0|1|hi",
+        "0|1|1|0|hi",
+        "8|0|1|0|hi",
+        "8|5|100|0|hi",
+        "8|1|86400001|1|h",
+        "8|1|2|2|h",
+        "8|1|2|1| ",
+        "8|1|2|1|x\ny",
+        "8|1|2|1|😸",
+    ] {
+        assert!(panel.command(invalid, 5).is_none());
+    }
+    assert!(panel.update(1000, false).message.is_none());
+    assert_eq!(panel.command("?", 2000).unwrap().remaining_ms, 3000);
+}
+
+#[test]
+fn every_length_wraps_without_losing_characters() {
+    let mut panel = Presentation::new();
+    for size in 1..=150 {
+        let text: String = "abcdefg hi jklm nopqrstuvwxyz"
+            .chars()
+            .cycle()
+            .take(size)
+            .collect();
+        panel
+            .command(&format!("{size}|1|1000|0|{text}"), 0)
+            .unwrap();
+        let notice = panel.update(0, false).message.unwrap();
+        let bytes: Vec<_> = notice
+            .lines
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|b| *b != b' ')
+            .collect();
+        assert_eq!(bytes, text.replace(' ', "").as_bytes());
+    }
+    for c in ["X", "€"] {
+        assert!(
+            panel
+                .command(&format!("555|1|86400000|0|{}", c.repeat(150)), 1)
+                .is_some()
+        );
+        assert!(
+            panel
+                .command(&format!("556|1|86400000|0|{}", c.repeat(151)), 1)
+                .is_none()
+        );
+    }
+}
+#[test]
+fn raw_touch_hits_visible_controls_once_and_survives_badge_handoff() {
+    let mut panel = Presentation::new();
+    let mut touch = esp_cat::notice::Touch::default();
+    let later = [0, 1, 0x80, 92, 0, 248, 0, 0];
+    let badge = [0x10, 1, 0, 255, 0, 208, 0, 0];
+    let read = [0, 1, 0, 92, 1, 127, 0, 0];
+    assert!(!panel.watching_touch());
+    panel.command("1|1|5000|1|Test", 0).unwrap();
+    for (i, sample) in [later, badge, read].into_iter().enumerate() {
+        let watching = panel.watching_touch();
+        assert!(watching);
+        let (x, y) = touch.sample(sample, watching).unwrap();
+        assert!(panel.tap(x, y));
+        assert!(touch.sample(sample, watching).is_none());
+        assert!(
+            touch
+                .sample([0x10, 1, 0x40, 92, 0, 248, 0, 0], watching)
+                .is_none()
+        );
+        match i {
+            0 => assert_eq!(panel.command("?", 50).unwrap().status, "later"),
+            1 => {
+                assert_eq!(panel.command("2|1|0|0|", 100).unwrap().status, "open");
+                panel.command("3|1|5000|1|Test", 200).unwrap();
+            }
+            _ => assert_eq!(panel.command("?", 300).unwrap().status, "read"),
+        }
+    }
+    assert!(!panel.watching_touch());
+    assert!(touch.sample([0, 1, 1, 64, 0, 0, 0, 0], true).is_none());
+}
+
+#[test]
+fn badge_accepts_touch_without_suspending_background_animation() {
+    let mut panel = Presentation::new();
+    panel.command("1|1|0|0|", 0).unwrap();
+    assert!(panel.watching_touch());
+    assert!(!panel.showing());
+    let mut touch = esp_cat::notice::Touch::default();
+    assert!(!touch.needs_poll(&panel));
+    let (x, y) = touch.sample([0, 1, 0, 255, 0, 208, 0, 0], true).unwrap();
+    assert!(panel.tap(x, y));
+    assert!(touch.needs_poll(&panel));
+    assert!(touch.sample([0; 8], true).is_none());
+    assert!(!touch.needs_poll(&panel));
+    panel.command("2|1|5000|1|Notice", 100).unwrap();
+    assert!(panel.showing());
+    assert!(!touch.needs_poll(&panel));
+    panel.update(5100, false);
+    assert!(panel.watching_touch());
+    assert!(!panel.showing());
+}

@@ -152,6 +152,7 @@ pub struct V2State {
     pub effect_count: u8,
     pub transition: TransitionState,
     pub transition_set: bool,
+    pub signature: u32,
     pub priority: u16,
     pub cooldown_ms: u32,
 }
@@ -180,6 +181,7 @@ impl V2State {
                 restore_previous: true,
             },
             transition_set: false,
+            signature: 0,
             priority: 85,
             cooldown_ms: 0,
         }
@@ -374,6 +376,15 @@ pub fn parse_pipe_state(body: &str) -> Result<V2State, V2ParseError> {
     let mut st = V2State::defaults();
     st.intensity = V2_DEFAULTS.intensity;
     st.speed_pct = V2_DEFAULTS.speed_pct;
+    st.signature = fields[..12]
+        .iter()
+        .fold(2166136261_u32, |hash, field| {
+            field
+                .bytes()
+                .chain([b'|'])
+                .fold(hash, |h, b| (h ^ u32::from(b)).wrapping_mul(16777619))
+        })
+        .max(1);
     st.priority = V2_DEFAULTS.priority;
     st.cooldown_ms = 0;
     st.transition = TransitionState {

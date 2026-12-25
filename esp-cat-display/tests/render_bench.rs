@@ -486,3 +486,96 @@ fn render_bench() {
         custom_partial_us
     );
 }
+
+#[test]
+fn perf_sample() {
+    use esp_cat::state::visitor::Format;
+    let mut before = ViewState::new(base(), true, Id::Work.rest());
+    before.data.epoch_ms = 1_000;
+    before.data.holiday_mode = true;
+    let mut after = before;
+    after.data.advance_seconds(1);
+    let iterations = if cfg!(debug_assertions) { 2 } else { 1000 };
+    let tick = avg_us(iterations, || {
+        black_box(DirtyColumns::between_refs(
+            black_box(&before),
+            black_box(&after),
+        ));
+    });
+    let pixels = std::array::from_fn::<_, { Format::DeltaReplay.bytes() }, _>(|i| (i * 37) as u8);
+    let mut out = [0; 320];
+    let mut cache = [0; 12];
+    let video = avg_us(iterations, || {
+        for x in 228..468 {
+            screen::video_column(
+                black_box(&pixels),
+                Format::DeltaReplay,
+                x,
+                &mut out,
+                &mut cache,
+            );
+            black_box(&out);
+        }
+    });
+    println!("perf_sample tick={tick:.3} video={video:.3}");
+}
+
+#[test]
+fn room_updates() {
+    let mut d = base();
+    d.room = Some(state::Room {
+        theme: state::Theme::Mountains,
+        phase: 1,
+        weather: state::Weather::Clear,
+        warning: 0,
+        pollen: 0,
+    });
+    d.epoch_ms = 1_000;
+    d.active = true;
+    let mut timer = state::Timer::default();
+    timer.sync(&mut d, 1_000);
+    let meeting = ViewState::dashboard(d, false, Id::Meeting.rest());
+    timer.tick(&mut d, 2_000);
+    d.advance_seconds(1);
+    let second = ViewState::dashboard(d, false, Id::Meeting.rest());
+    d.active = false;
+    let work = ViewState::dashboard(d, false, Id::Work.rest());
+    let mut blink = work;
+    blink.data.advance_seconds(1);
+    blink.frame.index = 1;
+    let mut climate = work;
+    climate.data.climate[0] = *b"  22,8";
+    for (name, from, to) in [
+        ("meeting", meeting, second),
+        ("blink_clock", work, blink),
+        ("climate", work, climate),
+    ] {
+        let iterations = if cfg!(debug_assertions) { 2 } else { 300 };
+        let plan = || DirtyColumns::between_refs(black_box(&from), black_box(&to));
+        let planning = avg_us(iterations, || {
+            black_box(plan());
+        });
+        let window = plan().single_window().unwrap();
+        let bytes = (window.end - window.start) * screen::STRIP_BYTES;
+        let render = avg_us(iterations, || {
+            let mut strip = [[0u16; 320]; 6];
+            let mut cache = [[usize::MAX; 12]; 6];
+            let span = plan().single_window().unwrap();
+            for index in span.start..span.end {
+                for (i, col) in strip.iter_mut().enumerate() {
+                    screen::column_widgets(
+                        &to.data,
+                        to.day,
+                        index * 6 + i,
+                        col,
+                        &mut cache[i],
+                        to.frame,
+                        &to.widgets,
+                    );
+                }
+                black_box(&strip);
+            }
+        });
+        println!("room={name} plan_us={planning:.3} plan_render_us={render:.3} bytes={bytes}");
+    }
+}

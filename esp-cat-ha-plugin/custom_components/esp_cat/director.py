@@ -136,38 +136,33 @@ class DirectorCache:
     ) -> None:
         self._ttl = ttl_seconds
         self._cooldown = cooldown_seconds
-        self._max_entries = max_entries
-        self._entries: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._last_dispatch: dict[str, float] = {}
+        self._max_entries = max(1, max_entries)
+        self._entries: dict[str, tuple[float, dict[str, Any], float | None]] = {}
 
     def check(self, key: str, now: float) -> tuple[str, dict[str, Any] | None]:
         entry = self._entries.get(key)
-        last = self._last_dispatch.get(key)
+        if entry is None:
+            return "miss", None
+        created, decision, last = entry
         if last is not None and now - last < self._cooldown:
-            return "cooldown", entry[1] if entry is not None else None
-        if entry is not None and now - entry[0] <= self._ttl:
-            return "hit", entry[1]
+            return "cooldown", decision
+        if now - created <= self._ttl:
+            return "hit", decision
         return "miss", None
 
     def store(self, key: str, decision: Mapping[str, Any], now: float) -> None:
-        if len(self._entries) >= self._max_entries and key not in self._entries:
-            oldest = min(self._entries, key=lambda item: self._entries[item][0])
-            del self._entries[oldest]
-        self._entries[key] = (now, dict(decision))
+        self._entries.pop(key, None)
+        if len(self._entries) >= self._max_entries:
+            del self._entries[next(iter(self._entries))]
+        self._entries[key] = (now, dict(decision), None)
 
     def mark_dispatched(self, key: str, now: float) -> None:
-        self._last_dispatch[key] = now
-        if len(self._last_dispatch) > self._max_entries * 4:
-            cutoff = now - max(self._ttl, self._cooldown) * 4
-            self._last_dispatch = {
-                item_key: value
-                for item_key, value in self._last_dispatch.items()
-                if value >= cutoff
-            }
+        entry = self._entries.get(key)
+        if entry is not None:
+            self._entries[key] = (entry[0], entry[1], now)
 
     def clear(self) -> None:
         self._entries.clear()
-        self._last_dispatch.clear()
 
 
 def _legacy_to_state(

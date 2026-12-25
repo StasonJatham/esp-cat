@@ -29,7 +29,7 @@ from custom_components.esp_cat.const import (
     DOMAIN,
 )
 from custom_components.esp_cat.diagnostics import async_get_config_entry_diagnostics
-from custom_components.esp_cat.widgets import AREAS, default_profile
+from custom_components.esp_cat.widgets import AREAS, default_profile, format_widget_segment
 
 from .integration_support import (
     VALID_DATA,
@@ -127,27 +127,65 @@ async def test_options_flow_sections_and_preserve_values(hass: HomeAssistant) ->
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["step_id"] == "entities"
     payload = _nested_options()
+    payload["stocks"].update(stock_gain_threshold=2.1, stock_loss_threshold=3.0)
+    payload["weather"]["room_theme"] = "berlin"
+    payload["idle"] = {
+        "idle_widget": "printer",
+        "print_progress_entity": "sensor.progress",
+        "print_end_entity": "sensor.finish",
+    }
+    payload["weather"]["room_weather_entity"] = "weather.local"
     payload["core"]["meeting_entity"] = "bad entity"
     with pytest.raises(data_entry_flow.InvalidData):
         await hass.config_entries.options.async_configure(flow_id, user_input=payload)
 
     payload["core"]["meeting_entity"] = "binary_sensor.meeting"
-    payload["core"][CONF_COFFEE_TRIGGER_STATE] = ""
+    payload["coffee"][CONF_COFFEE_TRIGGER_STATE] = ""
     result = await hass.config_entries.options.async_configure(flow_id, user_input=payload)
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["errors"] == {CONF_COFFEE_TRIGGER_STATE: "invalid_trigger"}
 
-    payload["core"][CONF_COFFEE_TRIGGER_STATE] = "on, finished"
+    payload["coffee"][CONF_COFFEE_TRIGGER_STATE] = "on, finished"
     result = await hass.config_entries.options.async_configure(flow_id, user_input=payload)
     assert result["type"] is data_entry_flow.FlowResultType.MENU
     assert result["step_id"] == "init"
     result = await _choose_menu(hass, flow_id, "save")
     assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_MEETING_ENTITY] == "binary_sensor.meeting"
+    assert result["data"]["stock_gain_threshold"] == 2.1
+    assert result["data"]["stock_loss_threshold"] == 3.0
+    assert result["data"]["room_theme"] == "berlin"
+    assert result["data"]["idle_widget"] == "printer"
+    assert result["data"]["print_progress_entity"] == "sensor.progress"
+    assert result["data"]["room_weather_entity"] == "weather.local"
     assert result["data"][CONF_COFFEE_TRIGGER_STATE] == "on, finished"
     assert result["data"][CONF_PUSH_INTERVAL] == 5
     assert result["data"][CONF_REACTION_RULES] == []
     assert result["data"][CONF_AI_BASE_URL] == ""
+
+
+@pytest.mark.asyncio
+async def test_sensor_assignment_reaches_panel_and_preserves_overrides(hass: HomeAssistant) -> None:
+    profile = default_profile()
+    profile["5"]["entity_id"] = "sensor.temp"
+    profile["1"]["type"] = "weather"
+    profile["6"]["entity_id"] = "sensor.custom"
+    entry = await _add_entry(hass, options=_flat_options(panel_widgets=profile))
+    hass.states.async_set("sensor.temp", "20.4")
+    flow = (await _open_options_menu(hass, entry))["flow_id"]
+    form = await _choose_menu(hass, flow, "entities")
+    assert form["description_placeholders"] is not None
+    assert form["description_placeholders"]["temperature_entity"] == "20.4"
+    payload = _nested_options()
+    payload["climate"] = {"temperature_entity": "sensor.room"}
+    payload["sources"] = {"source_1": "weather.local", "source_6": "sensor.custom"}
+    await hass.config_entries.options.async_configure(flow, user_input=payload)
+    data = (await _choose_menu(hass, flow, "save"))["data"]
+    assert data["humidity_entity"] == ""
+    assert data[CONF_PANEL_WIDGETS]["1"]["entity_id"] == "weather.local"
+    assert data[CONF_PANEL_WIDGETS]["6"]["entity_id"] == "sensor.custom"
+    segment = format_widget_segment(data, {"sensor.room": {"state": "22.3"}})
+    assert "5=sensor:22.3:" in segment
 
 
 @pytest.mark.asyncio
@@ -435,6 +473,7 @@ async def test_setup_unload_and_entity_state(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log("coordinator", "WARNING", "ESP Cat panel ", 1)
 async def test_setup_auth_failure_triggers_reauth(hass: HomeAssistant) -> None:
     entry = await _add_entry(hass)
     with patch(
@@ -449,6 +488,7 @@ async def test_setup_auth_failure_triggers_reauth(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log("coordinator", "WARNING", "ESP Cat panel ", 1)
 async def test_setup_connection_failure_retries(hass: HomeAssistant) -> None:
     entry = await _add_entry(hass)
     with patch(
@@ -486,15 +526,21 @@ async def test_state_change_pushes_and_coffee_window(
             or "k" in last_path.split("/")[-2]
         )
 
-        freezer.move_to(freezer() + timedelta(minutes=21))
+        made_at = entry.runtime_data.timers.coffee_made_at
+        freezer.move_to(freezer() + timedelta(minutes=10))
+        hass.states.async_set("binary_sensor.coffee", "on", {"progress": 100})
+        await hass.async_block_till_done()
+        after_attribute = entry.runtime_data.timers.coffee_made_at
+        freezer.move_to(freezer() + timedelta(minutes=11))
         push.reset_mock()
         await entry.runtime_data.async_push()
         call = push.await_args_list[-1]
         path = call.args[-1] if call.args else call.kwargs.get("path")
         assert isinstance(path, str)
         parts = path.lstrip("/").split("/")
-        assert "k" not in parts[11]
         assert await hass.config_entries.async_unload(entry.entry_id)
+        assert after_attribute == made_at
+        assert "k" not in parts[11]
 
 
 @pytest.mark.asyncio
@@ -590,7 +636,11 @@ async def test_direct_sensor_changes_drive_panel_without_local_history(
     ):
         hass.states.async_set(key, value)
     await hass.async_block_till_done()
-    assert _last_path(push).split("/")[9:13] == ["s3723", "80", "q2-4230-15", "l"]
+    assert _last_path(push).split("/")[9:13] == ["s3723", "80", "n", "l"]
+    for change, expected in (("-1.5", "l2-4230-15"), ("1.6", "q2-4230-16")):
+        hass.states.async_set("sensor.change", change)
+        await hass.async_block_till_done()
+        assert _last_path(push).split("/")[11] == expected
     push.reset_mock()
     hass.states.async_set("input_number.minutes", "81")
     await hass.async_block_till_done()
@@ -629,3 +679,39 @@ async def test_two_bottom_card_editors(hass: HomeAssistant) -> None:
     assert profile["6"]["label"] == "STUDY"
     assert profile["7"]["type"] == "entity_state"
     assert not profile["8"]["enabled"]
+
+
+@pytest.mark.asyncio
+async def test_forward_failure_leaves_no_duplicate_listeners(hass: HomeAssistant) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    push = AsyncMock()
+    with patch("custom_components.esp_cat.api.PanelClient.async_push", push):
+        with patch.object(
+            hass.config_entries, "async_forward_entry_setups", side_effect=RuntimeError("failed")
+        ):
+            assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        push.reset_mock()
+        hass.states.async_set("binary_sensor.meeting", "on")
+        await hass.async_block_till_done()
+        push.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_remove_stores_after_unload(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    coordinator, _ = await _setup_with_push(hass, entry, monkeypatch)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    stores = coordinator._store, coordinator._personality_store, coordinator.inbox._store
+    for store in stores:
+        await store.async_save({"id": 5})
+    with patch(
+        "custom_components.esp_cat.api.PanelClient.async_notify",
+        side_effect=PanelConnectionError("offline"),
+    ):
+        await hass.config_entries.async_remove(entry.entry_id)
+    for store in stores:
+        assert await store.async_load() is None

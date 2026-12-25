@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -17,26 +18,50 @@ ENTITY_ROLES: tuple[EntityRole, ...] = (
     EntityRole("meeting_last_start_entity", "core"),
     EntityRole("meeting_last_end_entity", "core"),
     EntityRole("meeting_total_entity", "core"),
-    EntityRole("coffee_kind_entity", "core"),
-    EntityRole("coffee_entity", "core"),
-    EntityRole("coffee_program_entity", "core"),
-    EntityRole("door_entity", "core"),
-    EntityRole("visitor_entity", "core"),
-    EntityRole("visitor_property_entity", "core"),
-    EntityRole("visitor_camera_entity", "core"),
-    EntityRole("guard_entity", "core"),
+    EntityRole("coffee_kind_entity", "coffee"),
+    EntityRole("coffee_entity", "coffee"),
+    EntityRole("coffee_program_entity", "coffee"),
+    EntityRole("door_entity", "security"),
+    EntityRole("visitor_entity", "security"),
+    EntityRole("visitor_property_entity", "security"),
+    EntityRole("doorbell_entity", "security"),
+    EntityRole("visitor_camera_entity", "security"),
+    EntityRole("guard_entity", "security"),
     EntityRole("temperature_entity", "climate"),
-    EntityRole("cold_entity", "climate"),
-    EntityRole("hot_entity", "climate"),
-    EntityRole("cold_temperature_entity", "climate"),
+    EntityRole("cold_entity", "weather"),
+    EntityRole("hot_entity", "weather"),
+    EntityRole("cold_temperature_entity", "weather"),
     EntityRole("humidity_entity", "climate"),
-    EntityRole("sun_entity", "climate"),
+    EntityRole("sun_entity", "weather"),
     EntityRole("wan_down_entity", "events"),
     EntityRole("wan_up_entity", "events"),
+    EntityRole("latency_entity", "events"),
     EntityRole("internet_entity", "events"),
-    EntityRole("holiday_entity", "events"),
-    EntityRole("rain_entity", "events"),
-    EntityRole("parcel_entity", "events"),
+    EntityRole("holiday_entity", "weather"),
+    EntityRole("rain_entity", "weather"),
+    EntityRole("room_weather_entity", "weather"),
+    EntityRole("weather_warning_entity", "weather"),
+    EntityRole("pollen_entity", "weather"),
+    EntityRole("window_entity", "idle"),
+    EntityRole("print_status_entity", "idle"),
+    EntityRole("print_progress_entity", "idle"),
+    EntityRole("print_end_entity", "idle"),
+    EntityRole("waste_entity", "idle"),
+    EntityRole("hall_cat_entity", "idle"),
+    EntityRole("battery_soc_entity", "idle"),
+    EntityRole("solar_power_entity", "idle"),
+    EntityRole("home_power_entity", "idle"),
+    EntityRole("solar_remaining_entity", "idle"),
+    EntityRole("solar_tomorrow_entity", "idle"),
+    EntityRole("solar_peak_entity", "idle"),
+    EntityRole("office_presence_entity", "idle"),
+    EntityRole("headphones_entity", "idle"),
+    EntityRole("pc_power_entity", "idle"),
+    EntityRole("rack_power_entity", "idle"),
+    EntityRole("ups_runtime_entity", "idle"),
+    EntityRole("ups_charge_entity", "idle"),
+    EntityRole("ups_load_entity", "idle"),
+    EntityRole("parcel_entity", "weather"),
     EntityRole("stock_0_entity", "stocks"),
     EntityRole("stock_slot_entity", "stocks"),
     EntityRole("stock_price_entity", "stocks"),
@@ -69,6 +94,55 @@ MAX_SPEED = 9999.9
 MAX_TOTAL_MINUTES = 5999
 LAST_SESSION_MAX_AGE = 8 * 86400
 
+ROOM_PREFIXES: Final = {
+    "berlin": "@",
+    "mountains": "@M",
+    "retreat": "@P",
+    "office": "@O",
+    "sign": "@D",
+}
+EXTRA_IDLE: Final = {
+    "solar": (
+        "battery_soc_entity",
+        "solar_power_entity",
+        "home_power_entity",
+    ),
+    "forecast": (
+        "solar_remaining_entity",
+        "solar_tomorrow_entity",
+        "solar_peak_entity",
+    ),
+    "office_status": (
+        "office_presence_entity",
+        "headphones_entity",
+    ),
+    "office_time": ("office_presence_entity",),
+    "workstation": (
+        "pc_power_entity",
+        "rack_power_entity",
+    ),
+    "ups": (
+        "ups_runtime_entity",
+        "ups_charge_entity",
+        "ups_load_entity",
+    ),
+    "climate_trend": ("temperature_entity",),
+}
+SLIDES: Final = ("window", "printer", "waste", "daylight", "cat", *EXTRA_IDLE)
+IDLE_WIDGETS: Final = ("default", "slideshow", *SLIDES)
+
+
+def selected_slides(config: Mapping[str, object]) -> tuple[str, ...]:
+    mode = str(config.get("idle_widget", "default"))
+    if mode != "slideshow":
+        return (mode,)
+    values = config.get("idle_slides")
+    if not isinstance(values, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(v for v in values if isinstance(v, str) and v in SLIDES))
+
+
+ROOM_THEMES: Final = ("classic", *ROOM_PREFIXES)
 REPLAY_FIELDS: Final = ("replay_camera", "replay_zone", "replay_topic")
 
 
@@ -82,7 +156,10 @@ DEFAULTS: dict[str, Any] = {
     "bonus_seconds": 60,
     "coffee_window_minutes": 10,
     "coffee_espresso_states": "Espresso",
-    "coffee_latte_states": "Latte Macchiato, Latte",
+    "coffee_latte_states": (
+        "Latte Macchiato, Latte, Caffe latte, Cappuccino, Flat white, Milk froth, "
+        "Warm milk, Milchschaum, Milchkaffee, Espresso macchiato, XL cappuccino, XL latte macchiato"
+    ),
     "coffee_coffee_states": "Coffee, Kaffee",
     "door_delay_minutes": 10,
     "visitor_framing": "fit",
@@ -90,8 +167,14 @@ DEFAULTS: dict[str, Any] = {
     "replay_zone": "",
     "replay_topic": "frigate/reviews",
     "sun_entity": "sun.sun",
+    "room_theme": "classic",
+    "idle_widget": "default",
+    "idle_slides": [],
+    "slide_seconds": 60,
     "cold_threshold": 19.0,
     "hot_threshold": 26.0,
+    "stock_gain_threshold": 1.5,
+    "stock_loss_threshold": 1.5,
     "ai_base_url": "",
     "ai_model": "",
     "ai_api_key": "",
@@ -108,7 +191,6 @@ DEFAULTS: dict[str, Any] = {
 STATUS_DISABLED = "disabled"
 MODE_ON = "on"
 MODE_OFF = "off"
-SIGNAL_ORDER = "rpkh"
 COFFEE_KIND_COFFEE = "coffee"
 COFFEE_KIND_ESPRESSO = "espresso"
 COFFEE_KIND_LATTE_MACCHIATO = "latte_macchiato"
@@ -198,3 +280,13 @@ HOLIDAY_OUTFITS = {
         "st patrick's day|midsummer|orthodox new year|summer solstice"
     ),
 }
+
+
+def room_supported(theme: object, features: object) -> bool:
+    if not isinstance(features, (list, tuple)) or "rooms_v1" not in features:
+        return False
+    return (
+        theme == "berlin"
+        or (theme == "mountains" and "mountains_v1" in features)
+        or (theme in ("retreat", "office", "sign") and "layouts_v1" in features)
+    )

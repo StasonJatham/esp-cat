@@ -55,7 +55,7 @@ async def test_two_repairs_then_one_validated_dispatch(
     post = AsyncMock(side_effect=[_reply("bad json"), _reply(invalid), _reply(valid)])
     with patch.object(AiClient, "_post", post):
         result = await hass.services.async_call(
-            DOMAIN, "react_ai", {"input": "My team won!"}, blocking=True, return_response=True
+            DOMAIN, "react", {"input": "My team won!"}, blocking=True, return_response=True
         )
     assert result is not None
     assert post.await_count == 3
@@ -75,6 +75,7 @@ async def test_two_repairs_then_one_validated_dispatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.expected_log("ai", "ERROR", "ESP Cat AI validation failed. No dispatch.", 1)
 async def test_failed_repairs_log_redacted_prompt_and_never_dispatch(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -88,7 +89,7 @@ async def test_failed_repairs_log_redacted_prompt_and_never_dispatch(
     )
     with patch.object(AiClient, "_post", post), pytest.raises(HomeAssistantError):
         await hass.services.async_call(
-            DOMAIN, "react_ai", {"input": "private-input"}, blocking=True, return_response=True
+            DOMAIN, "react", {"input": "private-input"}, blocking=True, return_response=True
         )
     assert post.await_count == 3
     logs = "\n".join(
@@ -121,7 +122,7 @@ async def test_meeting_preempts_invalid_response_without_repair(
     post = AsyncMock(side_effect=meeting)
     with patch.object(AiClient, "_post", post):
         result = await hass.services.async_call(
-            DOMAIN, "react_ai", {"input": "My team won!"}, blocking=True, return_response=True
+            DOMAIN, "react", {"input": "My team won!"}, blocking=True, return_response=True
         )
     assert result is not None
     assert result["reason"] == "meeting"

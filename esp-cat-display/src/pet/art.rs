@@ -17,6 +17,7 @@ pub enum Prop {
     None,
     Laptop,
     Bowl,
+    Meal(Dish, u8),
     Coins,
     Hearts,
     Butterfly,
@@ -52,6 +53,7 @@ pub enum Hat {
     Chef,
     Beret,
     Wizard,
+    Santa,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Neck {
@@ -581,6 +583,9 @@ impl BubbleIcon {
     }
 }
 
+#[path = "art/dishes.rs"]
+mod dishes;
+pub use dishes::Dish;
 #[path = "art/motion.rs"]
 mod motion;
 pub use motion::*;

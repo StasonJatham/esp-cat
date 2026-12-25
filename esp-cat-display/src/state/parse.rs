@@ -1,5 +1,5 @@
 use super::auth::authorized;
-use super::data::{Data, MISSING, Mood};
+use super::data::{Data, MISSING, Mood, Room, Theme, Weather};
 use super::timer::duration;
 use crate::animation::{V2ParseError, V2State, V2WireError, parse_pipe_state, parse_simple_react};
 use crate::pet::Reaction;
@@ -166,6 +166,60 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
     } else {
         Data::OFF.bonus_seconds
     };
+    let room = if prefix != 0 && rem[0].starts_with('@') {
+        let (theme, offset) = match rem[0].as_bytes().get(1) {
+            Some(b'M') => (Theme::Mountains, 2),
+            Some(b'P') => (Theme::Retreat, 2),
+            Some(b'O') => (Theme::Office, 2),
+            Some(b'D') => (Theme::Sign, 2),
+            _ => (Theme::City, 1),
+        };
+        let [phase @ b'0'..=b'4', weather, ..] = rem[0].as_bytes()[offset..] else {
+            return None;
+        };
+        let weather = Weather::parse(weather)?;
+        rem[0] = &rem[0][offset + 2..];
+        let warning = if let Some(rest) = rem[0].strip_prefix('~') {
+            let digit @ b'1'..=b'3' = *rest.as_bytes().first()? else {
+                return None;
+            };
+            rem[0] = &rest[1..];
+            digit - b'0'
+        } else if weather == Weather::Exceptional {
+            2
+        } else {
+            0
+        };
+        let pollen = if let Some(rest) = rem[0].strip_prefix('.') {
+            let digit @ b'1'..=b'3' = *rest.as_bytes().first()? else {
+                return None;
+            };
+            rem[0] = &rest[1..];
+            digit - b'0'
+        } else {
+            0
+        };
+        Some(Room {
+            theme,
+            pollen,
+            warning,
+            phase: phase - b'0',
+            weather,
+        })
+    } else {
+        None
+    };
+    let mut idle = None;
+    if prefix != 0
+        && room.is_some()
+        && let Some(input) = rem[0].strip_prefix(',')
+    {
+        let (info, rest) = super::Idle::parse(input)?;
+        if !active {
+            idle = Some(info);
+        }
+        rem[0] = rest;
+    }
     let internet_down = prefix != 0 && rem[0].starts_with('!');
     if internet_down {
         rem[0] = &rem[0][1..];
@@ -189,6 +243,8 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
     Some((
         Data {
             online: true,
+            idle,
+            room,
             internet_down,
             status,
             active,
@@ -206,6 +262,7 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
             wan,
             holiday_mode,
             bonus_seconds,
+            weather_tick: 0,
             epoch_ms,
             accessories: [0; 3],
             widgets: widget_profile,
@@ -461,4 +518,73 @@ fn payload_stamp_and_epoch() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn room_prefix_is_optional_and_independent_of_signals() {
+    let parse_room = |flags: &str| {
+        let line = std::format!(
+            "POST /21/off/42/181923122026/below_horizon/34/7/disabled/-/69/n/{flags}/1798095000/b120/2=room_status:WIFI_RSSI HTTP/1.1\r\nX-Panel-Key: k\r\n"
+        );
+        parse(&line, "k").map(|(data, _)| data)
+    };
+    let classic = parse_room("!Zr").unwrap();
+    assert_eq!(classic.room, None);
+    for phase in 0..5 {
+        for &weather in b"SPCRNFLWTMHDBVE" {
+            let input = std::format!("@{phase}{}!Zr", char::from(weather));
+            let room = Room {
+                theme: Theme::City,
+                pollen: 0,
+                warning: if weather == b'E' { 2 } else { 0 },
+                phase,
+                weather: Weather::parse(weather).unwrap(),
+            };
+            for (prefix, theme) in [
+                ("@P", Theme::Retreat),
+                ("@O", Theme::Office),
+                ("@D", Theme::Sign),
+            ] {
+                assert_eq!(
+                    parse_room(&input.replace("@", prefix)).unwrap().room,
+                    Some(Room { theme, ..room })
+                );
+            }
+            let alpine = parse_room(&input.replace("@", "@M")).unwrap();
+            assert_eq!(
+                alpine.room,
+                Some(Room {
+                    theme: Theme::Mountains,
+                    ..room
+                })
+            );
+            assert_eq!(
+                parse_room(&input),
+                Some(Data {
+                    room: Some(room),
+                    ..classic
+                })
+            );
+        }
+    }
+    for level in 1..=3 {
+        let d = parse_room(&std::format!("@4R~{level}!Zr")).unwrap();
+        assert_eq!(d.room.unwrap().warning, level);
+        assert!(d.internet_down && d.holiday_mode);
+    }
+    for level in 1..=3 {
+        let d = parse_room(&std::format!("@1S~2.{level}!Zr")).unwrap();
+        assert_eq!(d.room.unwrap().pollen, level);
+        assert!(d.internet_down && d.holiday_mode);
+    }
+    for flags in ["@1S.", "@1S.0", "@1S.4", "@1S.1.2"] {
+        assert!(parse_room(flags).is_none());
+    }
+    assert_eq!(parse_room("@4R").unwrap().signals, 0);
+    for invalid in [
+        "@", "@0", "@5S", "@4R~0", "@4R~4", "@4R~", "@M1S.4", "@M5S", "@M", "@M2", "@☀", "@4é",
+        "@4s", "@4X", "@4S@0S", "!@2T", "Z@3R",
+    ] {
+        assert!(parse_room(invalid).is_none(), "{invalid}");
+    }
 }

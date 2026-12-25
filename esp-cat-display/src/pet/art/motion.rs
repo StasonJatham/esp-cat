@@ -297,6 +297,7 @@ pub struct Pose {
     pub eyes: Eyes,
     pub twitch: bool,
     pub mouth: i32,
+    pub milk_foam: bool,
     pub tail: i32,
     pub stretch: i32,
     pub curl: Option<i32>,

@@ -80,8 +80,13 @@ impl<const N: usize> Buf<N> {
         Ok(())
     }
 
-    pub fn push_str(&mut self, s: &str) {
-        let _ = self.try_push_str(s);
+    pub fn overflow() -> Self {
+        const ERROR: &[u8] = br#"{"error":"response_too_large"}"#;
+        const { assert!(N >= ERROR.len()) };
+        let mut buf = Self::new();
+        buf.data[..ERROR.len()].copy_from_slice(ERROR);
+        buf.len = ERROR.len();
+        buf
     }
 }
 impl<const N: usize> Write for Buf<N> {
@@ -173,7 +178,7 @@ mod tests {
         const { assert!(MSG_LEN * 6 + 294 <= 768) };
 
         let mut out = Buf::<768>::new();
-        out.push_str(",");
+        out.try_push_str(",").unwrap();
         write_record(&entry, &mut out).unwrap();
         let record = core::str::from_utf8(out.as_bytes()).unwrap().to_string();
         assert!(record.contains(&repeated("\\u0001", MSG_LEN)));
@@ -206,8 +211,8 @@ mod tests {
         assert!(buf.write_str("1234567é").is_err());
         assert_eq!(buf.as_bytes(), b"");
 
-        buf.push_str("12345678");
-        buf.push_str("x");
+        buf.try_push_str("12345678").unwrap();
+        assert!(buf.try_push_str("x").is_err());
         assert_eq!(buf.as_bytes(), b"12345678");
     }
 }

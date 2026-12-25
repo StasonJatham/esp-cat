@@ -183,14 +183,15 @@ for year in range(2026, 2026 + len(years)):
     ):
         raise ValueError(f"Incomplete calendar for {year}")
     lines.append(f"            {year}: {{")
-    for i in range(0, len(entries), 10):
-        lines.append("              " + ", ".join(entries[i : i + 10]) + ",")
+    lines.extend(
+        "              " + ", ".join(entries[i : i + 10]) + "," for i in range(0, len(entries), 10)
+    )
     lines.append("            },")
 block = (
     header
     + """
-        unique_id: office_panel_holiday
-        default_entity_id: sensor.office_panel_holiday
+        unique_id: buero_panel_holiday
+        default_entity_id: sensor.buero_panel_holiday
         state: >-
           {% set today = now() %}
           {% set calendar = {

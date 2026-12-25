@@ -6,7 +6,7 @@ fn compiler_accepts_shipped_character_and_animation_definitions() {
     fixture.with_refs(|rust| {
         let reg = compiler::validate_registry(CHARACTER, ANIMATIONS, rust).unwrap();
         assert_eq!(reg.character.layers.len(), 14);
-        assert_eq!(reg.animations.len(), 25);
+        assert_eq!(reg.animations.len(), 26);
         let names: Vec<&str> = reg.animations.iter().map(|a| a.name.as_str()).collect();
         for required in [
             "proud",
@@ -21,6 +21,7 @@ fn compiler_accepts_shipped_character_and_animation_definitions() {
             "dance",
             "crown_happy_dance",
             "sleepy_espresso",
+            "latte",
             "laptop",
             "meeting",
             "sleeping",
@@ -249,6 +250,14 @@ fn generated_registry_caps_match_compiled_tables_and_bounds() {
         "pipe_wire",
         "no_reaction",
         "v1_react_compat",
+        "rooms_v1",
+        "mountains_v1",
+        "layouts_v1",
+        "office_v1",
+        "idle_v1",
+        "weather_fx_v1",
+        "quote_label_v1",
+        "quote_pct_v2",
     ] {
         assert!(
             features

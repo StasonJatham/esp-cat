@@ -7,11 +7,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import _panel_error
 from .api import PanelError
 from .const import DOMAIN
 from .coordinator import ESPCatConfigEntry
 from .entity import ESPCatEntity
+from .panel_services import panel_error
 from .reaction import ReactionValidationError
 
 PARALLEL_UPDATES = 1
@@ -43,7 +43,7 @@ class ESPCatReaction(ESPCatEntity, ButtonEntity):
                 {"action": self._action, "emotion": REACTIONS[self._action]}
             )
         except PanelError as err:
-            raise _panel_error(err, self._coordinator.host_port) from err
+            raise panel_error(err, self._coordinator.host_port) from err
         except ReactionValidationError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

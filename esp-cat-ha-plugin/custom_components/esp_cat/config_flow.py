@@ -23,6 +23,7 @@ from .config_schema import (
     rule_select_schema,
     validate_ai_config,
     widget_slot_schema,
+    widget_sources,
 )
 from .const import (
     CONF_AI_API_KEY,
@@ -47,11 +48,14 @@ from .validation import vol
 from .widgets import (
     AREA_DEFAULTS,
     AREAS,
+    FALLBACK_ENTITIES,
+    LEGACY_SENSOR_OFFSET,
     SECOND_FIELDS,
     SLOT_FIELDS,
     SLOT_POSITIONS,
     clean_widgets_settings,
     default_profile,
+    format_value,
     validate_widget_slot,
 )
 
@@ -232,14 +236,34 @@ class ESPcatOptionsFlow(config_entries.OptionsFlow):
         draft = self._current_draft()
         errors: dict[str, str] = {}
         if user_input is not None:
-            flat = flatten_sections(user_input)
-            draft.update(flat)
+            previous = draft
+            submitted = user_input.copy()
+            sources = submitted.pop("sources", None)
+            draft = {**draft, **flatten_sections(submitted)}
             errors = validate_entities_settings(draft)
             if not errors:
+                widgets = clean_widgets_settings(draft)
+                for slot, key in enumerate(FALLBACK_ENTITIES, LEGACY_SENSOR_OFFSET):
+                    widget = widgets[str(slot)]
+                    if (
+                        widget["type"] == "sensor"
+                        and widget["entity_id"] == previous[key]
+                        and draft[key] != previous[key]
+                    ):
+                        widget["entity_id"] = ""
+                if sources is not None:
+                    for field in widget_sources(previous):
+                        widgets[field.removeprefix("source_")]["entity_id"] = sources.get(field, "")
+                draft[CONF_PANEL_WIDGETS] = widgets
                 self._draft = clean_entities(draft)
                 return await self.async_step_init()
+        readings = {}
+        for key in FALLBACK_ENTITIES:
+            state = self.hass.states.get(draft[key]) if draft[key] else None
+            readings[key] = format_value(state.state) if state else "-"
         return self.async_show_form(
             step_id="entities",
+            description_placeholders=readings,
             data_schema=entities_schema(draft),
             errors=errors,
         )
@@ -267,6 +291,10 @@ class ESPcatOptionsFlow(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             updated = dict(values)
+            user_input = user_input.copy()
+            for name in ("entity_id", "alert_entity", "second_entity_id", "second_alert_entity"):
+                if name in values:
+                    user_input.setdefault(name, "")
             for field in SLOT_FIELDS:
                 if field in user_input and user_input[field] is not None:
                     updated[field] = user_input[field]

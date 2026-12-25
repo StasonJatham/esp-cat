@@ -13,6 +13,7 @@ pub fn sitting(f: usize) -> Pose {
         },
         twitch: f == 5,
         mouth: 0,
+        milk_foam: false,
         tail: match f {
             3 | 5 => 2,
             4 => 4,

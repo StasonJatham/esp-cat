@@ -354,110 +354,109 @@ fn partial_repaint_matches_full_render() {
     let d = base_data();
     let mut buf = full_pixels(ViewState::new(d, true, work()));
     let mut prev = ViewState::new(d, true, work());
-    let sequence = [
-        ViewState::new(
-            d,
-            true,
-            Frame {
-                id: Id::Work,
-                index: 1,
-            },
-        ),
-        ViewState::new(
-            d,
-            true,
-            Frame {
-                id: Id::Work,
-                index: 2,
-            },
-        ),
-        ViewState::new(
-            data("140123122026", "21.77", "42.61", "n", false, "34.3", "7.8"),
-            true,
-            Frame {
-                id: Id::Work,
-                index: 2,
-            },
-        ),
-        ViewState::new(
-            data("140123122026", "22.77", "40.61", "n", false, "40.3", "8.8"),
-            true,
-            Frame {
-                id: Id::Work,
-                index: 2,
-            },
-        ),
-        ViewState::new(
-            data("140123122026", "22.77", "40.61", "n", true, "40.3", "8.8"),
-            true,
-            Frame {
-                id: Id::Meeting,
-                index: 0,
-            },
-        ),
-        ViewState::new(
-            data("140123122026", "22.77", "40.61", "n", true, "40.3", "8.8"),
-            true,
-            Frame {
-                id: Id::Meeting,
-                index: 1,
-            },
-        ),
-        ViewState::new(
-            d,
-            true,
-            Frame {
-                id: Id::Coffee,
-                index: 0,
-            },
-        ),
-        ViewState::new(
-            d,
-            true,
-            Frame {
-                id: Id::ReactHappy,
-                index: 1,
-            },
-        ),
-        ViewState::new(
-            data(
-                "140023122026",
-                "21.77",
-                "42.61",
-                "q3-12732-24",
-                false,
-                "34.3",
-                "7.8",
-            ),
-            true,
-            Frame {
-                id: Id::Gain,
-                index: 0,
-            },
-        ),
-        ViewState::new(
-            d,
-            false,
-            Frame {
-                id: Id::Work,
-                index: 0,
-            },
-        ),
-        ViewState::new(
-            d,
-            true,
-            Frame {
-                id: Id::Work,
-                index: 0,
-            },
-        ),
-    ];
-    for next in sequence {
+    let mut check = |next| {
         let dirty = apply_partial(&mut buf, prev, next);
         check_ranges(&dirty);
         assert_eq!(buf, full_pixels(next));
         prev = next;
-    }
+    };
+    check(ViewState::new(
+        d,
+        true,
+        Frame {
+            id: Id::Work,
+            index: 1,
+        },
+    ));
+    check(ViewState::new(
+        d,
+        true,
+        Frame {
+            id: Id::Work,
+            index: 2,
+        },
+    ));
+    check(ViewState::new(
+        data("140123122026", "21.77", "42.61", "n", false, "34.3", "7.8"),
+        true,
+        Frame {
+            id: Id::Work,
+            index: 2,
+        },
+    ));
+    check(ViewState::new(
+        data("140123122026", "22.77", "40.61", "n", false, "40.3", "8.8"),
+        true,
+        Frame {
+            id: Id::Work,
+            index: 2,
+        },
+    ));
+    check(ViewState::new(
+        data("140123122026", "22.77", "40.61", "n", true, "40.3", "8.8"),
+        true,
+        Frame {
+            id: Id::Meeting,
+            index: 0,
+        },
+    ));
+    check(ViewState::new(
+        data("140123122026", "22.77", "40.61", "n", true, "40.3", "8.8"),
+        true,
+        Frame {
+            id: Id::Meeting,
+            index: 1,
+        },
+    ));
+    check(ViewState::new(
+        d,
+        true,
+        Frame {
+            id: Id::Coffee,
+            index: 0,
+        },
+    ));
+    check(ViewState::new(
+        d,
+        true,
+        Frame {
+            id: Id::ReactHappy,
+            index: 1,
+        },
+    ));
+    check(ViewState::new(
+        data(
+            "140023122026",
+            "21.77",
+            "42.61",
+            "q3-12732-24",
+            false,
+            "34.3",
+            "7.8",
+        ),
+        true,
+        Frame {
+            id: Id::Gain,
+            index: 0,
+        },
+    ));
+    check(ViewState::new(
+        d,
+        false,
+        Frame {
+            id: Id::Work,
+            index: 0,
+        },
+    ));
+    check(ViewState::new(
+        d,
+        true,
+        Frame {
+            id: Id::Work,
+            index: 0,
+        },
+    ));
+
     for &id in ALL {
         let next = ViewState::new(d, true, Frame { id, index: 0 });
         let dirty = apply_partial(&mut buf, prev, next);
@@ -516,21 +515,11 @@ fn window_and_range_bounds() {
 #[path = "display_partial/widgets.rs"]
 mod widgets;
 
-fn single_window(dirty: DirtyColumns) -> Option<screen::DirtyRange> {
-    let mut ranges = dirty.strip_ranges();
-    let first = ranges.next()?;
-    let end = ranges.last().unwrap_or(first).end;
-    Some(screen::DirtyRange {
-        start: first.start / 2 * 2,
-        end: end.next_multiple_of(2),
-    })
-}
-
 #[test]
 fn single_window_replays_every_animation_frame() {
-    assert_eq!(single_window(DirtyColumns::EMPTY), None);
+    assert_eq!(DirtyColumns::EMPTY.single_window(), None);
     assert_eq!(
-        single_window(DirtyColumns::all()),
+        DirtyColumns::all().single_window(),
         Some(screen::DirtyRange {
             start: 0,
             end: screen::FRAME_STRIPS
@@ -544,7 +533,7 @@ fn single_window_replays_every_animation_frame() {
             for index in 0..id.spec().frames {
                 let next = ViewState::new(d, day, Frame { id, index });
                 let dirty = DirtyColumns::between_refs(&prev, &next);
-                let window = single_window(dirty);
+                let window = dirty.single_window();
                 if let Some(range) = window {
                     assert!(range.start < range.end && range.end <= screen::FRAME_STRIPS);
                     let bytes = (range.end - range.start) * screen::STRIP_BYTES;
@@ -567,3 +556,237 @@ fn single_window_replays_every_animation_frame() {
 
 #[path = "display_partial/visitor.rs"]
 mod visitor;
+
+#[test]
+fn clock_only_plan_matches_actual_pixels_across_rollovers() {
+    for day in [false, true] {
+        let mut a = ViewState::new(base_data(), day, work());
+        a.data.epoch_ms = 119_000;
+        a.data.holiday_mode = true;
+        for tick in [1, 1, 8, 1, 49, 1, 60, 3600] {
+            let mut b = a;
+            b.data.advance_seconds(tick);
+            let plan = DirtyColumns::between_refs(&a, &b);
+            let changed = changed_column_indices(&full_widget_pixels(a), &full_widget_pixels(b));
+            assert_eq!(plan.columns(), changed.len());
+            assert!(changed.iter().all(|&x| plan.is_dirty(x)));
+            a = b;
+        }
+    }
+}
+
+#[test]
+fn storm_warning_keeps_triangle_and_respects_meetings() {
+    for mountains in [false, true] {
+        let mut d = base_data();
+        d.widgets = esp_cat::widgets_v2::parse_segment(
+            "0=clock:1200,1=calendar:WXC5_BERLIN,2=room_status:WIFI_RSSI,3=pet:-,4=meeting:-",
+        )
+        .unwrap();
+        let mut colors = std::collections::BTreeSet::new();
+        for warning in 1..=3 {
+            d.room = Some(state::Room {
+                theme: if mountains {
+                    state::Theme::Mountains
+                } else {
+                    state::Theme::City
+                },
+                pollen: 0,
+                phase: 1,
+                weather: state::Weather::Cloudy,
+                warning,
+            });
+            d.active = false;
+            d.weather_tick = 0;
+            let mut previous = ViewState::dashboard(d, false, work());
+            let mut pixels = full_widget_pixels(previous);
+            for id in [
+                Id::Guard,
+                Id::Sleep,
+                Id::Lunch,
+                Id::Coffee,
+                Id::ReactDance,
+                Id::Disconnected,
+            ] {
+                let fixed = ViewState::dashboard(d, false, id.rest());
+                assert_eq!(fixed.displayed_room().unwrap().warning, 0, "{id:?}");
+                assert_eq!(
+                    full_widget_pixels(fixed)[26 * 320 + 76],
+                    pixels[26 * 320 + 76]
+                );
+            }
+            let marker = 26 * 320 + 76;
+            let color = pixels[marker];
+            assert!(colors.insert(color));
+            let mut transferred = 0;
+            for tick in 1..=32 {
+                let mut next = previous;
+                next.data.weather_tick = tick;
+                let dirty = apply_partial(&mut pixels, previous, next);
+                let window = dirty.single_window().unwrap();
+                transferred += (window.end - window.start) * screen::STRIP_BYTES;
+                assert!(pixels == full_widget_pixels(next));
+                assert_eq!(pixels[marker], color);
+                previous = next;
+            }
+            assert!(
+                transferred * 10 <= 7 * 32 * screen::FRAME_BYTES,
+                "{transferred}"
+            );
+            d.active = true;
+            let meeting = ViewState::dashboard(d, false, work());
+            assert_eq!(meeting.frame.id, Id::Meeting);
+            assert_eq!(meeting.displayed_room().unwrap().warning, 0);
+            let still = full_widget_pixels(meeting);
+            d.weather_tick = 8;
+            let mut later = ViewState::dashboard(d, false, work());
+            later.widgets.slots[2] = meeting.widgets.slots[2];
+            assert!(still == full_widget_pixels(later));
+            assert_eq!(still[marker], color);
+        }
+    }
+}
+
+#[test]
+fn berlin_layout_keeps_footer_and_follows_local_time_and_weather() {
+    for mountains in [false, true] {
+        let mut d = base_data();
+        d.epoch_ms = 1798095000000;
+        let classic = ViewState::dashboard(d, false, work());
+        let mut previous = classic;
+        let mut pixels = full_widget_pixels(previous);
+        let mut unique = std::collections::BTreeSet::new();
+        for phase in 0..5 {
+            for &weather in b"SPCRNFLWMHDBVET" {
+                d.room = Some(state::Room {
+                    theme: if mountains {
+                        state::Theme::Mountains
+                    } else {
+                        state::Theme::City
+                    },
+                    pollen: 0,
+                    phase,
+                    weather: state::Weather::parse(weather).unwrap(),
+                    warning: if weather == b'E' { 2 } else { 0 },
+                });
+                let current = ViewState::dashboard(d, false, work());
+                assert_eq!(current.displayed_room(), d.room);
+                apply_partial(&mut pixels, previous, current);
+                assert_eq!(pixels, full_widget_pixels(current));
+                assert!(
+                    unique.insert(
+                        pixels
+                            .chunks_exact(320)
+                            .skip(228)
+                            .flat_map(|col| col[200..].iter().copied())
+                            .collect::<Vec<_>>()
+                    )
+                );
+                previous = current;
+                if d.room.unwrap().animated() {
+                    let mut animated = current;
+                    animated.data.weather_tick = 4;
+                    let next = full_widget_pixels(animated);
+                    let changed = changed_column_indices(&pixels, &next);
+                    assert!(
+                        !changed.is_empty() && changed.iter().all(|&x| x >= 228),
+                        "{weather}"
+                    );
+                    apply_partial(&mut pixels, current, animated);
+                    assert!(pixels == next, "{phase} {weather}");
+                    previous = animated;
+                }
+            }
+        }
+        let before = pixels.clone();
+        d.advance_seconds(1);
+        let tick = ViewState::dashboard(d, false, work());
+        apply_partial(&mut pixels, previous, tick);
+        let changed = changed_column_indices(&before, &pixels);
+        assert!(!changed.is_empty() && changed.iter().all(|&x| x < 216));
+        assert_eq!(pixels, full_widget_pixels(tick));
+        previous = tick;
+        for id in [
+            Id::Work,
+            Id::Guard,
+            Id::Sleep,
+            Id::Door,
+            Id::Gain,
+            Id::Visitor,
+            Id::Work,
+        ] {
+            let current = ViewState::dashboard(
+                d,
+                false,
+                Frame {
+                    id,
+                    index: id.spec().frames - 1,
+                },
+            );
+            assert!(current.displayed_room().is_some());
+            apply_partial(&mut pixels, previous, current);
+            assert!(pixels == full_widget_pixels(current), "{id:?}");
+            previous = current;
+        }
+        d.active = true;
+        let busy = ViewState::dashboard(d, false, Id::Guard.rest());
+        assert_eq!(busy.frame.id, Id::Meeting);
+        assert_eq!(busy.displayed_room(), d.room);
+        apply_partial(&mut pixels, previous, busy);
+        assert!(pixels == full_widget_pixels(busy));
+        assert_ne!(pixels[58 * 320 + 319 - 58], pixels[58 * 320 + 319 - 30]);
+        let mut tick = busy;
+        tick.data.epoch_ms += 1000;
+        apply_partial(&mut pixels, busy, tick);
+        assert!(pixels == full_widget_pixels(tick));
+        apply_partial(&mut pixels, tick, classic);
+        assert!(pixels == full_widget_pixels(classic));
+    }
+}
+
+#[test]
+fn pollen_and_clouds_move_without_changing_the_dashboard() {
+    for mountains in [false, true] {
+        let mut d = base_data();
+        for (weather, warning, pollen) in [
+            (b'S', 0, 3),
+            (b'W', 0, 0),
+            (b'V', 0, 0),
+            (b'B', 0, 0),
+            (b'L', 0, 0),
+            (b'C', 2, 0),
+            (b'C', 3, 0),
+        ] {
+            d.room = Some(state::Room {
+                theme: if mountains {
+                    state::Theme::Mountains
+                } else {
+                    state::Theme::City
+                },
+                phase: 1,
+                weather: state::Weather::parse(weather).unwrap(),
+                warning,
+                pollen,
+            });
+            d.weather_tick = 0;
+            let mut previous = ViewState::dashboard(d, false, work());
+            let mut pixels = full_widget_pixels(previous);
+            for tick in [1, 2, 7, 9, 12, 15, 23, 255, 0] {
+                d.weather_tick = tick;
+                let next = ViewState::dashboard(d, false, work());
+                let expected = full_widget_pixels(next);
+                let changed = changed_column_indices(&pixels, &expected);
+                assert!(!changed.is_empty());
+                if warning == 0 {
+                    assert!(changed.iter().all(|&x| x >= 228));
+                }
+                apply_partial(&mut pixels, previous, next);
+                assert!(pixels == expected);
+                previous = next;
+            }
+        }
+    }
+}
+
+#[path = "display_partial/idle.rs"]
+mod idle;

@@ -111,6 +111,9 @@ async def test_preview_uses_only_configured_frigate() -> None:
         client.async_get_reviews.return_value = [{}, json.loads(event())["after"]]
         assert await replay.latest(hass, "front", "door") == CLIP
         assert await replay.latest(hass, "front", "elsewhere") is None
+        with patch.object(replay, "last_detection", return_value=200):
+            assert await replay.latest(hass, "front", "door", "binary_sensor.perimeter") == CLIP
+            assert get.call_args.args[0].endswith("/start/194/end/204/preview.mp4")
         response.content.iter_chunked.return_value.__aiter__.return_value = [
             CLIP,
             bytes(replay.MAX_BYTES),

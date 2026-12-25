@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "ESP Cat Panel",
-        "description": "Verbinde Home Assistant mit dem ESP-Cat-Schreibtischpanel im lokalen Netzwerk. Die Katzenzeichnung ist Symbol und Logo der Integration; nach dem Einrichten konfigurierst du Entitäten und die sieben Dashboard-Bereiche in den Panel-Optionen.",
+        "description": "Verbinde dein Display mit Home Assistant. Wähle anschließend unter „Konfigurieren“ deine Sensoren für Raumklima, Meetings und Internet aus. Die sieben Anzeigebereiche lassen sich einzeln anpassen.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -32,12 +32,8 @@
       "reauth_confirm": {
         "title": "ESP Cat Panel neu authentifizieren",
         "description": "Das Panel unter {host} hat den Schlüssel oder die HA-Quelladresse abgelehnt. Gib den aktuellen Panel-Schlüssel ein.",
-        "data": {
-          "api_key": "Panel-Schlüssel"
-        },
-        "data_description": {
-          "api_key": "Panel-Schlüssel oder !secret esp_cat_panel_office. Bitte erneut eingeben."
-        }
+        "data": {"api_key": "Panel-Schlüssel"},
+        "data_description": {"api_key": "Panel-Schlüssel oder !secret esp_cat_panel_office. Bitte erneut eingeben."}
       }
     },
     "error": {
@@ -56,124 +52,212 @@
   "options": {
     "step": {
       "init": {
-        "title": "ESP-Cat-Dashboard-Optionen",
-        "description": "Wähle aus, was du konfigurieren möchtest. Das Panel spiegelt das ESP-Cat-Dashboard: Entitäten speisen Katze und Stimmung, Panel-Widgets füllen die sieben festen Bereiche. Änderungen werden erst mit Speichern & schließen übernommen.",
+        "title": "ESP Cat einrichten",
+        "description": "Wähle zuerst die Sensoren für dein Display. Unter „Widgets“ kannst du einzelne Bereiche anders belegen. Zum Übernehmen hier „Speichern & schließen“ wählen.",
         "menu_options": {
-          "entities": "Entitäten und Sensoren",
-          "widgets": "Panel-Widgets / Layout",
-          "ai": "KI-Direktor-Standards",
+          "entities": "Sensoren zuordnen",
+          "widgets": "Widgets und Anzeige",
+          "ai": "KI · Modell und Zugang",
           "rules": "Reaktionsregeln",
           "save": "Speichern & schließen"
         }
       },
       "entities": {
-        "title": "ESP-Cat-Verhalten und Entitäten",
-        "description": "Wähle die Entitäten für das Panel. Optionale Rollen können leer bleiben; Eingaben bleiben bei Validierungsfehlern erhalten.",
+        "title": "Sensoren zuordnen",
+        "description": "**Quellen beim Öffnen** · {temperature_entity} °C · {humidity_entity} % · ↓ {wan_down_entity} / ↑ {wan_up_entity} Mbit/s\n\nWähle Sensoren oder Helfer. Eigene Widget-Quellen haben Vorrang. Bestätige unten und wähle danach „Speichern & schließen“.",
         "sections": {
-          "core": {
-            "name": "Schreibtisch und Ereignisse",
-            "description": "Für die direkte Anzeige alle vier Meetingwerte wählen. Ohne Zuordnung bleibt die bisherige Erfassung aktiv. Türverzögerung für fertige Signale auf 0 setzen.",
+          "climate": {
+            "name": "Raumklima · unten links",
+            "description": "Temperatur in °C und relative Luftfeuchte in %.",
             "data": {
-              "meeting_entity": "Meeting-Entität",
-              "coffee_entity": "Kaffee-fertig-Entität",
-              "coffee_trigger_state": "Kaffee-Auslösezustand",
-              "bonus_seconds": "Mindestdauer für Zufallsanimationen",
-              "coffee_window_minutes": "Kaffee-Zeitfenster",
+              "temperature_entity": "Raumtemperatur",
+              "humidity_entity": "Relative Luftfeuchte"
+            },
+            "data_description": {
+              "temperature_entity": "Raumtemperatursensor in °C für Anzeige und Heiß-Signal.",
+              "humidity_entity": "Raumluftfeuchtesensor in %."
+            }
+          },
+          "core": {
+            "name": "Meetings · Mitte rechts",
+            "description": "Status, laufende Dauer, letztes Meeting und Tagesbilanz aus Home Assistant.",
+            "data": {
+              "meeting_entity": "Meeting aktiv",
+              "meeting_elapsed_entity": "Aktuelles Meeting · Sekunden",
+              "meeting_last_start_entity": "Letztes Meeting · Beginn",
+              "meeting_last_end_entity": "Letztes Meeting · Ende",
+              "meeting_total_entity": "Meetings heute · Minuten"
+            },
+            "data_description": {
+              "meeting_entity": "Wähle einen Kalender, Schalter oder Binärsensor, der im Meeting eingeschaltet ist.",
+              "meeting_elapsed_entity": "Vergangene Sekunden im laufenden Meeting.",
+              "meeting_last_start_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
+              "meeting_last_end_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
+              "meeting_total_entity": "Gesamtminuten aus Home Assistant."
+            }
+          },
+          "events": {
+            "name": "Internet · unten rechts",
+            "description": "Für die erreichbare Geschwindigkeit die beiden Speedtest-Sensoren in Mbit/s auswählen.",
+            "data": {
+              "wan_down_entity": "Download · Mbit/s",
+              "wan_up_entity": "Upload · Mbit/s",
+              "latency_entity": "Latenz · ms",
+              "internet_entity": "Internetverbindung"
+            },
+            "data_description": {
+              "wan_down_entity": "Download-Geschwindigkeitssensor (Mbit/s).",
+              "wan_up_entity": "Upload-Geschwindigkeitssensor (Mbit/s).",
+              "latency_entity": "Optionaler Ping-Sensor in Millisekunden, z. B. die durchschnittliche Umlaufzeit aus der Ping-Integration.",
+              "internet_entity": "Optionaler Verbindungssensor. Aus bedeutet offline. Unbekannte Werte lösen keinen Alarm aus."
+            }
+          },
+          "security": {
+            "name": "Tür, Kamera und Wachmodus",
+            "description": "Türkontakt und Anwesenheit zuordnen. Video und Frigate sind optional.",
+            "data": {
               "door_entity": "Tür-Entität",
               "visitor_entity": "Besuch an der Tür",
               "visitor_property_entity": "Person auf dem Grundstück",
+              "doorbell_entity": "Türklingel",
               "replay_camera": "Frigate-Kamera für Rückblick",
               "replay_zone": "Frigate-Zone",
               "replay_topic": "MQTT-Thema für Rückblicke",
               "visitor_camera_entity": "Türkamera",
               "visitor_framing": "Bildausschnitt",
               "door_delay_minutes": "Tür-Verzögerung",
-              "guard_entity": "Wächter-Entität",
-              "coffee_program_entity": "Kaffee-Programm-Entität",
-              "coffee_espresso_states": "Espresso-Programmzustände",
-              "coffee_latte_states": "Latte-Macchiato-Programmzustände",
-              "coffee_coffee_states": "Kaffee-Programmzustände",
-              "meeting_elapsed_entity": "Aktuelles Meeting · Sekunden",
-              "meeting_last_start_entity": "Letztes Meeting · Beginn",
-              "meeting_last_end_entity": "Letztes Meeting · Ende",
-              "meeting_total_entity": "Meetings heute · Minuten",
-              "coffee_kind_entity": "Aktuelles Getränk"
+              "guard_entity": "Wächter-Entität"
             },
             "data_description": {
-              "meeting_entity": "Ein während eines Meetings.",
-              "coffee_entity": "Entität, die beim fertigen Kaffee in den Auslösezustand wechselt (z. B. ein Fertig-Binärsensor).",
-              "coffee_trigger_state": "Kommagetrennte Zustände für fertigen Kaffee (Groß/klein egal, Standard on). Programmnamen werden nicht gefiltert.",
-              "bonus_seconds": "Sekunden pro Wetter-, Feiertags- oder anderer Zufallsanimation (1–900, Standard 60). Meetings und Warnungen haben Vorrang.",
-              "coffee_window_minutes": "Minuten, die das Kaffeetassen-Signal nach einem Kaffee aktiv bleibt (1-1440, Standard 10).",
               "door_entity": "Entität, deren truthy-Zustand eine offene Tür bedeutet.",
               "visitor_entity": "Livebild ab Erkennung mindestens 60 Sekunden anzeigen. Meetings haben Vorrang.",
-              "visitor_property_entity": "Bei Ankunft und Verlassen schaut die Katze zehn Sekunden lang aufmerksam nach rechts.",
+              "visitor_property_entity": "Bei Personenerkennung spielt das Panel die Frigate-Vorschau der eingestellten Kamera ab, auch ohne Review.",
+              "doorbell_entity": "Beim Wechsel von Aus auf Ein läutet die Katze und zeigt die letzte Minute der Frigate-Kamera im Zeitraffer.",
               "replay_camera": "Kameraname in Frigate. Leer lassen, um die Wiedergabe zu deaktivieren.",
               "replay_zone": "Nur abgeschlossene Personenalarme aus dieser Zone zeigen.",
               "replay_topic": "MQTT-Thema für Frigate-Reviews, z. B. frigate/reviews.",
               "visitor_camera_entity": "Lokaler RTSP-Stream ohne Zugangsdaten. Das Bild wird unverschlüsselt zum Panel übertragen.",
               "visitor_framing": "Gesamtbild (fit) oder auf den linken, mittleren oder rechten Bereich zoomen.",
-              "door_delay_minutes": "Minuten, die die Tür offen sein muss, bevor die Tür-Stimmung startet (0-1440).",
-              "guard_entity": "Entität, deren truthy-Zustand Wächter-/Leerraum-Modus bedeutet.",
-              "coffee_program_entity": "Optionaler Sensor mit dem aktiven Kaffeeprogramm (z. B. sensor.coffee_program). Der zuletzt erkannte Typ bleibt bis zum Fertig-Ereignis gemerkt.",
-              "coffee_espresso_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für Espresso (Standard Espresso).",
-              "coffee_latte_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für Latte Macchiato (Standard Latte Macchiato, Latte).",
-              "coffee_coffee_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für normalen Kaffee (Standard Coffee, Kaffee).",
-              "meeting_elapsed_entity": "Vergangene Sekunden im laufenden Meeting.",
-              "meeting_last_start_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
-              "meeting_last_end_entity": "ISO-Zeitstempel oder Unix-Sekunden.",
-              "meeting_total_entity": "Gesamtminuten aus Home Assistant.",
-              "coffee_kind_entity": "coffee, espresso, latte_macchiato oder off. Ersetzt Programm und Timer."
+              "door_delay_minutes": "Minuten, die die Tür offen sein muss, bis die Katze die offene Tür anzeigt (0-1440).",
+              "guard_entity": "Entität, deren truthy-Zustand Wächter-/Leerraum-Modus bedeutet."
             }
           },
-          "climate": {
-            "name": "Klima und Tag/Nacht",
-            "description": "Raumklimawerte und Tag/Nacht-Quelle.",
+          "idle": {
+            "name": "Infobereich · City und Berge",
+            "description": "Im Meeting bleibt das Türschild sichtbar. Tageslicht nutzt die Sonne aus Wetter und Ereignisse. Fenster und Katze nutzen den Verlauf der ausgewählten Sensoren.",
             "data": {
-              "temperature_entity": "Temperatur-Entität",
-              "cold_temperature_entity": "Kalt-Temperatur-Entität",
-              "humidity_entity": "Luftfeuchte-Entität",
+              "idle_widget": "Anzeige ohne Meeting",
+              "idle_slides": "Slideshow · Widgets",
+              "slide_seconds": "Sekunden pro Widget",
+              "print_status_entity": "Druckstatus",
+              "window_entity": "Fensterkontakt",
+              "print_progress_entity": "Druckfortschritt (%)",
+              "print_end_entity": "Druckende (Zeitstempel)",
+              "waste_entity": "Abfallkalender oder Datumssensor",
+              "hall_cat_entity": "Katze im Flur (Belegung, Anzahl oder Zeitstempel)",
+              "battery_soc_entity": "Akkustand gesamt (%)",
+              "solar_power_entity": "Solarleistung (W oder kW)",
+              "home_power_entity": "Stromverbrauch (W oder kW)",
+              "solar_remaining_entity": "Prognose Resttag (Wh oder kWh)",
+              "solar_tomorrow_entity": "Prognose morgen (Wh oder kWh)",
+              "solar_peak_entity": "Spitze morgen (Zeitstempel)",
+              "office_presence_entity": "Büroanwesenheit",
+              "headphones_entity": "Kopfhörer",
+              "pc_power_entity": "PC-Leistung (W oder kW)",
+              "rack_power_entity": "Serverschrank (W oder kW)",
+              "ups_runtime_entity": "USV-Restlaufzeit (s oder min)",
+              "ups_charge_entity": "USV-Ladung (%)",
+              "ups_load_entity": "USV-Last (%)"
+            },
+            "data_description": {
+              "idle_widget": "Die bisherige Anzeige bleibt bei der Ersteinrichtung aktiv.",
+              "idle_slides": "Oben Slideshow wählen. Die Reihenfolge der Auswahl bestimmt die Endlosschleife.",
+              "slide_seconds": "5 bis 3600 Sekunden. Vorgabe 60 Sekunden.",
+              "print_status_entity": "Für die Slideshow erforderlich, wenn 3D-Druck ausgewählt ist. Nur aktive Drucke werden angezeigt.",
+              "window_entity": "Öffnungskontakt des Bürofensters. Der Verlauf liefert die letzte Lüftungsdauer.",
+              "print_progress_entity": "Fortschritt des Druckauftrags von 0 bis 100.",
+              "print_end_entity": "Endzeit desselben Druckauftrags als Zeitstempel.",
+              "waste_entity": "Datum und Abfallart aus dem Abfallsensor oder dem nächsten Kalendertermin.",
+              "hall_cat_entity": "Katzenerkennung der Flurkamera. Der Verlauf liefert den letzten Zeitpunkt.",
+              "battery_soc_entity": "Quelle für Solar & Speicher.",
+              "solar_power_entity": "Quelle für Solar & Speicher.",
+              "home_power_entity": "Quelle für Solar & Speicher.",
+              "solar_remaining_entity": "Quelle für Solarprognose.",
+              "solar_tomorrow_entity": "Quelle für Solarprognose.",
+              "solar_peak_entity": "Quelle für Solarprognose.",
+              "office_presence_entity": "Quelle für Anwesenheit & Kopfhörer.",
+              "headphones_entity": "Quelle für Anwesenheit & Kopfhörer.",
+              "pc_power_entity": "Quelle für Homelab & Arbeitsplatz.",
+              "rack_power_entity": "Quelle für Homelab & Arbeitsplatz.",
+              "ups_runtime_entity": "Quelle für USV & Ausfallsicherheit.",
+              "ups_charge_entity": "Quelle für USV & Ausfallsicherheit.",
+              "ups_load_entity": "Quelle für USV & Ausfallsicherheit."
+            }
+          },
+          "weather": {
+            "name": "Wetter und Ereignisse",
+            "description": "Wetterzustand, Tag und Nacht, Temperaturgrenzen und weitere Auslöser.",
+            "data": {
+              "cold_temperature_entity": "Temperatur für Kältewarnung",
               "sun_entity": "Sonnen-Entität",
               "cold_threshold": "Kalt-Schwelle",
               "hot_threshold": "Heiß-Schwelle",
               "cold_entity": "Kälte-Signal",
-              "hot_entity": "Hitze-Signal"
-            },
-            "data_description": {
-              "temperature_entity": "Raumtemperatursensor in °C für Anzeige und Heiß-Signal.",
-              "cold_temperature_entity": "Optionaler Temperatursensor für die Kalt-Stimmung; leer = Raumtemperatur-Entität.",
-              "humidity_entity": "Raumluftfeuchtesensor in %.",
-              "sun_entity": "Sonnen-Entität (above_horizon zeigt Tagdarstellung; Standard sun.sun).",
-              "cold_threshold": "Temperaturen unter diesem Wert (°C) lösen die Kalt-Stimmung aus.",
-              "hot_threshold": "Temperaturen ab diesem Wert (°C) aktivieren das Heiß-Signal.",
-              "cold_entity": "Ein zum Frieren. Ersetzt den Grenzwert.",
-              "hot_entity": "Ein für den Ventilator. Ersetzt den Grenzwert."
-            }
-          },
-          "events": {
-            "name": "Netzwerk und Außenereignisse",
-            "description": "Optionale WAN-Geschwindigkeit, Regen- und Paket-Entitäten.",
-            "data": {
-              "wan_down_entity": "WAN-Download-Entität",
-              "wan_up_entity": "WAN-Upload-Entität",
-              "internet_entity": "Internetverbindung",
+              "hot_entity": "Hitze-Signal",
               "holiday_entity": "Feiertagskalender oder Sensor",
+              "room_theme": "Display-Design",
+              "room_weather_entity": "Wetter vor dem Fenster",
+              "weather_warning_entity": "Wetterwarnstufe",
+              "pollen_entity": "Pollenflug",
               "rain_entity": "Wetter oder Regensensor",
               "parcel_entity": "Paket-Entität"
             },
             "data_description": {
-              "wan_down_entity": "Download-Geschwindigkeitssensor (Mbit/s).",
-              "wan_up_entity": "Upload-Geschwindigkeitssensor (Mbit/s).",
-              "internet_entity": "Optionaler Verbindungssensor. Aus bedeutet offline. Unbekannte Werte lösen keinen Alarm aus.",
+              "cold_temperature_entity": "Optionaler Temperatursensor für die Kältewarnung; leer = Raumtemperatur-Entität.",
+              "sun_entity": "Sonnen-Entität (above_horizon zeigt Tagdarstellung; Standard sun.sun).",
+              "cold_threshold": "Temperaturen unter diesem Wert (°C) lösen die Kalt-Stimmung aus.",
+              "hot_threshold": "Temperaturen ab diesem Wert (°C) aktivieren das Heiß-Signal.",
+              "cold_entity": "Ein zum Frieren. Ersetzt den Grenzwert.",
+              "hot_entity": "Ein für den Ventilator. Ersetzt den Grenzwert.",
               "holiday_entity": "Aktiver Kalendereintrag oder Sensorwert, z. B. Ostern, Diwali oder Ramadan. Aktiviert auch Weihnachtsmützen vom 07.–29.12. und Partyhüte vom 30.12.–02.01. bei Katzen ohne Kopfbedeckung. Leer lassen zum Deaktivieren.",
+              "room_theme": "Wähle die Anzeige. Fenster und Wetteranzeige folgen der Wetterquelle und Ortszeit in Home Assistant. Smart Door Sign zeigt den Meeting-Status besonders groß.",
+              "room_weather_entity": "Optional. Wähle eine lokale Wetterentität. Ohne Auswahl übernimmt das Fenster den Wetter- oder Regensensor.",
+              "weather_warning_entity": "Optionaler Sensor oder Helfer. 0 = aus, 1 = Vorwarnung, 2 = Unwetter, 3 oder 4 = Extremwetter. Keine Anzahl von Warnungen verwenden.",
+              "pollen_entity": "Optionaler Sensor für die Pollenbelastung von 0 bis 3, auch in halben Stufen, oder gering, mittel, hoch. Keine Pollenzahl pro m³ wählen.",
               "rain_entity": "Wetter-Entität, Sensor für Wetterzustände oder binärer Regensensor. Die Katze zeigt gelegentlich passende Kleidung.",
               "parcel_entity": "Entität, deren truthy-Zustand ein angekommenes Paket bedeutet."
             }
           },
-          "stocks": {
-            "name": "Aktiengewinne",
-            "description": "Optionale feste Aktienplätze im Panel: 0 World IT, 1 Realty Income, 2 S&P 500, 3 NVIDIA.",
+          "coffee": {
+            "name": "Kaffeemaschine",
+            "description": "Getränkesensor oder Programm und Auslöser auswählen.",
             "data": {
+              "coffee_entity": "Kaffee-fertig-Entität",
+              "coffee_trigger_state": "Kaffee-Auslösezustand",
+              "coffee_window_minutes": "Kaffee-Zeitfenster",
+              "coffee_program_entity": "Kaffee-Programm-Entität",
+              "coffee_espresso_states": "Espresso-Programmzustände",
+              "coffee_latte_states": "Programme für Milchgetränke",
+              "coffee_coffee_states": "Kaffee-Programmzustände",
+              "coffee_kind_entity": "Aktuelles Getränk"
+            },
+            "data_description": {
+              "coffee_entity": "Entität, die beim fertigen Kaffee in den Auslösezustand wechselt (z. B. ein Fertig-Binärsensor).",
+              "coffee_trigger_state": "Kommagetrennte Zustände für fertigen Kaffee (Groß/klein egal, Standard on). Programmnamen werden nicht gefiltert.",
+              "coffee_window_minutes": "Minuten, die das Kaffeetassen-Signal nach einem Kaffee aktiv bleibt (1-1440, Standard 10).",
+              "coffee_program_entity": "Optionaler Sensor mit dem aktiven Kaffeeprogramm (z. B. sensor.kaffeevollautomat_aktives_programm). Der zuletzt erkannte Typ bleibt bis zum Fertig-Ereignis gemerkt.",
+              "coffee_espresso_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für Espresso (Standard Espresso).",
+              "coffee_latte_states": "Programmnamen für Getränke mit Milchbart nach dem ersten Schluck, durch Kommas getrennt.",
+              "coffee_coffee_states": "Kommagetrennte, groß/klein-unabhängige Programmzustände für normalen Kaffee (Standard Coffee, Kaffee).",
+              "coffee_kind_entity": "coffee, espresso, latte_macchiato oder off. Ersetzt Programm und Timer."
+            }
+          },
+          "stocks": {
+            "name": "Börse",
+            "description": "Kurs und prozentuale Änderung aus Home Assistant.",
+            "data": {
+              "stock_gain_threshold": "Feiern bei Gewinn über",
+              "stock_loss_threshold": "Traurig ab Verlust",
               "stock_0_entity": "Aktienplatz 0 Entität",
               "stock_1_entity": "Aktienplatz 1 Entität",
               "stock_2_entity": "Aktienplatz 2 Entität",
@@ -183,30 +267,60 @@
               "stock_change_entity": "Gewählte Änderung"
             },
             "data_description": {
+              "stock_gain_threshold": "Die Katze feiert nur bei einem höheren Tagesgewinn. Größere Kursbewegungen werden öfter ausgewählt.",
+              "stock_loss_threshold": "Verlust als positive Zahl eingeben. Bei 1,5 % ist die Katze ab −1,5 % traurig.",
               "stock_0_entity": "Sensor für Platz 0 (World IT) mit Attributen change_pct, traded_today und currency.",
               "stock_1_entity": "Sensor für Platz 1 (Realty Income).",
               "stock_2_entity": "Sensor für Platz 2 (S&P 500).",
               "stock_3_entity": "Sensor für Platz 3 (NVIDIA).",
-              "stock_slot_entity": "Platz 0–3 oder off. Ersetzt die vier Rohdatenquellen.",
+              "stock_slot_entity": "Optionaler Platz 0–3 oder off. Für die gewichtete Zufallsauswahl leer lassen.",
               "stock_price_entity": "Kurs in EUR.",
               "stock_change_entity": "Prozentpunkte, z. B. 1,5."
             }
           },
           "advanced": {
-            "name": "Erweitert",
-            "description": "Heartbeat- und Sendeintervall. Zustandsänderungen senden sofort, unabhängig von diesem Intervall.",
+            "name": "Aktualisierung und Anzeigedauer",
+            "description": "Änderungen werden unabhängig vom Intervall sofort übertragen.",
             "data": {
+              "bonus_seconds": "Mindestdauer für Zufallsanimationen",
               "push_interval": "Sendeintervall"
             },
             "data_description": {
+              "bonus_seconds": "Sekunden pro Wetter-, Feiertags- oder anderer Zufallsanimation (1–900, Standard 60). Meetings und Warnungen haben Vorrang.",
               "push_interval": "Periodischer Heartbeat in Sekunden (2-300)."
+            }
+          },
+          "sources": {
+            "name": "Wetteranzeige und eigene Widget-Quellen",
+            "description": "Hier erscheinen aktive Widgets mit eigener Quelle. Für Wetter eine Wetterentität oder einen Temperatursensor wählen.",
+            "data": {
+              "source_0": "Oben links",
+              "source_1": "Oben Mitte",
+              "source_2": "Oben rechts",
+              "source_3": "Mitte links",
+              "source_4": "Mitte rechts",
+              "source_5": "Unten links · 1",
+              "source_6": "Unten links · 2",
+              "source_7": "Unten rechts · 1",
+              "source_8": "Unten rechts · 2"
+            },
+            "data_description": {
+              "source_0": "Quelle für diesen Anzeigebereich.",
+              "source_1": "Quelle für diesen Anzeigebereich.",
+              "source_2": "Quelle für diesen Anzeigebereich.",
+              "source_3": "Quelle für diesen Anzeigebereich.",
+              "source_4": "Quelle für diesen Anzeigebereich.",
+              "source_5": "Bei Messwerten leer lassen, um die Standardquelle zu nutzen.",
+              "source_6": "Bei Messwerten leer lassen, um die Standardquelle zu nutzen.",
+              "source_7": "Bei Messwerten leer lassen, um die Standardquelle zu nutzen.",
+              "source_8": "Bei Messwerten leer lassen, um die Standardquelle zu nutzen."
             }
           }
         }
       },
       "ai": {
         "title": "AI-Standards für Reaktionen",
-        "description": "Optionaler OpenAI-kompatibler Chat-Completions-Endpunkt für esp_cat.react_ai. Regeln und direkte Reaktionen funktionieren ohne AI.",
+        "description": "Optionaler OpenAI-kompatibler Chat-Completions-Endpunkt für esp_cat.react. Regeln und direkte Reaktionen funktionieren ohne AI.",
         "data": {
           "ai_base_url": "AI-Basis-URL",
           "ai_model": "AI-Modell",
@@ -363,9 +477,7 @@
       "delete_rule": {
         "title": "Reaktionsregel löschen",
         "description": "Wähle eine Regel zum Entfernen aus dem Entwurf. Speichern & schließen übernimmt das Löschen.",
-        "data": {
-          "rule_id": "Regel"
-        }
+        "data": {"rule_id": "Regel"}
       },
       "widgets": {
         "title": "Sieben feste Bereiche",
@@ -383,7 +495,7 @@
       },
       "widget_edit": {
         "title": "Widget · {position}",
-        "description": "Empfehlung für Bereich {slot} · {default_type}. Mit sensor Zahlen anzeigen, mit entity_state beliebige Zustände. Unten lässt sich ein zweiter Messwert ergänzen. Meetings und Türvideo haben Vorrang.",
+        "description": "Wetter nutzt eine Außentemperatur und den Ortsnamen. Für die unteren Messwerte hat eine hier gewählte Quelle Vorrang. Leer lassen, um die Zuordnung unter „Sensoren“ zu verwenden.",
         "data": {
           "enabled": "Aktiviert",
           "type": "Widget-Typ",
@@ -420,6 +532,8 @@
     },
     "error": {
       "invalid_replay": "Gib den Frigate-Kameranamen, die Zone und ein MQTT-Thema ohne Platzhalter ein.",
+      "slides_required": "Wähle mindestens ein Widget für die Slideshow.",
+      "idle_source_required": "Bitte die Sensoren für den gewählten Infobereich zuordnen. Für 3D-Druck sind Fortschritt, Endzeit und im Wechsel auch der Druckstatus erforderlich.",
       "invalid_entity": "Gib eine gültige Home-Assistant-Entitäts-ID wie sensor.raumtemperatur ein oder lasse das Feld leer.",
       "invalid_trigger": "Gib mindestens einen Kaffee-Auslösezustand ein.",
       "invalid_bonus_seconds": "Wähle 1 bis 900 Sekunden.",
@@ -467,116 +581,77 @@
   },
   "entity": {
     "binary_sensor": {
-      "connected": {
-        "name": "Verbunden"
-      },
-      "meeting": {
-        "name": "Meetingmodus"
-      },
-      "widgets": {
-        "name": "Widget-Unterstützung"
-      }
+      "connected": {"name": "Verbunden"},
+      "meeting": {"name": "Meetingmodus"},
+      "widgets": {"name": "Widget-Unterstützung"}
     },
     "sensor": {
-      "last_action": {
-        "name": "Letzte Interaktion"
-      },
-      "protocol": {
-        "name": "Reaktionsprotokoll"
-      }
+      "last_action": {"name": "Letzte Interaktion"},
+      "protocol": {"name": "Reaktionsprotokoll"}
     },
     "button": {
-      "wave": {
-        "name": "Winken"
-      },
-      "eat": {
-        "name": "Füttern"
-      },
-      "purr": {
-        "name": "Schnurren"
-      },
-      "dance": {
-        "name": "Tanzen"
-      }
+      "wave": {"name": "Winken"},
+      "eat": {"name": "Füttern"},
+      "purr": {"name": "Schnurren"},
+      "dance": {"name": "Tanzen"}
     },
     "number": {
-      "push_interval": {
-        "name": "Aktualisierungsintervall"
-      },
-      "energy": {
-        "name": "Energie"
-      },
-      "hunger": {
-        "name": "Hunger"
-      },
-      "happiness": {
-        "name": "Zufriedenheit"
-      },
-      "curiosity": {
-        "name": "Neugier"
-      },
-      "fatigue": {
-        "name": "Müdigkeit"
-      },
-      "boredom": {
-        "name": "Langeweile"
-      },
-      "social_engagement": {
-        "name": "Kontaktfreude"
-      }
+      "push_interval": {"name": "Aktualisierungsintervall"},
+      "energy": {"name": "Energie"},
+      "hunger": {"name": "Hunger"},
+      "happiness": {"name": "Zufriedenheit"},
+      "curiosity": {"name": "Neugier"},
+      "fatigue": {"name": "Müdigkeit"},
+      "boredom": {"name": "Langeweile"},
+      "social_engagement": {"name": "Kontaktfreude"},
+      "door_delay_minutes": {"name": "Tür offen · Wartezeit"},
+      "bonus_seconds": {"name": "Animationsdauer"}
     }
   },
   "exceptions": {
-    "not_loaded": {
-      "message": "Kein ESP-Cat-Panel-Eintrag ist geladen."
-    },
-    "multiple_entries": {
-      "message": "Mehrere ESP-Cat-Panel-Einträge vorhanden; gib entry_id an."
-    },
-    "unknown_entry": {
-      "message": "Der gewählte ESP-Cat-Panel-Eintrag wurde nicht gefunden."
-    },
-    "panel_auth_failed": {
-      "message": "Das ESP-Cat-Panel unter {host} hat Schlüssel oder HA-Quelladresse abgelehnt."
-    },
-    "panel_unreachable": {
-      "message": "Das ESP-Cat-Panel unter {host} ist nicht erreichbar."
-    },
-    "panel_bad_response": {
-      "message": "Das ESP-Cat-Panel unter {host} hat unerwartet geantwortet."
-    },
-    "invalid_reaction": {
-      "message": "Ungültige Reaktion: {error}"
-    },
-    "ai_not_configured": {
-      "message": "Kein AI-Endpunkt konfiguriert. Setze AI-Basis-URL und Modell in den ESP-Cat-Optionen oder übergib base_url und model an die Aktion."
-    },
-    "ai_invalid_base_url": {
-      "message": "Die AI-Basis-URL ist ungültig; verwende HTTPS oder einen lokalen/LAN-HTTP-Endpunkt ohne Zugangsdaten."
-    },
-    "ai_request_failed": {
-      "message": "Der AI-Endpunkt unter {base_url} ist fehlgeschlagen: {error}"
-    },
-    "ai_invalid_json": {
-      "message": "Die AI-Antwort enthielt kein gültiges JSON-Objekt: {error}"
-    },
-    "ai_bad_response": {
-      "message": "Der AI-Endpunkt hat unerwartet geantwortet: {error}"
-    },
-    "ai_invalid_reaction": {
-      "message": "Die AI hat eine Reaktion geliefert, die nicht zum Schema passt: {error}"
-    },
-    "debug_disabled": {
-      "message": "Der schreibgeschützte Debug-Endpunkt des ESP Cat Panels unter {host} ist deaktiviert oder nicht verfügbar. Der Debug-Modus ist standardmäßig zur Kompilierzeit aus und erfordert einen Entwicklungs-Build."
-    },
-    "invalid_debug_section": {
-      "message": "Wähle einen gültigen Debug-Bereich: identity, runtime, display, reactions, network oder all."
-    },
-    "reaction_suppressed": {
-      "message": "Reaktion unterdrückt ({reason})."
-    }
+    "inbox_full": {"message": "Der Posteingang ist voll. Bitte zuerst eine Nachricht am Display bestätigen oder den Ablauf abwarten."},
+    "not_loaded": {"message": "Kein ESP-Cat-Panel-Eintrag ist geladen."},
+    "multiple_entries": {"message": "Mehrere ESP-Cat-Panel-Einträge vorhanden; gib entry_id an."},
+    "unknown_entry": {"message": "Der gewählte ESP-Cat-Panel-Eintrag wurde nicht gefunden."},
+    "panel_auth_failed": {"message": "Das ESP-Cat-Panel unter {host} hat Schlüssel oder HA-Quelladresse abgelehnt."},
+    "panel_unreachable": {"message": "Das ESP-Cat-Panel unter {host} ist nicht erreichbar."},
+    "panel_bad_response": {"message": "Das ESP-Cat-Panel unter {host} hat unerwartet geantwortet."},
+    "ai_context_too_large": {"message": "KI-Eingabe und Kontext überschreiten das Limit von 6000 Zeichen einschließlich JSON."},
+    "reaction_mode": {"message": "Nutze für KI-Aufrufe input, context oder entities statt manueller Animationsfelder. KI-Optionen erfordern eine KI-Eingabe."},
+    "invalid_reaction": {"message": "Ungültige Reaktion: {error}"},
+    "ai_not_configured": {"message": "Kein AI-Endpunkt konfiguriert. Setze AI-Basis-URL und Modell in den ESP-Cat-Optionen oder übergib base_url und model an die Aktion."},
+    "ai_invalid_base_url": {"message": "Die AI-Basis-URL ist ungültig; verwende HTTPS oder einen lokalen/LAN-HTTP-Endpunkt ohne Zugangsdaten."},
+    "ai_request_failed": {"message": "Der AI-Endpunkt unter {base_url} ist fehlgeschlagen: {error}"},
+    "ai_invalid_json": {"message": "Die AI-Antwort enthielt kein gültiges JSON-Objekt: {error}"},
+    "ai_bad_response": {"message": "Der AI-Endpunkt hat unerwartet geantwortet: {error}"},
+    "ai_invalid_reaction": {"message": "Die AI hat eine Reaktion geliefert, die nicht zum Schema passt: {error}"},
+    "debug_disabled": {"message": "Der schreibgeschützte Debug-Endpunkt des ESP Cat Panels unter {host} ist deaktiviert oder nicht verfügbar. Der Debug-Modus ist standardmäßig zur Kompilierzeit aus und erfordert einen Entwicklungs-Build."},
+    "invalid_debug_section": {"message": "Wähle einen gültigen Debug-Bereich: identity, runtime, display, reactions, network oder all."},
+    "reaction_suppressed": {"message": "Reaktion unterdrückt ({reason})."}
   },
   "services": {
+    "notify": {
+      "name": "Nachricht anzeigen",
+      "description": "Eine Nachricht in Home Assistant zur Anzeige als Sprechblase vormerken.",
+      "fields": {
+        "entry_id": {
+          "name": "Anzeige",
+          "description": "Bei mehreren Anzeigen das Ziel auswählen."
+        },
+        "message": {
+          "name": "Nachricht",
+          "description": "1–150 Zeichen. Erlaubt sind druckbare ASCII-Zeichen sowie äöüÄÖÜß°€."
+        },
+        "duration_seconds": {
+          "name": "Anzeigedauer",
+          "description": "Sichtbare Zeit in Sekunden. Während eines Meetings pausiert die Anzeige."
+        },
+        "require_ack": {
+          "name": "Bestätigung erforderlich",
+          "description": "Die Nachricht bleibt nach Ablauf der Zeit bis zur Bestätigung per Touch über das rote Symbol erreichbar."
+        }
+      }
+    },
     "fetch_logs": {
       "name": "Panel-Protokolle abrufen",
       "description": "Ruft aktuelle OTLP-JSON-Protokolle vom ESP-Cat-Panel mit dem gespeicherten Schlüssel ab.",
@@ -593,11 +668,15 @@
     },
     "react": {
       "name": "Katzenreaktion senden",
-      "description": "Validiert eine strukturierte Katzenreaktion und sendet sie direkt an das Panel.",
+      "description": "Eine Reaktion direkt senden oder per KI-Eingabe erzeugen. Beide Wege getrennt verwenden.",
       "fields": {
         "entry_id": {
           "name": "Eintrag",
           "description": "Optionaler Panel-Eintrag, wenn mehrere konfiguriert sind."
+        },
+        "input": {
+          "name": "KI-Eingabe",
+          "description": "Freitext oder Ereignis als YAML-Objekt. Erfordert Administratorrechte."
         },
         "reaction": {
           "name": "Reaktion",
@@ -662,16 +741,6 @@
         "preview": {
           "name": "Nur Vorschau",
           "description": "Die erzeugte Reaktion validieren und zurückgeben, ohne sie an das Panel zu senden."
-        }
-      }
-    },
-    "react_ai": {
-      "name": "Katzenreaktion mit AI erzeugen und senden",
-      "description": "Sammelt Home-Assistant-Kontext, fragt eine OpenAI-kompatible AI nach einer strukturierten Reaktion und sendet sie an das Panel.",
-      "fields": {
-        "entry_id": {
-          "name": "Eintrag",
-          "description": "Optionaler Panel-Eintrag, wenn mehrere konfiguriert sind."
         },
         "entities": {
           "name": "Zusätzliche Entitäten",
@@ -692,14 +761,6 @@
         "api_key": {
           "name": "API-Schlüssel-Überschreibung",
           "description": "Gespeicherte Schlüssel gelten nur für die konfigurierte URL. Pro Aufruf übergebene Schlüssel können in HA-Traces erscheinen."
-        },
-        "input": {
-          "name": "Eingabe",
-          "description": "Optionaler beliebiger Text oder strukturiertes Ereignis für den Animationsdirektor; nicht vertrauenswürdig und wird nie ausgeführt."
-        },
-        "preview": {
-          "name": "Nur Vorschau",
-          "description": "Animation erzeugen und validieren, ohne sie an das Panel zu senden."
         },
         "fallback": {
           "name": "Deterministischer Fallback",
@@ -761,6 +822,51 @@
           "name": "Eintrag",
           "description": "Optionaler Panel-Konfigurationseintrag bei mehreren Einträgen."
         }
+      }
+    }
+  },
+  "selector": {
+    "idle_widget": {
+      "options": {
+        "slideshow": "Slideshow",
+        "default": "Bisherige Anzeige",
+        "window": "Lüftungsassistent",
+        "printer": "3D-Druck",
+        "waste": "Nächste Abholung",
+        "daylight": "Tageslicht",
+        "cat": "Katze im Flur",
+        "solar": "Solar & Speicher",
+        "forecast": "Solarprognose",
+        "office_status": "Anwesenheit & Kopfhörer",
+        "office_time": "Bürozeit heute",
+        "workstation": "Homelab & Arbeitsplatz",
+        "ups": "USV & Ausfallsicherheit",
+        "climate_trend": "Raumklima-Verlauf"
+      }
+    },
+    "room_theme": {
+      "options": {
+        "classic": "Klassik",
+        "berlin": "City (Berlin)",
+        "mountains": "Berge",
+        "retreat": "Mountain Retreat",
+        "office": "Pixel Office",
+        "sign": "Smart Door Sign"
+      }
+    },
+    "widget_type": {
+      "options": {
+        "clock": "Uhr und Datum",
+        "calendar": "Kalender",
+        "room_status": "Raumstatus",
+        "pet": "Katze",
+        "meeting": "Meeting",
+        "sensor": "Messwert",
+        "weather": "Wetter",
+        "wifi_rssi": "WLAN-Signal",
+        "entity_state": "Entitätszustand",
+        "climate": "Raumklima",
+        "internet": "Internet"
       }
     }
   }

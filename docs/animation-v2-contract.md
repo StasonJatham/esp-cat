@@ -4,7 +4,7 @@
 
 - Firmware is strictly Rust-only (`make fw-rust-only`); no Python/runtime JSON/allocation in firmware animation or rendering.
 - Meeting mode is exclusive: no reaction, touch, bonus, seasonal event, AI, or offline transition may override `Meeting`.
-- Character identity: fluffy orange pixel cat with consistent silhouette/proportions; no runtime-generated unbounded sprites.
+- Character identity: Paul, a fluffy orange pixel cat with consistent silhouette/proportions; no runtime-generated unbounded sprites.
 - Layer composition must remain bounded: compressed flash-resident assets/layers, no full-screen framebuffer, no heap in render/animation paths.
 - Continue supporting v1 `/react/...` (10 segments, `204` compatibility) and simple `happy`/`dance` behavior.
 - JSON is interpreted only at build time (`build.rs`) or HA/dev time. No JSON parser on ESP runtime.
@@ -20,7 +20,7 @@ Animation definition requirements: compact bounded tracks with parallel (`tracks
 - `GET /v2/caps` (HA source IP + `X-Panel-Key`) returns the capability registry generated from the actual compiled firmware registry: schema version, animation names, character tokens/layers, max text length, max tracks/steps, max duration, feature flags, and `no_reaction`. Response is bounded static JSON (no runtime allocation).
 - `POST /v2/react/<animation>/<intensity>/<duration_ms>/<speed_pct>/<text>` with `X-Panel-Key`; fixed five segments. `animation` is a registry token or `no_reaction`; `intensity` `0..100`; `duration_ms` `0` = registry default, nonzero clamps `100..600000`; `speed_pct` `25..200`; `text` is `-` or bounded URL-safe ASCII (`A-Za-z0-9_.-`, max 24 chars, `_` maps to space). No slashes/percent/control characters.
 - Application response is JSON with explicit acknowledgement separation:
-  `{"received":true,"accepted":true,"played":true,"reason":"started","animation":"<token>","version":2}` (HTTP 200) when the main loop accepted and rendered the reaction.
+  `{"received":true,"accepted":true,"played":true,"reason":"started","animation":"<token>","version":2}` (HTTP 200) when the main loop accepted and rendered the reaction. HTTP 200 with `accepted:true, played:false, reason:"suppressed"` means the first frame was hidden or unchanged. The acknowledgement describes that frame only. A queued request expires after 700 ms and cannot start after its deadline.
   Rejections are HTTP 409 with `{"received":true,"accepted":false,"played":false,"reason":"meeting|offline|cooldown|priority|touch|unknown_animation|unsupported_schema|unsupported_feature|timeout"}`. Malformed path = HTTP 400; auth/peer = 403. Transport receipt is proven by any HTTP response; `accepted`/`played` are application-level only. `no_reaction` returns HTTP 200 with `accepted:false, played:false, reason:"no_reaction"`.
 - Firmware v2 receiver must wait briefly for the main-loop acknowledgement instead of replying 204 before knowing acceptance. v1 `/react/...` keeps 204 transport compatibility.
 - Duration mismatch fix: when `duration_ms=0`, firmware resolves the registry default; HA capability negotiation/contract must use the same default duration for its priority window (or use explicit duration) rather than hardcoded 3000 ms when registry data is available.
@@ -37,7 +37,7 @@ HA uses `ai.py`, `ai_protocol.py`, `reaction.py`, and coordinator scheduling; op
 
 Three authoritative concepts, versioned and shared as machine-readable JSON:
 
-1. `esp-cat-display/cat/character.v2.json` — permanent character identity (fluffy orange cat), available visual components, attachment points, layer order/occlusion, capabilities, defaults and hard limits.
+1. `esp-cat-display/cat/character.v2.json` — permanent character identity (Paul, the orange tabby), available visual components, attachment points, layer order/occlusion, capabilities, defaults and hard limits.
 2. `esp-cat-display/cat/animations.v2.json` — reusable animation definitions/primitives/motions, timelines/tracks, transitions, expressions, compatibility rules and named aliases (e.g. `happy`, `dance`).
 3. Runtime animation state — the declarative JSON object constructed by Home Assistant (or LLM via validated HA) describing current emotion/action/look/face/tracks/bubble/effects/transition for one reaction.
 
@@ -78,3 +78,60 @@ Tokens are safe lowercase ASCII `[a-z0-9_.-]+` (no delimiters); `-` means empty/
 ## Connection state
 
 Firmware 0.9.4 advertises `internet_status`. Only when negotiated, the optional `!` prefix in the dashboard signals segment reports an explicit WAN outage. It comes before the optional seasonal Z prefix. A fresh update without the outage prefix clears it. Wi-Fi or IP loss and the existing HA heartbeat timeout also select the disconnected cat locally. The previous widget layout survives a link loss. Only an Internet widget displays the connection warning. A meeting retains priority until HA clears it. Speed measurements and RSSI do not determine WAN status.
+
+## Room backgrounds
+
+When the panel advertises `rooms_v1`, Home Assistant can select the Berlin room by adding three ASCII characters at the start of the dashboard signals segment, before the optional `!` and `Z`. The first character is `@`, followed by the local phase (`0` morning, `1` noon, `2` afternoon, `3` evening, `4` night) and current weather (`S` clear, `P` partly cloudy, `C` cloudy, `R` rain, `N` snow, `F` fog, `L` lightning, `W` wind, `T` unknown). With weather_fx_v1, M means sleet, H hail, D downpour, B dry lightning, V overcast wind and E exceptional conditions. Optional ~1 advisory, ~2 severe or ~3 extreme follows the code before any flags (e.g. @2R~3). E uses a stylized storm scene. Optional .1, .2 or .3 after the weather and any warning sets pollen intensity, for example @2S.3.
+
+For example, `@4R!Zr` adds a rainy night backdrop to the existing `!Zr` signals. Animated weather advances in the selected room. Storm warnings take precedence over pollen, and meetings keep their own pose. Omitting the room prefix selects Classic. An invalid prefix rejects the update.
+
+The display theme selector keeps the values `classic` and `berlin` (City). With both `rooms_v1` and `mountains_v1`, `mountains` uses `@M` followed by the same phase and weather codes. For example, `@M4N` selects snowy mountains at night. With `weather_fx_v1`, `@M1S.3` adds heavy pollen at noon and `@M4R~3` adds an extreme warning at night. Unsupported themes fall back to Classic without overwriting the selection.
+
+With `rooms_v1` and `layouts_v1`, Mountain Retreat (`retreat`, `@P`), Pixel Office (`office`, `@O`) and Smart Door Sign (`sign`, `@D`) share the same local phase, weather entity, warning and pollen inputs. For example, `@P3R` shows evening rain in the panorama. The landscape never selects a location. The door sign uses a weather header and reserves its lower strip for meeting details. Window layouts keep the climate and network footer. Camera and replay move to the left except in Pixel Office, where they replace the calendar on the right. Meetings always block video.
+
+## Daily stock reactions
+
+HA rounds daily changes to hundredths before applying thresholds and weights eligible symbols by absolute change. The mood field carries `q{slot}-{cents}-{tenths}` for gains, `l{slot}-{cents}-{tenths}` for losses (unsigned magnitudes), or `n` for no quote. Panels advertising `quote_pct_v2` receive uppercase `Q` and `L` with 1–99999 hundredths instead of tenths. Panels without a label show a generic title. Meeting priority is unchanged.
+
+With `quote_label_v1`, the mood can end in `~NAME~SYMBOL`. HA sends at most 19 ASCII bytes after the first tilde. It normalizes up to 255 source characters to uppercase Latin text, uses underscores for spaces and `!` for a single pixel ellipsis and keeps the ticker (up to 12 characters) on each page. Pages advance with HA time every five seconds or at the configured push interval if longer. Legacy firmware receives the slot format alone.
+
+### Lunch menu
+
+The display selects a dish from the local calendar date for the automatic
+12:00–12:30 lunch window. The choice is stable across frame updates and reboots.
+For explicit requests, send this object as the `reaction` field of `esp_cat.react`:
+
+```json
+{"version":2,"action":"eat","look":{"mouth_item":"pizza"},"duration_ms":6500}
+```
+
+The negotiated menu includes `pizza`, `grilled_fish`, `sushi`, `taco`,
+`spaghetti`, `ramen`, `burger`, `pancakes`, `fried_eggs` and `cake`.
+To add a dish, register its token in `src/pet/art/dishes.rs` and the item lists
+in `cat/character.v2.json`. Draw the plate in `art/tabby/meals.rs`. For handheld
+food, opt into `held()` and supply the three bite sizes in `bite()`.
+The HA director discovers the tokens when it negotiates panel capabilities.
+
+### Automatic idle scenes
+
+During ordinary work and morning idle time, the ESP32 uses hardware randomness
+to select a compatible action, expression, clothing and props. Small bit masks
+track recently selected actions and styles. The action and outfit stay fixed for one
+scene. Between gestures Paul can switch sides, vary the rhythm, flick an ear,
+change his tail movement or take a quiet look around. Sleep, meals and drinks
+keep their dedicated sequences. HA controls the interval length through `bonus_seconds` (default 60).
+Meals outside scheduled lunch are optional snacks weighted by local hour.
+A nap returns to the daytime routine. Explicit requests, real states and
+meetings take priority. Only Work and Morning admit automatic interludes
+and weather-driven pose replacements. Guard uses its own patrol sequences.
+Weather alerts remain visible as badges during fixed states. Changes in
+weather retire incompatible random clothes immediately. No LLM calls or network requests are needed for a draw.
+
+HA derives outfit eligibility from the configured room weather source, or
+the rain entity when no room weather source is set. This affects the cat alone.
+Precipitation takes precedence. Cold clothing is eligible at 8 °C or below.
+Summer looks require at least 24 °C outside and are excluded in local winter
+(December–February in the north, June–August in the south). The fan also
+requires the configured heat signal or indoor threshold. The weather widget
+and room scenery continue using their original readings. Seasonal hats
+replace random headwear, including during naps and weather interludes.

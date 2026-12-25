@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 
+from .office import OfficeHistory
 from .schema import (
     COFFEE_KIND_COFFEE,
     COFFEE_KINDS,
@@ -33,6 +34,11 @@ class PanelTimers:
         coffee_made_at: float = 0.0,
         coffee_kind: str = COFFEE_KIND_COFFEE,
     ) -> None:
+        self.slide_index = 0
+        self.slide_until = 0.0
+        self.slide_name = ""
+        self.office = OfficeHistory()
+        self.idle_events: dict[str, tuple[str, float, float]] = {}
         self.meeting_start = meeting_start
         self.total_seconds = total_seconds
         self.day = day
@@ -123,6 +129,7 @@ class PanelTimers:
     def to_dict(self) -> dict[str, object]:
         return {
             "version": self.VERSION,
+            "idle_events": dict(self.idle_events),
             "meeting_start": self.meeting_start,
             "total_seconds": self.total_seconds,
             "day": self.day,
@@ -157,7 +164,7 @@ class PanelTimers:
         if coffee_made_at is None or coffee_made_at <= 0:
             coffee_made_at = 0
         coffee_kind = normalize_coffee_kind(data.get("coffee_kind"))
-        return cls(
+        result = cls(
             meeting_start=meeting_start,
             total_seconds=total_seconds,
             day=day,
@@ -165,3 +172,16 @@ class PanelTimers:
             coffee_made_at=coffee_made_at,
             coffee_kind=coffee_kind,
         )
+        events = data.get("idle_events")
+        if isinstance(events, Mapping):
+            for key in ("window", "cat"):
+                event = events.get(key)
+                if (
+                    isinstance(event, (list, tuple))
+                    and len(event) == 3
+                    and isinstance(event[0], str)
+                ):
+                    start, end = parse_float(event[1]), parse_float(event[2])
+                    if start is not None and end is not None and 0 < start <= end:
+                        result.idle_events[key] = (event[0], start, end)
+        return result

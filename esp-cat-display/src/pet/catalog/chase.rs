@@ -4,20 +4,25 @@ pub const SPEC: Clip = Clip {
     play: |_, _| {
         &[
             (0, 420),
-            (1, 220),
-            (2, 180),
-            (3, 300),
-            (2, 210),
-            (1, 220),
+            (1, 190),
+            (2, 150),
+            (3, 110),
+            (4, 140),
+            (5, 170),
+            (2, 150),
+            (1, 180),
             (0, 420),
         ]
     },
+    frames: 6,
     ..BONUS
 };
 pub fn pose(f: usize) -> Pose {
     Pose {
         prop: Prop::Butterfly,
         gaze: 1,
-        ..bob(f)
+        gaze_y: -1,
+        paw_r: f as i32,
+        ..bob([0, 3, 2, 0, 1, 2][f])
     }
 }

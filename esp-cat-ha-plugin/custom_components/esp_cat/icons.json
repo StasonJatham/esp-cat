@@ -16,6 +16,8 @@
       "dance": "mdi:music"
     },
     "number": {
+      "door_delay_minutes": "mdi:door-open",
+      "bonus_seconds": "mdi:timer-sand",
       "push_interval": "mdi:timer-outline",
       "energy": "mdi:lightning-bolt",
       "hunger": "mdi:food",
@@ -27,14 +29,14 @@
     }
   },
   "services": {
+    "notify": {
+      "service": "mdi:message-badge-outline"
+    },
     "fetch_logs": {
       "service": "mdi:file-document-search-outline"
     },
     "react": {
       "service": "mdi:emoticon-happy-outline"
-    },
-    "react_ai": {
-      "service": "mdi:robot-happy-outline"
     },
     "fetch_debug": {
       "service": "mdi:bug-outline"

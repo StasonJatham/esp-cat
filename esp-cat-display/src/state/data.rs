@@ -1,5 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Data {
+    pub idle: Option<Idle>,
+    pub room: Option<Room>,
     pub accessories: [u8; 3],
     pub day: bool,
     pub online: bool,
@@ -19,6 +21,7 @@ pub struct Data {
     pub wan: [[u8; 6]; 2],
     pub holiday_mode: bool,
     pub bonus_seconds: u16,
+    pub weather_tick: u8,
     pub epoch_ms: u64,
     pub widgets: crate::widgets_v2::WidgetProfile,
 }
@@ -27,6 +30,8 @@ pub const MISSING: [u8; 6] = *b" --,- ";
 
 impl Data {
     pub const OFF: Self = Self {
+        idle: None,
+        room: None,
         accessories: [0; 3],
         day: false,
         online: false,
@@ -46,6 +51,7 @@ impl Data {
         wan: [MISSING; 2],
         holiday_mode: false,
         bonus_seconds: 60,
+        weather_tick: 0,
         epoch_ms: 0,
         widgets: crate::widgets_v2::DEFAULT_PROFILE,
     };
@@ -163,7 +169,20 @@ impl Data {
             door: self.mood == Mood::Door,
             guard: self.mood == Mood::Guard,
             cold: self.mood == Mood::Cold,
-            gain: matches!(self.mood, Mood::Gain { .. }),
+            gain: matches!(
+                self.mood,
+                Mood::Quote {
+                    change: [b'+', ..],
+                    ..
+                }
+            ),
+            loss: matches!(
+                self.mood,
+                Mood::Quote {
+                    change: [b'-', ..],
+                    ..
+                }
+            ),
             hour: digit(0) * 10 + digit(1),
             minute: digit(3) * 10 + digit(4),
             signals,
@@ -187,10 +206,11 @@ pub enum Mood {
     Cold,
     Guard,
     Door,
-    Gain {
+    Quote {
         symbol: usize,
+        label: [u8; 19],
         price: [u8; 7],
-        change: [u8; 7],
+        change: [u8; 8],
     },
 }
 
@@ -201,21 +221,36 @@ impl Mood {
             "g" => Self::Guard,
             "d" => Self::Door,
             _ => {
-                let Some(rest) = s.strip_prefix('q') else {
-                    return Self::Normal;
+                let (sign, rest) = match s.as_bytes().first() {
+                    Some(b'q' | b'Q') => (b'+', &s[1..]),
+                    Some(b'l' | b'L') => (b'-', &s[1..]),
+                    _ => return Self::Normal,
                 };
+                let (rest, title) = rest.split_once('~').unwrap_or((rest, ""));
+                let mut label = [0; 19];
+                if title.len() > label.len()
+                    || !title.bytes().all(|c| {
+                        c.is_ascii_uppercase() || c.is_ascii_digit() || b"&.-_~!".contains(&c)
+                    })
+                    || title.matches('~').count() > 1
+                {
+                    return Self::Normal;
+                }
+                label[..title.len()].copy_from_slice(title.as_bytes());
                 let mut parts = rest.split('-');
                 let (Some(id), Some(cents)) = (parts.next(), parts.next()) else {
                     return Self::Normal;
                 };
+                let precise = s.as_bytes()[0].is_ascii_uppercase();
                 let pct = match parts.next() {
                     Some(v) => match v.parse::<u32>() {
-                        Ok(n) if n <= 9999 => n,
+                        Ok(n @ 1..=99999) if precise => n,
+                        Ok(n) if !precise && n <= 9999 => n * 10,
                         _ => return Self::Normal,
                     },
                     None => 0,
                 };
-                if parts.next().is_some() {
+                if parts.next().is_some() || ((precise || sign == b'-') && pct == 0) {
                     return Self::Normal;
                 }
                 let (Ok(symbol), Ok(cents)) = (id.parse::<usize>(), cents.parse::<u32>()) else {
@@ -233,30 +268,29 @@ impl Mood {
                         break;
                     }
                 }
-                let mut change = [b' '; 7];
-                change[0] = b'+';
-                let mut whole = pct / 10;
-                let mut digits = [b'0'; 4];
-                let mut len = 0;
-                if whole == 0 {
-                    len = 1;
+                let mut change = [b' '; 8];
+                change[0] = sign;
+                let mut whole = pct / 100;
+                let i = if whole >= 100 {
+                    4
+                } else if whole >= 10 {
+                    3
                 } else {
-                    while whole > 0 {
-                        digits[len] = b'0' + (whole % 10) as u8;
-                        whole /= 10;
-                        len += 1;
-                    }
+                    2
+                };
+                for digit in change[1..i].iter_mut().rev() {
+                    *digit = b'0' + (whole % 10) as u8;
+                    whole /= 10;
                 }
-                let mut i = 1;
-                for j in (0..len).rev() {
-                    change[i] = digits[j];
-                    i += 1;
-                }
-                change[i] = b',';
-                change[i + 1] = b'0' + (pct % 10) as u8;
-                change[i + 2] = b'%';
-                Self::Gain {
+                change[i..i + 4].copy_from_slice(&[
+                    b',',
+                    b'0' + (pct / 10 % 10) as u8,
+                    b'0' + (pct % 10) as u8,
+                    b'%',
+                ]);
+                Self::Quote {
                     symbol,
+                    label,
                     price,
                     change,
                 }
@@ -282,5 +316,140 @@ fn clock_rollover() {
         assert_eq!(data.epoch_ms, 61000);
         assert_eq!(&data.clock, b"00:00");
         assert_eq!(&data.date, expected);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Theme {
+    City,
+    Mountains,
+    Retreat,
+    Office,
+    Sign,
+}
+impl Theme {
+    pub const fn alpine(self) -> bool {
+        matches!(self, Self::Mountains | Self::Retreat)
+    }
+    pub const fn custom(self) -> bool {
+        matches!(self, Self::Retreat | Self::Office | Self::Sign)
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    pub theme: Theme,
+    pub phase: u8,
+    pub weather: Weather,
+    pub warning: u8,
+    pub pollen: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Weather {
+    Clear = b'S',
+    PartlyCloudy = b'P',
+    Cloudy = b'C',
+    Rain = b'R',
+    Snow = b'N',
+    Fog = b'F',
+    Thunderstorm = b'L',
+    Wind = b'W',
+    Unknown = b'T',
+    Sleet = b'M',
+    Hail = b'H',
+    Downpour = b'D',
+    DryLightning = b'B',
+    OvercastWind = b'V',
+    Exceptional = b'E',
+}
+impl Weather {
+    pub fn parse(code: u8) -> Option<Self> {
+        [
+            Self::Clear,
+            Self::PartlyCloudy,
+            Self::Cloudy,
+            Self::Rain,
+            Self::Snow,
+            Self::Fog,
+            Self::Thunderstorm,
+            Self::Wind,
+            Self::Unknown,
+            Self::Sleet,
+            Self::Hail,
+            Self::Downpour,
+            Self::DryLightning,
+            Self::OvercastWind,
+            Self::Exceptional,
+        ]
+        .into_iter()
+        .find(|condition| *condition as u8 == code)
+    }
+    pub const fn windy(self) -> bool {
+        matches!(
+            self,
+            Self::Wind
+                | Self::OvercastWind
+                | Self::Thunderstorm
+                | Self::DryLightning
+                | Self::Downpour
+        )
+    }
+}
+
+impl Room {
+    pub fn animated(self) -> bool {
+        self.theme != Theme::Sign
+            && (self.pollen != 0
+                || self.warning != 0
+                || !matches!(
+                    self.weather,
+                    Weather::Clear | Weather::PartlyCloudy | Weather::Cloudy | Weather::Unknown
+                ))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Idle {
+    pub kind: u8,
+    pub level: u8,
+    pub main: [u8; 11],
+    pub detail: [u8; 22],
+}
+impl Idle {
+    pub fn parse(input: &str) -> Option<(Self, &str)> {
+        fn field<const N: usize>(s: &str) -> Option<[u8; N]> {
+            if s.is_empty()
+                || s.len() > N
+                || !s
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_.:-!~@".contains(&c))
+            {
+                return None;
+            }
+            let mut dst = [0; N];
+            dst[..s.len()].copy_from_slice(s.as_bytes());
+            Some(dst)
+        }
+        let (key, rest) = input.split_once(',')?;
+        let [
+            kind @ (b'W' | b'B' | b'P' | b'S' | b'N' | b'C' | b'E' | b'F' | b'R' | b'U' | b'H'
+            | b'A' | b'T'),
+            level @ b'0'..=b'9',
+        ] = *key.as_bytes()
+        else {
+            return None;
+        };
+        let (main, rest) = rest.split_once(',')?;
+        let (detail, rest) = rest.split_once(',')?;
+        Some((
+            Self {
+                kind,
+                level: level - b'0',
+                main: field(main)?,
+                detail: field(detail)?,
+            },
+            rest,
+        ))
     }
 }

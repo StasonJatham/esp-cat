@@ -63,7 +63,7 @@ class UrlTests(unittest.TestCase):
         def fields() -> list[str]:
             return build_panel_url(cfg, snapshot, now, timers).split("/")[9:13]
 
-        self.assertEqual(fields(), ["231208590951", "82", "q3-12732-7", "re"])
+        self.assertEqual(fields(), ["231208590951", "82", "n", "re"])
         snapshot["sensor.meeting"] = snap("on")
         snapshot["sensor.coffee_kind"] = snap("off")
         snapshot["sensor.cold"] = snap("on")
@@ -108,7 +108,7 @@ class UrlTests(unittest.TestCase):
         self.assertEqual(parts[8], "s600")
         self.assertEqual(parts[9], "10")
         self.assertEqual(parts[10], "n")
-        self.assertEqual(parts[11], "rpkh")
+        self.assertEqual(parts[11], "rpk")
         self.assertEqual(parts[12], str(int(now.timestamp())))
 
     def test_inactive_last_session_and_total(self) -> None:
@@ -227,6 +227,109 @@ class MoodTests(unittest.TestCase):
             self.assertTrue(is_rain(state), state)
         self.assertFalse(is_rain("cloudy"))
 
+    def test_room_negotiation_and_weather(self) -> None:
+        now = datetime(2026, 12, 23, 12, tzinfo=UTC)
+        config = base_config(
+            rain_entity="binary_sensor.rain",
+            internet_entity="binary_sensor.net",
+            holiday_entity="sensor.holiday",
+        )
+        snapshot = {"binary_sensor.rain": snap("on"), "binary_sensor.net": snap("off")}
+
+        def signals(enabled: bool = True, effects: bool = False) -> str:
+            return build_panel_url(
+                config,
+                snapshot,
+                now,
+                PanelTimers(),
+                rooms=enabled,
+                weather_effects=effects,
+                seasonal_hats=True,
+                internet_status=True,
+            ).split("/")[12]
+
+        legacy = signals()
+        self.assertTrue(legacy.startswith("!Z"))
+        config["room_theme"] = "berlin"
+        self.assertEqual(signals(False), legacy)
+        self.assertEqual(signals(), "@1R" + legacy)
+        config["room_weather_entity"] = "weather.local"
+        for state, code, outfit in (
+            ("sunny", "S", ""),
+            ("clear-night", "S", ""),
+            ("cloudy", "C", "o"),
+            ("partlycloudy", "P", "o"),
+            ("rainy", "R", "r"),
+            ("pouring", "R", "r"),
+            ("hail", "R", "r"),
+            ("snowy", "N", "s"),
+            ("snowy-rainy", "N", "r"),
+            ("fog", "F", "o"),
+            ("lightning", "L", ""),
+            ("lightning-rainy", "L", "r"),
+            ("windy", "W", "o"),
+            ("windy-variant", "W", "o"),
+            ("exceptional", "T", ""),
+            ("unknown", "T", ""),
+            ("unavailable", "T", ""),
+        ):
+            snapshot["weather.local"] = snap(state)
+            self.assertEqual(signals(), f"@1{code}!Z{outfit}", state)
+            effect = {
+                "hail": "H",
+                "snowy-rainy": "M",
+                "lightning": "B",
+                "pouring": "D",
+                "windy-variant": "V",
+                "exceptional": "E",
+            }.get(state, code)
+            self.assertEqual(signals(effects=True), f"@1{effect}!Z{outfit}", state)
+            config["room_theme"] = "mountains"
+            self.assertEqual(signals(effects=True), f"@M1{effect}!Z{outfit}", state)
+            config["room_theme"] = "berlin"
+        config["weather_warning_entity"] = "sensor.warning"
+        snapshot["weather.local"] = snap("snowy-rainy")
+        for value, suffix in (
+            ("0", ""),
+            ("1", "~1"),
+            ("2", "~2"),
+            ("3", "~3"),
+            ("4", "~3"),
+            ("9", ""),
+            ("unknown", ""),
+        ):
+            snapshot["sensor.warning"] = snap(value)
+            self.assertEqual(signals(effects=True), f"@1M{suffix}" + legacy)
+            self.assertEqual(signals(), "@1N" + legacy)
+        config["room_theme"] = "mountains"
+        self.assertEqual(signals(False), legacy)
+        self.assertEqual(signals(), "@M1N" + legacy)
+        config["room_theme"] = "unknown"
+        self.assertEqual(signals(), legacy)
+        config["room_weather_entity"] = "sensor.local"
+        self.assertIn("room_weather_entity", validate_entities_settings(config))
+
+    def test_room_phases_follow_local_sun(self) -> None:
+        cfg = base_config(room_theme="berlin")
+        for hour, elevation, phase in (
+            (5, None, 4),
+            (6, None, 0),
+            (11, None, 1),
+            (14, None, 2),
+            (18, None, 3),
+            (22, None, 4),
+            (5, -5, 0),
+            (6, -7, 4),
+            (15, 8, 2),
+            (15, 5, 3),
+            (17, -8, 4),
+            (22, -4, 3),
+        ):
+            now = datetime(2026, 6, 23, hour, tzinfo=timezone(timedelta(hours=2)))
+            snapshot = {"sun.sun": snap("above_horizon", {"elevation": elevation})}
+            path = build_panel_url(cfg, snapshot, now, PanelTimers(), rooms=True)
+            self.assertTrue(path.split("/")[12].startswith(f"@{phase}T"), path)
+
     def test_internet_outage_requires_known_state_and_panel_support(self) -> None:
         now = datetime(2026, 12, 24, 12, tzinfo=UTC)
         cfg = base_config(internet_entity="binary_sensor.net", holiday_entity="sensor.holiday")
@@ -292,8 +395,8 @@ class MoodTests(unittest.TestCase):
         for state, expected in {
             "snowy": "s",
             "cloudy": "o",
-            "sunny": "u",
-            "warm": "w",
+            "sunny": "",
+            "warm": "",
             "cold": "f",
             "rainy": "r",
             "snowy-rainy": "r",
@@ -309,21 +412,26 @@ class MoodTests(unittest.TestCase):
     def test_signals_rain_parcel_coffee_hot(self) -> None:
         now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
         timers = PanelTimers()
-        timers.note_coffee(now.timestamp())
         snapshot = {
             "binary_sensor.rain": snap("pouring"),
             "binary_sensor.parcel": snap("on"),
             "sensor.temp": snap("26"),
-            "sensor.humidity": snap("40"),
-            "sun.sun": snap("on"),
-            "sensor.down": snap("1"),
-            "sensor.up": snap("2"),
         }
-        self.assertEqual(build_signals(base_config(), snapshot, now, timers), "rpkh")
+        cfg = normalize_config(base_config())
+        for kind, expected in (
+            ("coffee", "rpk"),
+            ("espresso", "rpe"),
+            ("latte_macchiato", "rpl"),
+        ):
+            timers.note_coffee(now.timestamp(), kind)
+            self.assertEqual(build_signals(cfg, snapshot, now, timers), expected)
+            self.assertEqual(
+                [rule(cfg, snapshot, now, timers) for rule in SIGNAL_RULES], list(expected)
+            )
         timers.note_coffee(now.timestamp() - 20 * 60)
-        self.assertEqual(build_signals(base_config(), snapshot, now, timers), "rph")
+        self.assertEqual(build_signals(base_config(), snapshot, now, timers), "rp")
 
-    def test_stock_mood_calculation_and_minute_selection(self) -> None:
+    def test_stock_mood_weighted_and_stable(self) -> None:
         tz = timezone(timedelta(hours=1))
         now = datetime(2026, 12, 23, 12, 5, tzinfo=tz)
         cfg = base_config(
@@ -358,10 +466,124 @@ class MoodTests(unittest.TestCase):
         gains = stock_gains(cfg, snapshot, now)
         self.assertEqual(gains, [("q0-12345-24", 0), ("q2-5000-50", 2)])
 
-        self.assertEqual(stock_mood(cfg, snapshot, now), "q2-5000-50")
-        self.assertEqual(stock_mood(cfg, snapshot, now.replace(minute=6)), "q0-12345-24")
+        snapshot["sensor.stock2"]["attributes"]["change_pct"] = -5
+        choices = [
+            stock_mood(cfg, snapshot, now.replace(hour=i // 4, minute=i % 4 * 15))
+            for i in range(96)
+        ]
+        self.assertEqual(set(choices), {"q0-12345-24", "l2-5000-50"})
+        self.assertGreater(choices.count("l2-5000-50"), choices.count("q0-12345-24"))
+        self.assertEqual(
+            stock_mood(cfg, snapshot, now), stock_mood(cfg, snapshot, now.replace(minute=14))
+        )
+        self.assertEqual(build_mood(cfg, snapshot, now), stock_mood(cfg, snapshot, now))
 
-        self.assertEqual(build_mood(cfg, snapshot, now), "q2-5000-50")
+    def test_long_quote_name_keeps_symbol_and_legacy_path(self) -> None:
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+        name = "International Semiconductor Manufacturing Company Limited"
+        attrs = {
+            "change_pct": 2.4,
+            "traded_today": True,
+            "currency": "EUR",
+            "symbol": "ABC.DE",
+            "friendly_name": name,
+        }
+        snapshot = {"sensor.stock0": snap("100", attrs, last_updated=now)}
+        cfg = base_config(push_interval=5)
+        legacy = build_panel_url(cfg, snapshot, now, PanelTimers())
+        self.assertEqual(legacy.split("/")[11], "q0-10000-24")
+        pages = []
+        for tick in range(10):
+            path = build_panel_url(
+                cfg, snapshot, now + timedelta(seconds=tick * 5), PanelTimers(), quote_labels=True
+            )
+            quote, title, symbol = path.split("/")[11].split("~")
+            self.assertEqual((quote, symbol), ("q0-10000-24", "ABC.DE"))
+            self.assertLessEqual(len(title) + len(symbol), 18)
+            self.assertIn("!", title)
+            self.assertEqual(len(title), 12)
+            pages.append(title.strip("_!"))
+        cycle = pages[: pages.index(pages[0], 1)]
+        first = next(i for i, part in enumerate(cycle) if part.startswith("INTERN"))
+        self.assertEqual(
+            "".join(cycle[first:] + cycle[:first]).replace("_", ""), name.upper().replace(" ", "")
+        )
+
+    def test_manual_quote_needs_two_fresh_values_and_uses_ha_identity(self) -> None:
+        now = datetime(2026, 12, 23, 12, tzinfo=UTC)
+        yesterday = now - timedelta(days=1)
+        cfg = normalize_config(
+            base_config(
+                stock_slot_entity="sensor.slot",
+                stock_price_entity="sensor.price",
+                stock_change_entity="sensor.change",
+                stock_1_entity="sensor.other",
+            )
+        )
+        snapshot = {
+            "sensor.slot": snap("1", last_updated=yesterday),
+            "sensor.price": snap(
+                "25", {"symbol": "XYZ", "friendly_name": "Other Co"}, last_updated=now
+            ),
+            "sensor.change": snap("1.51", last_updated=now),
+            "sensor.other": snap("45", {"symbol": "BAD"}, last_updated=now),
+        }
+
+        def quote() -> str:
+            return build_panel_url(
+                cfg,
+                snapshot,
+                now,
+                PanelTimers(),
+                quote_labels=True,
+                quote_precision=True,
+                normalized=True,
+            ).split("/")[11]
+
+        self.assertEqual(quote(), "Q1-2500-151~OTHER_CO~XYZ")
+        snapshot["sensor.change"] = snap("-1.51", last_updated=now)
+        self.assertEqual(quote(), "L1-2500-151~OTHER_CO~XYZ")
+        snapshot["sensor.price"] = snap("25", {"friendly_name": "Alpha AG"}, last_updated=now)
+        self.assertEqual(quote(), "L1-2500-151~ALPHA_AG")
+        for key in ("sensor.price", "sensor.change"):
+            original = snapshot[key]
+            for stale in (
+                snap("25"),
+                snap("25", last_updated=yesterday),
+                snap("25", {"traded_today": False}, last_updated=now),
+            ):
+                snapshot[key] = stale
+                self.assertEqual(quote(), "n")
+            snapshot[key] = original
+
+    def test_signed_stock_thresholds(self) -> None:
+        now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+        cfg = base_config(
+            stock_slot_entity="sensor.slot",
+            stock_price_entity="sensor.price",
+            stock_change_entity="sensor.change",
+        )
+        for change, expected in [
+            (1.49, "n"),
+            (1.5, "n"),
+            (1.51, "q1-2500-15"),
+            (-1.49, "n"),
+            (-1.5, "l1-2500-15"),
+            (-2, "l1-2500-20"),
+            (0, "n"),
+        ]:
+            snapshot = {
+                "sensor.slot": snap("1"),
+                "sensor.price": snap("25", last_updated=now),
+                "sensor.change": snap(str(change), last_updated=now),
+            }
+            self.assertEqual(stock_mood(cfg, snapshot, now), expected)
+            self.assertEqual(
+                stock_mood(
+                    {**cfg, "stock_gain_threshold": 2, "stock_loss_threshold": 3}, snapshot, now
+                ),
+                "n",
+            )
 
     def test_stock_filters(self) -> None:
         now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -486,7 +708,6 @@ class FormattingTests(unittest.TestCase):
             set(ROLES_BY_SECTION["stocks"]),
             {role for role in ENTITY_ROLES if role.section == "stocks"},
         )
-        self.assertEqual([letter for letter, _ in SIGNAL_RULES], ["r", "p", "k", "h"])
         self.assertGreaterEqual(len(MOOD_RULES), 4)
 
 

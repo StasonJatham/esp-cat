@@ -5,8 +5,10 @@ from unittest.mock import patch
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.esp_cat.api import PanelConnectionError
+from custom_components.esp_cat.const import DOMAIN
 from custom_components.esp_cat.personality import METRIC_NAMES
 
 from .integration_support import (
@@ -22,6 +24,15 @@ from .integration_support import (
 async def test_device_controls(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
     options = _flat_options()
     entry = await _add_entry(hass, options=options)
+    registry = er.async_get(hass)
+    for metric in METRIC_NAMES:
+        registry.async_get_or_create(
+            "number",
+            DOMAIN,
+            f"{entry.entry_id}_{metric}",
+            suggested_object_id=f"esp_cat_panel_{metric}",
+            config_entry=entry,
+        )
     coordinator, push = await _setup_with_push(hass, entry, monkeypatch)
 
     def state(entity_id: str) -> str:
@@ -62,8 +73,28 @@ async def test_device_controls(hass: HomeAssistant, monkeypatch: pytest.MonkeyPa
     assert entry.options == {**options, "push_interval": 20}
     assert entry.runtime_data.config["push_interval"] == 20
     assert float(state(interval)) == 20
+    delay = "number.esp_cat_panel_door_delay"
+    with patch("custom_components.esp_cat.api.PanelClient.async_push", push):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": delay, "value": 7}, blocking=True
+        )
+        await hass.async_block_till_done()
+    assert entry.options == {**options, "push_interval": 20, "door_delay_minutes": 7}
+    assert float(state(delay)) == 7
     assert float(state(hunger)) == 42
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_metric_sliders_are_opt_in(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(hass, options=_flat_options())
+    await _setup_with_push(hass, entry, monkeypatch)
+    registry = er.async_get(hass)
+    for key in METRIC_NAMES:
+        row = registry.async_get(f"number.esp_cat_panel_{key}")
+        assert row and row.disabled_by == er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get("number.esp_cat_panel_push_interval") is not None
 
 
 @pytest.mark.parametrize("v2", [False, True])

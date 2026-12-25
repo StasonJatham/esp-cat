@@ -220,8 +220,10 @@ def build_system_prompt(
     lines = [
         base,
         "",
-        "Capability registry and output contract "
-        "(generated from negotiated firmware capabilities):",
+        (
+            "Capability registry and output contract "
+            "(generated from negotiated firmware capabilities):"
+        ),
         DIRECTION,
         "Allowed animations: use an action token from the next line, plus emotion and look.",
         f"Allowed emotions: {', '.join(caps.get('emotions', ()))}.",
@@ -233,8 +235,10 @@ def build_system_prompt(
             "Allowed target:motion pairs only: "
             + ", ".join(f"{target}:{motion}" for target, motion in pairs)
         )
-    for key in LOOK_KEYS:
-        lines.append(f"Allowed look.{key}: {', '.join(look_tokens.get(key, LOOK_TOKENS[key]))}.")
+    lines.extend(
+        f"Allowed look.{key}: {', '.join(look_tokens.get(key, LOOK_TOKENS[key]))}."
+        for key in LOOK_KEYS
+    )
     for key, default in DEFAULT_FACE.items():
         lines.append(f"Allowed face.{key}: {', '.join(face_tokens.get(key, (default,)))}.")
     lines.extend(
@@ -294,8 +298,14 @@ def bound_context(context: Mapping[str, Any]) -> dict[str, Any]:
     entities = bounded.get("entities")
     if not isinstance(entities, Mapping):
         entities = {}
-    sorted_entities = sorted(entities.items(), key=lambda item: str(item[0]))
     limited: dict[str, Any] = {}
+    bounded["entities"] = limited
+    if len(_canonical_json(bounded)) > MAX_CONTEXT_CHARS:
+        bounded.pop("environment", None)
+    remaining = MAX_CONTEXT_CHARS - len(_canonical_json(bounded))
+    if remaining < 0:
+        raise ValueError("ai_context_too_large")
+    sorted_entities = sorted(entities.items(), key=lambda item: str(item[0]))
     for raw_id, entry in sorted_entities[:MAX_CONTEXT_ENTITIES]:
         entity_id = str(raw_id)[:128]
         if isinstance(entry, Mapping):
@@ -308,35 +318,11 @@ def bound_context(context: Mapping[str, Any]) -> dict[str, Any]:
             last_changed = entry.get("last_changed")
             if last_changed:
                 item["last_changed"] = str(last_changed)[:64]
+            size = len(_canonical_json({entity_id: item})) - 2 + int(bool(limited))
+            if size > remaining:
+                continue
             limited[entity_id] = item
-    bounded["entities"] = limited
-    extra = bounded.pop("context", None)
-    if extra is not None and extra != "":
-        bounded["context"] = extra
-    raw_input = bounded.pop("input", None)
-    if raw_input is not None and raw_input != "":
-        bounded["input"] = raw_input
-    if len(_canonical_json(bounded)) > MAX_CONTEXT_CHARS:
-        extra = bounded.pop("context", None)
-        if isinstance(extra, str):
-            bounded["context"] = extra[:512]
-        elif isinstance(extra, Mapping):
-            bounded["context"] = {
-                str(key)[:64]: (value[:256] if isinstance(value, str) else value)
-                for key, value in list(extra.items())[:8]
-            }
-    while (
-        len(_canonical_json(bounded)) > MAX_CONTEXT_CHARS and len(bounded.get("entities", {})) > 1
-    ):
-        entities_map = bounded["entities"]
-        if not isinstance(entities_map, dict) or not entities_map:
-            break
-        last_key = list(entities_map)[-1]
-        del entities_map[last_key]
-    if len(_canonical_json(bounded)) > MAX_CONTEXT_CHARS:
-        bounded.pop("input", None)
-        bounded.pop("context", None)
-        bounded.pop("environment", None)
+            remaining -= size
     return bounded
 
 

@@ -11,7 +11,9 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
     for border in [true, false] {
         for i in 0..=last {
             let v = 33 - (17 - sway) * i * i / 289;
-            let arc = 30 + ((i as f32 * 0.126).sin() * 12.) as i32;
+            let arc = [
+                30, 31, 32, 34, 35, 37, 38, 39, 40, 40, 41, 41, 41, 41, 41, 41, 40, 40,
+            ][i as usize];
             let (x, y) = pose.head_origin();
             let clearance = x + 18 + border_radius - (v - border_radius - y - 19).max(0);
             let u = arc.max(clearance).min(47 - border_radius);

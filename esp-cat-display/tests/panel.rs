@@ -60,7 +60,7 @@ fn sprites_stay_inside_the_cat_area() {
                     let frame = Frame { id, index: i };
                     let mut col = [0u16; 320];
                     screen::column(&d, day, x, &mut col, &mut [usize::MAX; 12], frame);
-                    if id == Id::Visitor && x == 31 {
+                    if id.is_visitor() && x == 31 {
                         assert_eq!(col[..56], outside[..56]);
                         assert_eq!(col[280..], outside[280..]);
                     } else {
@@ -207,10 +207,11 @@ fn data_maps_to_pet_context() {
     let gain = data("140023122026", "q3-12732-24", false);
     assert_eq!(
         gain.mood,
-        Mood::Gain {
+        Mood::Quote {
             symbol: 3,
+            label: [0; 19],
             price: *b" 127,32",
-            change: *b"+2,4%  "
+            change: *b"+2,40%  "
         }
     );
     assert!(gain.context().gain);
@@ -404,15 +405,30 @@ fn clip_catalogue_steps_stay_in_bounds() {
         let spec = id.spec();
         assert!(!id.name().is_empty());
         assert!(spec.frames > 0);
-        let check = |steps: &[(u8, u16)]| {
-            for &(frame, ms) in steps {
-                assert!(frame < spec.frames, "clip {} frame {frame}", id.name());
-                assert!(ms > 0);
+        let valid = |&(frame, ms): &(u8, u16)| frame < spec.frames && ms > 0;
+        assert!(
+            spec.enter.iter().all(valid),
+            "{id:?} entry {:?}",
+            spec.enter
+        );
+        for feelings in [
+            Feelings::default(),
+            Feelings {
+                hungry: 100,
+                ..Feelings::default()
+            },
+            Feelings {
+                curious: 100,
+                ..Feelings::default()
+            },
+        ] {
+            for seed in (0..600).chain([u32::MAX]) {
+                let steps = (spec.play)(seed, feelings);
+                assert!(
+                    !steps.is_empty() && steps.iter().all(valid),
+                    "{id:?} seed={seed} {feelings:?} steps={steps:?}"
+                );
             }
-        };
-        check(spec.enter);
-        for random in 0..64 {
-            check((spec.play)(random, Feelings::default()));
         }
     }
     assert_eq!(Context::signal_from_char('r'), Some(Context::RAIN));
@@ -714,3 +730,37 @@ fn network_loss_animates_until_recovery_and_never_displaces_meetings() {
         assert_eq!(engine.frame.id, Id::Work);
     }
 }
+
+#[test]
+fn loss_is_a_sad_bonus_that_stops_on_recovery_and_never_interrupts_meetings() {
+    let loss = data("140023122026", "l3-12732-24", false);
+    assert!(matches!(loss.mood,Mood::Quote{symbol:3,change,..} if change==*b"-2,40%  "));
+    let c = loss.context();
+    assert!(c.loss && !c.gain);
+    for invalid in ["l3-12732", "l3-12732-0", "l9-10-25", "l3-10--2"] {
+        assert_eq!(data("140023122026", invalid, false).mood, Mood::Normal);
+    }
+    let mut picked = false;
+    for seed in 0..300 {
+        let mut engine = Engine::new(c, 0);
+        engine.advance(c, 20000, seed);
+        assert_ne!(engine.frame.id, Id::Gain);
+        if engine.frame.id == Id::Loss {
+            picked = true;
+            engine.sync(ctx(14), 20001);
+            assert_ne!(engine.frame.id, Id::Loss);
+            break;
+        }
+    }
+    assert!(picked);
+    let meeting = Context { meeting: true, ..c };
+    let mut engine = Engine::new(meeting, 0);
+    engine.advance(meeting, 20000, 27);
+    assert_eq!(engine.frame.id, Id::Meeting);
+}
+
+#[path = "panel/idle.rs"]
+mod idle;
+
+#[path = "panel/quotes.rs"]
+mod quotes;

@@ -32,6 +32,7 @@ class ReactionTests(unittest.TestCase):
         )
         base_prompt = reaction.CAT_SYSTEM_PROMPT
         self.assertIn("animation director and personality", base_prompt)
+        self.assertIn("Paul", base_prompt)
         self.assertIn("fluffy orange pixel-art cat", base_prompt)
         self.assertIn("curious, affectionate, slightly mischievous", base_prompt)
         self.assertIn("Never invent sensor values, prices, dates or measurements.", base_prompt)

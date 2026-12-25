@@ -95,6 +95,9 @@ fn coin_rain(p: &mut Painter, pose: &Pose, f: usize) {
 }
 
 pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize) {
+    if pose.prop == Prop::Door && (4..40).contains(&f) {
+        super::gust::wind(p, f);
+    }
     for effect in pose.effects {
         match effect {
             Effect::None => {}

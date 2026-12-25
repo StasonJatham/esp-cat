@@ -261,10 +261,11 @@ fn live_ha_snapshot_host_parser_scheduler_caps_validation() {
     assert_eq!(d.wan, [*b" 281,7", *b" 148,3"]);
     assert_eq!(
         d.mood,
-        esp_cat::state::Mood::Gain {
+        esp_cat::state::Mood::Quote {
             symbol: 0,
+            label: [0; 19],
             price: *b"  55,20",
-            change: *b"+0,2%  "
+            change: *b"+0,20%  "
         }
     );
     assert!(d.widgets.active);

@@ -1,4 +1,6 @@
 use super::{PAW, Painter};
+#[path = "meals.rs"]
+mod meals;
 use crate::pet::art::*;
 
 pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize, work: bool, meal: bool) {
@@ -39,7 +41,9 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize, work: bool, meal: boo
             ],
         );
     }
-    if meal {
+    if let Prop::Meal(dish, phase) = pose.prop {
+        meals::draw(p, pose, dish, phase);
+    } else if meal {
         p.stamp(
             11,
             28,
@@ -78,16 +82,15 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize, work: bool, meal: boo
             }
         }
         Prop::Butterfly => {
-            let u = 31 + f as i32 * 2;
+            let step = [0, 1, 2, 3, 2, 1][f % 6];
             p.stamp(
-                u,
-                6 - f as i32,
+                37 + step,
+                6 - step,
                 1,
                 &[
                     "a.....a", ".a...a.", "bbbcPPP", "abbcppP", ".aacPP.", "..c.c..",
                 ],
             );
-            p.stamp(29, 20 - f as i32, 1, PAW);
         }
         _ => {}
     }

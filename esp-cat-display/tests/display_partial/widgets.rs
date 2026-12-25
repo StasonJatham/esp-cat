@@ -570,6 +570,7 @@ fn offline_banner_follows_only_the_internet_widget() {
     for day in [false, true] {
         for (profile, bounds) in [
             ("-", 232..480),
+            ("7=calendar:N_305_137_8,8=calendar:WIDE", 232..480),
             ("1=calendar:WXP9_BERLIN,2=room_status:DESK", 232..480),
             (
                 "1=calendar:INTERNET,7=calendar:BLANK,8=calendar:WIDE",
@@ -596,6 +597,196 @@ fn offline_banner_follows_only_the_internet_widget() {
             d.internet_down = false;
             let c = ViewState::dashboard(d, day, work());
             assert_eq!(c.widgets, b.widgets);
+        }
+    }
+}
+
+#[test]
+fn latency_updates_repaint_the_network_widget() {
+    for day in [false, true] {
+        let view = |ping: &str| {
+            let mut d = base_data();
+            d.widgets = esp_cat::widgets_v2::parse_segment(&format!(
+                "7=calendar:N_305_137_{ping},8=calendar:WIDE"
+            ))
+            .unwrap();
+            ViewState::dashboard(d, day, work())
+        };
+        let a = view("8");
+        for ping in ["--", "50", "100", "9999"] {
+            let b = view(ping);
+            let changed = changed_column_indices(&full_widget_pixels(a), &full_widget_pixels(b));
+            let dirty = DirtyColumns::between(a, b);
+            assert!(!changed.is_empty());
+            assert!(
+                changed
+                    .iter()
+                    .all(|&x| (375..457).contains(&x) && dirty.is_dirty(x))
+            );
+        }
+    }
+}
+
+#[test]
+fn berlin_temperature_changes_only_the_desk_sign() {
+    let mut d = base_data();
+    d.room = Some(state::Room {
+        theme: state::Theme::City,
+        pollen: 0,
+        warning: 0,
+        phase: 4,
+        weather: state::Weather::Clear,
+    });
+    d.widgets = esp_cat::widgets_v2::parse_segment(
+        "0=clock:1200,1=calendar:WXS5_BERLIN,2=room_status:WIFI_RSSI,3=pet:-,4=meeting:-",
+    )
+    .unwrap();
+    let a = ViewState::dashboard(d, false, work());
+    d.widgets = esp_cat::widgets_v2::parse_segment(
+        "0=clock:1200,1=calendar:WXS6_BERLIN,2=room_status:WIFI_RSSI,3=pet:-,4=meeting:-",
+    )
+    .unwrap();
+    let b = ViewState::dashboard(d, false, work());
+    assert_eq!(a.displayed_room(), d.room);
+    let mut pixels = full_widget_pixels(a);
+    let next = full_widget_pixels(b);
+    assert_ne!(pixels, next);
+    for (i, (left, right)) in pixels.iter().zip(&next).enumerate() {
+        if left != right {
+            assert!((13..203).contains(&(i / 320)) && (63..97).contains(&(i % 320)));
+        }
+    }
+    apply_partial(&mut pixels, a, b);
+    assert_eq!(pixels, next);
+}
+
+#[test]
+fn berlin_moves_climate_and_network_together_without_clipping() {
+    let mut d = base_data();
+    d.widgets = esp_cat::widgets_v2::parse_segment("0=clock:1200,1=calendar:WXS5_BERLIN,2=room_status:WIFI_RSSI,3=pet:-,4=meeting:-,7=calendar:N_1234_987_123,8=calendar:WIDE").unwrap();
+    let classic = full_widget_pixels(ViewState::dashboard(d, false, work()));
+    d.room = Some(state::Room {
+        theme: state::Theme::City,
+        pollen: 0,
+        warning: 0,
+        phase: 0,
+        weather: state::Weather::Clear,
+    });
+    let berlin = full_widget_pixels(ViewState::dashboard(d, false, work()));
+    for center in [31, 139, 252, 332] {
+        let marker = (center - 6..=center + 6).flat_map(|x| &classic[x * 320 + 12..x * 320 + 44]);
+        let rows: Vec<_> = marker
+            .enumerate()
+            .filter(|(_, p)| **p != classic[60 * 320 + 12])
+            .map(|(i, _)| i % 32)
+            .collect();
+        assert_eq!(rows.iter().max().unwrap() - rows.iter().min().unwrap(), 14);
+    }
+    for (x, (a, b)) in classic
+        .chunks_exact(320)
+        .zip(berlin.chunks_exact(320))
+        .enumerate()
+    {
+        assert!(
+            b[..2]
+                .iter()
+                .chain(&b[30..40])
+                .all(|pixel| *pixel == berlin[0])
+        );
+        if x != 232 {
+            for (&source, &target) in a[12..44].iter().zip(&b[2..34]) {
+                if source != classic[60 * 320 + 12] && source != classic[0] {
+                    assert_eq!(source, target, "column {x}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn room_ticks_and_readings_preserve_every_other_pixel() {
+    for theme in [
+        state::Theme::City,
+        state::Theme::Mountains,
+        state::Theme::Retreat,
+        state::Theme::Office,
+        state::Theme::Sign,
+    ] {
+        let mut d = base_data();
+        d.room = Some(state::Room {
+            theme,
+            phase: 2,
+            weather: state::Weather::Clear,
+            warning: 0,
+            pollen: 0,
+        });
+        d.epoch_ms = 59_000;
+        d.clock = *b"14:59";
+        for active in [false, true] {
+            d.active = active;
+            let mut timer = state::Timer::default();
+            d.elapsed = 3599;
+            timer.sync(&mut d, 1_000);
+            let mut previous = ViewState::dashboard(d, false, work());
+            let mut pixels = full_widget_pixels(previous);
+            for tick in 1..=4 {
+                d.advance_seconds(1);
+                if active {
+                    timer.tick(&mut d, 1000 + 1000 * tick);
+                }
+                if tick == 2 {
+                    d.total = *b"02:59";
+                    d.climate[0] = *b"  22,8";
+                }
+                if tick == 3 {
+                    d.wan[0] = *b" 123,4";
+                }
+                let mut frame = if active { Id::Meeting.rest() } else { work() };
+                frame.index = (tick % 2) as u8;
+                let next = ViewState::dashboard(d, false, frame);
+                apply_partial(&mut pixels, previous, next);
+                assert!(pixels == full_widget_pixels(next), "{active} tick {tick}");
+                previous = next;
+            }
+        }
+        let mut prev = ViewState::dashboard(d, false, work());
+        prev.widgets.slots[5] = WidgetSlot::enabled(WidgetKind::Clock);
+        let mut next = prev;
+        next.data.advance_seconds(1);
+        let mut pixels = full_widget_pixels(prev);
+        apply_partial(&mut pixels, prev, next);
+        assert!(pixels == full_widget_pixels(next));
+    }
+}
+
+#[test]
+fn quote_extremes_redraw_cleanly_across_themes() {
+    for theme in [
+        state::Theme::City,
+        state::Theme::Retreat,
+        state::Theme::Office,
+    ] {
+        let mut previous = ViewState::dashboard(base_data(), false, work());
+        let mut pixels = full_widget_pixels(previous);
+        for (mood, id) in [
+            ("q2-1-15", Id::Gain),
+            ("L1-999999-99999~LONG_NAME~ZZZ", Id::Loss),
+            ("q3-12732-24", Id::Gain),
+            ("n", Id::Work),
+        ] {
+            let mut d = data("140023122026", "21.77", "42.61", mood, false, "34.3", "7.8");
+            d.room = Some(state::Room {
+                theme,
+                pollen: 0,
+                phase: 1,
+                weather: state::Weather::Cloudy,
+                warning: 0,
+            });
+            let current = ViewState::dashboard(d, false, id.rest());
+            assert!(current.displayed_room().is_some());
+            apply_partial(&mut pixels, previous, current);
+            assert!(pixels == full_widget_pixels(current), "{mood}");
+            previous = current;
         }
     }
 }

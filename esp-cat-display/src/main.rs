@@ -57,16 +57,8 @@ fn debug_sync(now: u64, view: &Data, engine: &pet::Engine) {
 }
 
 #[cfg(feature = "debug-api")]
-fn debug_show(
-    now: u64,
-    view: &Data,
-    engine: &pet::Engine,
-    start: Instant,
-    event_start: Option<Instant>,
-) {
-    let us = start.elapsed().as_micros().min(u32::MAX as u64) as u32;
-    let event_us = event_start.map(|s| s.elapsed().as_micros().min(u32::MAX as u64) as u32);
-    debug::record_render(us, event_us, true);
+fn debug_show(now: u64, view: &Data, engine: &pet::Engine, event_start: Instant) {
+    debug::record_event(event_start.elapsed().as_micros().min(u32::MAX as u64) as u32);
     debug_sync(now, view, engine);
 }
 
@@ -76,18 +68,30 @@ async fn show_view(
     view: &Data,
     invert: bool,
     engine: &pet::Engine,
-) {
+) -> bool {
     let frame = engine.frame;
     let mut view = *view;
-    view.accessories = engine.accessories(Instant::now().as_millis());
+    if engine.v2.is_none() {
+        view.accessories = engine.accessories(Instant::now().as_millis());
+    }
     let mut panel = esp_cat::screen::ViewState::dashboard(view, view.day ^ invert, frame);
     if view.active || !view.online {
         visitor::stop();
     }
     let mut slot = visitor::SLOT.lock().await;
     let now = Instant::now().as_millis();
+    if !view.online || slot.quiet_until <= now {
+        slot.quiet_until = 0;
+    }
+    panel.quiet_bell = esp_cat::screen::Bell::at(slot.quiet_until.saturating_sub(now)).0;
     if !view.online || view.active || slot.watch_until <= now {
         slot.watch_until = 0;
+    }
+    if !view.online || view.active || slot.bell_until <= now {
+        slot.bell_until = 0;
+    } else if panel.watch_door() {
+        panel.frame.id = pet::Id::Doorbell;
+        panel.frame.index = (((10_000 - (slot.bell_until - now)) / 160) % 4) as u8;
     }
     if !view.online || view.active || slot.until <= now {
         if slot.watch_until > now {
@@ -100,11 +104,30 @@ async fn show_view(
             slot.until = 0;
         }
         drop(slot);
-        lcd.show_dashboard(dirty, &panel, None).await;
+        let blocked = view.active || !view.online || panel.frame.id.is_visitor();
+        let overlay = net::PRESENTATION.lock(|q| q.borrow_mut().update(now, blocked));
+        let composition = if blocked || overlay.message.is_some() {
+            None
+        } else {
+            engine.display_composition(now)
+        };
+        lcd.show_dashboard(dirty, &panel, None, &overlay, composition.as_ref())
+            .await
+            && !blocked
+            && (engine.v2.is_none() || composition.is_some())
     } else {
-        lcd.show_dashboard(dirty, &panel, Some((&slot.pixels, slot.format)))
-            .await;
+        let overlay = net::PRESENTATION.lock(|q| q.borrow_mut().update(now, true));
+        lcd.show_dashboard(
+            dirty,
+            &panel,
+            Some((&slot.pixels, slot.format, slot.pending)),
+            &overlay,
+            None,
+        )
+        .await;
+        slot.pending = false;
         visitor::PRESENTED.signal(());
+        false
     }
 }
 
@@ -118,7 +141,11 @@ async fn main(spawner: Spawner) -> ! {
     }
     info!("boot: esp-cat");
     esp_rtos::start(TimerGroup::new(p.TIMG0).timer0);
+    static PET: static_cell::ConstStaticCell<esp_cat::screen::LivePet> =
+        static_cell::ConstStaticCell::new(esp_cat::screen::LivePet::EMPTY);
     let mut lcd = display::Panel {
+        pet: PET.take(),
+        pixels: display::frame_buffer(),
         bus: Spi::new(
             p.SPI2,
             Config::default()
@@ -141,14 +168,9 @@ async fn main(spawner: Spawner) -> ! {
     let mut invert = false;
     let mut dirty = display::DirtyState::full();
     let mut engine = pet::Engine::new(view.context(), Instant::now().as_millis());
-    #[cfg(feature = "debug-api")]
-    let boot_show = Instant::now();
     show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
     #[cfg(feature = "debug-api")]
-    {
-        debug_sync(Instant::now().as_millis(), &view, &engine);
-        debug_show(Instant::now().as_millis(), &view, &engine, boot_show, None);
-    }
+    debug_sync(Instant::now().as_millis(), &view, &engine);
     let mut touch = esp_hal::i2c::master::I2c::new(
         p.I2C0,
         esp_hal::i2c::master::Config::default().with_frequency(Rate::from_khz(400)),
@@ -181,21 +203,51 @@ async fn main(spawner: Spawner) -> ! {
     let mut clock_at = Instant::now().as_millis();
     let mut meeting_timer = state::Timer::default();
     let mut last_tap = Instant::now();
+    let mut poll_touch = Instant::now();
+    let mut contact = esp_cat::notice::Touch::default();
     let mut last_clip = engine.frame.id;
     loop {
+        let (watching, showing, poll) = net::PRESENTATION.lock(|q| {
+            let panel = q.borrow();
+            (
+                panel.watching_touch(),
+                panel.showing(),
+                contact.needs_poll(&panel),
+            )
+        });
         let event = select5(
             net::UPDATES.wait(),
             net::REACTIONS.wait(),
             net::V2_REQUESTS.wait(),
-            irq.wait_for_falling_edge(),
+            async {
+                if poll {
+                    let _ =
+                        embassy_time::with_deadline(poll_touch, irq.wait_for_falling_edge()).await;
+                } else {
+                    irq.wait_for_falling_edge().await;
+                }
+            },
             visitor::CHANGED.wait(),
         );
         let now = Instant::now().as_millis();
-        let mut wait = engine.due.saturating_sub(now);
+        let mut wait = engine
+            .due
+            .saturating_sub(now)
+            .min(net::PRESENTATION.lock(|q| q.borrow().wait_ms(now)));
+        if !showing && !view.active && view.room.is_some_and(|room| room.animated()) {
+            wait = wait.min(200 - now % 200);
+        }
+        if engine.v2.is_some() && !showing {
+            wait = wait.min(100);
+        }
         if view.epoch_ms != 0 {
             wait = wait.min(1000u64.saturating_sub(now.saturating_sub(clock_at)));
         }
         if let Ok(slot) = visitor::SLOT.try_lock() {
+            if slot.bell_until > now {
+                wait = wait.min(160);
+            }
+            wait = wait.min(esp_cat::screen::Bell::at(slot.quiet_until.saturating_sub(now)).1);
             for expiry in [slot.until, slot.watch_until] {
                 if expiry != 0 {
                     wait = wait.min(expiry.saturating_sub(now));
@@ -220,11 +272,9 @@ async fn main(spawner: Spawner) -> ! {
                     last_clip = engine.frame.id;
                     debug!("pet clip {}", last_clip.name());
                 }
-                #[cfg(feature = "debug-api")]
-                let show_start = Instant::now();
                 show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                 #[cfg(feature = "debug-api")]
-                debug_show(now, &view, &engine, show_start, None);
+                debug_sync(now, &view, &engine);
                 continue;
             }
         };
@@ -235,6 +285,7 @@ async fn main(spawner: Spawner) -> ! {
             Either5::First(mut next) => {
                 if !next.online {
                     next.widgets = view.widgets;
+                    next.room = view.room;
                     next.day = view.day;
                     next.active = view.active;
                     next.elapsed = view.elapsed;
@@ -271,11 +322,9 @@ async fn main(spawner: Spawner) -> ! {
                 let redraw = view != next || engine.frame != old_frame;
                 view = next;
                 if redraw {
-                    #[cfg(feature = "debug-api")]
-                    let show_start = Instant::now();
                     show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                     #[cfg(feature = "debug-api")]
-                    debug_show(now, &view, &engine, show_start, Some(event_start));
+                    debug_show(now, &view, &engine, event_start);
                 } else {
                     #[cfg(feature = "debug-api")]
                     {
@@ -292,17 +341,19 @@ async fn main(spawner: Spawner) -> ! {
                     #[cfg(feature = "debug-api")]
                     {
                         debug::reaction_accepted();
-                        debug::reaction_played();
                     }
                     if engine.frame.id != last_clip {
                         last_clip = engine.frame.id;
                         debug!("pet clip {}", last_clip.name());
                     }
+                    let _visible = show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                     #[cfg(feature = "debug-api")]
-                    let show_start = Instant::now();
-                    show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
-                    #[cfg(feature = "debug-api")]
-                    debug_show(now, &view, &engine, show_start, Some(event_start));
+                    {
+                        if _visible {
+                            debug::reaction_played();
+                        }
+                        debug_show(now, &view, &engine, event_start);
+                    }
                 } else {
                     #[cfg(feature = "debug-api")]
                     {
@@ -315,22 +366,25 @@ async fn main(spawner: Spawner) -> ! {
                 #[cfg(feature = "debug-api")]
                 let event_start = Instant::now();
                 let now = Instant::now().as_millis();
-                let outcome = engine.react_v2(request.state, now);
+                let id = request.id;
+                let mut outcome = request.dispatch(&mut engine, now);
                 match outcome {
-                    animation::V2Outcome::Accepted => {
+                    animation::V2Outcome::Accepted | animation::V2Outcome::Played => {
                         #[cfg(feature = "debug-api")]
                         debug::reaction_accepted();
                         if engine.frame.id != last_clip {
                             last_clip = engine.frame.id;
                             debug!("pet clip {}", last_clip.name());
                         }
-                        #[cfg(feature = "debug-api")]
-                        let show_start = Instant::now();
-                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                        if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
+                            outcome = animation::V2Outcome::Played;
+                        }
                         #[cfg(feature = "debug-api")]
                         {
-                            debug::reaction_played();
-                            debug_show(now, &view, &engine, show_start, Some(event_start));
+                            if outcome.played() {
+                                debug::reaction_played();
+                            }
+                            debug_show(now, &view, &engine, event_start);
                         }
                     }
                     animation::V2Outcome::NoReaction => {
@@ -349,44 +403,40 @@ async fn main(spawner: Spawner) -> ! {
                         }
                     }
                 }
-                net::ack_v2(net::V2Ack {
-                    id: request.id,
-                    outcome,
-                });
+                net::ack_v2(net::V2Ack { id, outcome });
             }
             Either5::Fourth(()) => {
                 #[cfg(feature = "debug-api")]
                 let event_start = Instant::now();
+                poll_touch = Instant::now() + Duration::from_millis(25);
                 if let Ok(b) = read(&mut touch) {
-                    if b[0] != 0 || b[1] == 0 || last_tap.elapsed().as_millis() < 150 {
+                    let Some((x, y)) = contact.sample(b, watching) else {
+                        continue;
+                    };
+                    if watching {
+                        println!("LCD notice tap {} {}", y, 319 - x);
+                    }
+                    if last_tap.elapsed().as_millis() < 150 {
                         continue;
                     }
-                    let axis = |a: u8, b: u8| u16::from_be_bytes([a & 15, b]);
-                    if state::theme_tap(axis(b[2], b[3]), axis(b[4], b[5])) {
+                    if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
+                        last_tap = Instant::now();
+                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                    } else if state::theme_tap(x, y) {
                         last_tap = Instant::now();
                         invert = !invert;
                         info!("theme invert={}", invert);
-                        #[cfg(feature = "debug-api")]
-                        let show_start = Instant::now();
                         show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                         #[cfg(feature = "debug-api")]
-                        debug_show(
-                            Instant::now().as_millis(),
-                            &view,
-                            &engine,
-                            show_start,
-                            Some(event_start),
-                        );
+                        debug_show(Instant::now().as_millis(), &view, &engine, event_start);
                     } else {
                         let now = Instant::now().as_millis();
                         if engine.touch(view.context(), now) {
                             last_tap = Instant::now();
                             debug!("pet touch");
-                            #[cfg(feature = "debug-api")]
-                            let show_start = Instant::now();
                             show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
                             #[cfg(feature = "debug-api")]
-                            debug_show(now, &view, &engine, show_start, Some(event_start));
+                            debug_show(now, &view, &engine, event_start);
                         }
                     }
                 }

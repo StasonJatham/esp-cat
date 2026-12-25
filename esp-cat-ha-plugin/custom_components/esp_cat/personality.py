@@ -317,31 +317,31 @@ class PersonalityState:
         return True
 
     def observe_interaction(self, action: str, emotion: str, now_ts: float) -> None:
-        action_token = str(action)[:32]
+        action_name = str(action)[:32]
         emotion_name = str(emotion)[:32]
         self.metrics["social_engagement"] += 8.0
         self.metrics["boredom"] -= 10.0
         self.metrics["happiness"] += EMOTION_HAPPINESS.get(emotion_name, 0.0)
-        cost = ACTION_ENERGY_COST.get(action_token, 1.0)
+        cost = ACTION_ENERGY_COST.get(action_name, 1.0)
         self.metrics["energy"] -= cost
         self.metrics["fatigue"] += max(0.0, cost)
-        if action_token in ("eat",):
+        if action_name == "eat":
             self.metrics["hunger"] -= 12.0
-        elif action_token in ("drink", "purr"):
+        elif action_name in ("drink", "purr"):
             self.metrics["hunger"] -= 4.0
-        elif action_token in ("sleep", "idle"):
+        elif action_name in ("sleep", "idle"):
             self.metrics["fatigue"] -= 4.0
-        if action_token in ("look", "wave") or emotion_name == "curious":
+        if action_name in ("look", "wave") or emotion_name == "curious":
             self.metrics["curiosity"] += 3.0
         self._clamp_all()
         self.last_interaction = now_ts if now_ts > 0 else self.last_interaction
-        self.recent_actions.append(action_token)
+        self.recent_actions.append(action_name)
         self.recent_actions = self.recent_actions[-MAX_RECENT:]
         self.recent_interactions.append(
-            {"action": action_token, "emotion": emotion_name, "ts": round(now_ts, 3)}
+            {"action": action_name, "emotion": emotion_name, "ts": round(now_ts, 3)}
         )
         self.recent_interactions = self.recent_interactions[-MAX_RECENT:]
-        self.action_cooldowns[action_token] = now_ts
+        self.action_cooldowns[action_name] = now_ts
         if len(self.action_cooldowns) > 64:
             items = sorted(self.action_cooldowns.items(), key=lambda item: item[1])[-64:]
             self.action_cooldowns = dict(items)

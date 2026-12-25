@@ -3,7 +3,7 @@
   "identity": {
     "id": "orange_pixel_cat",
     "species": "cat",
-    "description": "fluffy orange pixel cat",
+    "description": "Paul, a fluffy orange tabby tomcat in pixel art",
     "proportions": {
       "canvas_w": 48,
       "canvas_h": 40,
@@ -174,7 +174,17 @@
         "latte",
         "croissant",
         "donut",
-        "strawberry"
+        "strawberry",
+        "pizza",
+        "grilled_fish",
+        "spaghetti",
+        "ramen",
+        "burger",
+        "sushi",
+        "taco",
+        "pancakes",
+        "fried_eggs",
+        "cake"
       ]
     },
     {
@@ -517,7 +527,17 @@
       "latte",
       "croissant",
       "donut",
-      "strawberry"
+      "strawberry",
+      "pizza",
+      "grilled_fish",
+      "spaghetti",
+      "ramen",
+      "burger",
+      "sushi",
+      "taco",
+      "pancakes",
+      "fried_eggs",
+      "cake"
     ],
     "held_items": [
       "none",

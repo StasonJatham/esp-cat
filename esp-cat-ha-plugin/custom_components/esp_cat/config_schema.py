@@ -34,9 +34,8 @@ from .const import (
     CONF_REACTION_RULES,
     DEFAULT_HOST,
     DEFAULT_PORT,
-    DEFAULT_PUSH_INTERVAL,
-    MAX_PUSH_INTERVAL,
-    MIN_PUSH_INTERVAL,
+    PANEL_TIMINGS,
+    THRESHOLD_FIELDS,
 )
 from .protocol import (
     DEFAULTS,
@@ -44,7 +43,7 @@ from .protocol import (
     ROLES_BY_SECTION,
     parse_int,
 )
-from .protocol.schema import REPLAY_FIELDS
+from .protocol.schema import IDLE_WIDGETS, REPLAY_FIELDS, ROOM_THEMES, SLIDES
 from .reaction import ACTIONS, EMOTIONS, LOOK_KEYS, LOOK_TOKENS
 from .rules import (
     CONDITION_OPS,
@@ -56,16 +55,12 @@ from .rules import (
 )
 from .validation import vol
 from .widgets import (
+    FALLBACK_ENTITIES,
     ICONS,
+    LEGACY_SENSOR_OFFSET,
     clean_widgets_settings,
     slot_types,
 )
-
-SECTION_CORE = "core"
-SECTION_CLIMATE = "climate"
-SECTION_EVENTS = "events"
-SECTION_STOCKS = "stocks"
-SECTION_ADVANCED = "advanced"
 
 
 def _select(
@@ -143,14 +138,41 @@ def _entity_selector() -> OptionalEntitySelector:
     return OptionalEntitySelector()
 
 
+def widget_sources(values: Mapping[str, Any]) -> dict[str, str]:
+    sources = {}
+    for key, widget in clean_widgets_settings(values).items():
+        if not widget["enabled"] or widget["type"] not in (
+            "weather",
+            "sensor",
+            "entity_state",
+            "room_status",
+        ):
+            continue
+        if widget["type"] == "room_status" and (widget["text"] or widget["label"]):
+            continue
+        index = int(key) - LEGACY_SENSOR_OFFSET
+        if (
+            index >= 0
+            and widget["type"] == "sensor"
+            and widget["entity_id"] in ("", values.get(FALLBACK_ENTITIES[index]))
+        ):
+            continue
+        sources[f"source_{key}"] = widget["entity_id"]
+    return sources
+
+
 def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
     def entity_field(field: str) -> tuple[vol.Marker, Any]:
         return (
             vol.Optional(field, description=suggested(str(values.get(field, "")))),
             OptionalEntitySelector(selector.EntitySelectorConfig(domain="camera"))
             if field == "visitor_camera_entity"
+            else OptionalEntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+            if field == "latency_entity"
+            else OptionalEntitySelector(selector.EntitySelectorConfig(domain="weather"))
+            if field == "room_weather_entity"
             else OptionalEntitySelector(selector.EntitySelectorConfig(domain="binary_sensor"))
-            if field in ("visitor_entity", "visitor_property_entity")
+            if field in ("visitor_entity", "visitor_property_entity", "doorbell_entity")
             else _entity_selector(),
         )
 
@@ -182,84 +204,89 @@ def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
             ),
         )
 
-    core: dict[vol.Marker, Any] = {}
-    core[vol.Optional("visitor_framing", default=values.get("visitor_framing", "fit"))] = _select(
-        ("fit", "left", "center", "right"),
-        custom_value=False,
+    groups = {
+        section: dict(entity_field(role.key) for role in ROLES_BY_SECTION.get(section, ()))
+        for section in (
+            "climate",
+            "core",
+            "events",
+            "sources",
+            "security",
+            "weather",
+            "idle",
+            "coffee",
+            "stocks",
+            "advanced",
+        )
+    }
+    for key, current in widget_sources(values).items():
+        groups["sources"][vol.Optional(key, description=suggested(current))] = _entity_selector()
+    groups["weather"][
+        vol.Optional("room_theme", default=values.get("room_theme", DEFAULTS["room_theme"]))
+    ] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(ROOM_THEMES),
+            translation_key="room_theme",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+    groups["idle"] = {
+        vol.Optional(
+            "idle_widget", default=values.get("idle_widget", "default")
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(IDLE_WIDGETS),
+                translation_key="idle_widget",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+        vol.Optional("idle_slides", default=values.get("idle_slides", [])): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(SLIDES),
+                multiple=True,
+                translation_key="idle_widget",
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+        **dict([num_field("slide_seconds", 60, 5, 3600, "s")]),
+        **groups["idle"],
+    }
+    security = groups["security"]
+    security[vol.Optional("visitor_framing", default=values.get("visitor_framing", "fit"))] = (
+        _select(("fit", "left", "center", "right"), custom_value=False)
     )
     for field in REPLAY_FIELDS:
-        core[vol.Optional(field, description=suggested(values.get(field, DEFAULTS[field])))] = (
+        security[vol.Optional(field, description=suggested(values.get(field, DEFAULTS[field])))] = (
             _text()
         )
-    for role in ROLES_BY_SECTION.get(SECTION_CORE, ()):
-        marker, field_selector = entity_field(role.key)
-        core[marker] = field_selector
-    core[
-        vol.Required(
-            CONF_COFFEE_TRIGGER_STATE,
-            default=str(values.get(CONF_COFFEE_TRIGGER_STATE, DEFAULTS[CONF_COFFEE_TRIGGER_STATE])),
-        )
-    ] = selector.TextSelector()
     for field in (
+        CONF_COFFEE_TRIGGER_STATE,
         CONF_COFFEE_ESPRESSO_STATES,
         CONF_COFFEE_LATTE_STATES,
         CONF_COFFEE_COFFEE_STATES,
     ):
-        core[vol.Required(field, default=str(values.get(field, DEFAULTS[field])))] = (
+        groups["coffee"][vol.Required(field, default=str(values.get(field, DEFAULTS[field])))] = (
             selector.TextSelector()
         )
-    for field, minimum, maximum, unit in (
-        (CONF_BONUS_SECONDS, 1, 900, "s"),
-        (CONF_COFFEE_WINDOW_MINUTES, 1, 1440, "min"),
-        (CONF_DOOR_DELAY_MINUTES, 0, 1440, "min"),
+    for section, field, minimum, maximum, unit, step in (
+        ("security", CONF_DOOR_DELAY_MINUTES, *PANEL_TIMINGS[CONF_DOOR_DELAY_MINUTES], 1),
+        ("stocks", "stock_gain_threshold", 0, 100, "%", 0.1),
+        ("stocks", "stock_loss_threshold", 0, 100, "%", 0.1),
+        ("weather", CONF_COLD_THRESHOLD, -50, 50, "°C", 0.1),
+        ("weather", CONF_HOT_THRESHOLD, -50, 80, "°C", 0.1),
+        ("coffee", CONF_COFFEE_WINDOW_MINUTES, 1, 1440, "min", 1),
+        ("advanced", CONF_BONUS_SECONDS, *PANEL_TIMINGS[CONF_BONUS_SECONDS], 1),
+        ("advanced", CONF_PUSH_INTERVAL, *PANEL_TIMINGS[CONF_PUSH_INTERVAL], 1),
     ):
-        marker, field_selector = num_field(field, DEFAULTS[field], minimum, maximum, unit)
-        core[marker] = field_selector
-
-    climate: dict[vol.Marker, Any] = {}
-    for role in ROLES_BY_SECTION.get(SECTION_CLIMATE, ()):
-        marker, field_selector = entity_field(role.key)
-        climate[marker] = field_selector
-    for threshold_field, threshold_min, threshold_max in (
-        (CONF_COLD_THRESHOLD, -50.0, 50.0),
-        (CONF_HOT_THRESHOLD, -50.0, 80.0),
-    ):
-        marker, field_selector = num_field(
-            threshold_field, DEFAULTS[threshold_field], threshold_min, threshold_max, "°C", 0.1
-        )
-        climate[marker] = field_selector
-
-    events: dict[vol.Marker, Any] = {}
-    for role in ROLES_BY_SECTION.get(SECTION_EVENTS, ()):
-        marker, field_selector = entity_field(role.key)
-        events[marker] = field_selector
-
-    stocks: dict[vol.Marker, Any] = {}
-    for role in ROLES_BY_SECTION.get(SECTION_STOCKS, ()):
-        marker, field_selector = entity_field(role.key)
-        stocks[marker] = field_selector
-
-    push_marker, push_selector = num_field(
-        CONF_PUSH_INTERVAL, DEFAULT_PUSH_INTERVAL, MIN_PUSH_INTERVAL, MAX_PUSH_INTERVAL, "s"
-    )
-
+        marker, control = num_field(field, DEFAULTS[field], minimum, maximum, unit, step)
+        groups[section][marker] = control
     return vol.Schema(
         {
-            vol.Required(SECTION_CORE): data_entry_flow.section(
-                vol.Schema(core), {"collapsed": False}
-            ),
-            vol.Required(SECTION_CLIMATE): data_entry_flow.section(
-                vol.Schema(climate), {"collapsed": True}
-            ),
-            vol.Required(SECTION_EVENTS): data_entry_flow.section(
-                vol.Schema(events), {"collapsed": True}
-            ),
-            vol.Required(SECTION_STOCKS): data_entry_flow.section(
-                vol.Schema(stocks), {"collapsed": True}
-            ),
-            vol.Required(SECTION_ADVANCED): data_entry_flow.section(
-                vol.Schema({push_marker: push_selector}), {"collapsed": True}
-            ),
+            (
+                vol.Optional(section) if section == "sources" else vol.Required(section)
+            ): data_entry_flow.section(vol.Schema(controls), {"collapsed": section != "climate"})
+            for section, controls in groups.items()
+            if controls
         }
     )
 
@@ -415,7 +442,13 @@ def widget_slot_schema(values: Mapping[str, Any], slot: int) -> vol.Schema:
         if not prefix:
             fields[
                 vol.Optional("type", description=suggested(str(values.get("type", "sensor"))))
-            ] = _select(slot_types(slot), custom_value=False)
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(slot_types(slot)),
+                    translation_key="widget_type",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            )
         for key, control in (
             ("entity_id", _entity_selector()),
             ("label", _text()),
@@ -435,6 +468,7 @@ def flatten_sections(user_input: Mapping[str, Any]) -> dict[str, Any]:
     flat: dict[str, Any] = {}
     for key, value in user_input.items():
         if isinstance(value, Mapping):
+            flat.update({role.key: "" for role in ROLES_BY_SECTION.get(key, ())})
             flat.update(value)
         else:
             flat[key] = value
@@ -455,6 +489,10 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
         cleaned[field] = str(user_input.get(field) or "").strip()
     for field in REPLAY_FIELDS:
         cleaned[field] = str(user_input.get(field) or DEFAULTS[field]).strip()
+    cleaned["idle_widget"] = user_input.get("idle_widget", "default")
+    cleaned["idle_slides"] = user_input.get("idle_slides", [])
+    cleaned["slide_seconds"] = parse_int(user_input.get("slide_seconds")) or 60
+    cleaned["room_theme"] = user_input.get("room_theme", DEFAULTS["room_theme"])
     cleaned["visitor_framing"] = user_input.get("visitor_framing", "fit")
     cleaned[CONF_COFFEE_TRIGGER_STATE] = (
         str(
@@ -477,7 +515,7 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
         cleaned[field] = parse_int(user_input.get(field))
         if cleaned[field] is None:
             cleaned[field] = DEFAULTS[field]
-    for field in (CONF_COLD_THRESHOLD, CONF_HOT_THRESHOLD):
+    for field in THRESHOLD_FIELDS:
         raw = user_input.get(field, DEFAULTS[field])
         try:
             cleaned[field] = float(raw)

@@ -41,6 +41,12 @@ class ESPCatConnectedSensor(ESPCatEntity, BinarySensorEntity):
 
     @property
     @override
+    def extra_state_attributes(self) -> dict[str, str]:
+        slide = self._coordinator.sent_slide
+        return {"last_sent_slide": slide} if slide else {}
+
+    @property
+    @override
     def is_on(self) -> bool:
         return self._coordinator.connected
 

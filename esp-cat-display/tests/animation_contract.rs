@@ -37,6 +37,11 @@ impl RustFixture {
         let expressions: Vec<&str> = self.expressions.iter().map(String::as_str).collect();
         let emotions: Vec<&str> = self.emotions.iter().map(String::as_str).collect();
         let actions: Vec<&str> = self.actions.iter().map(String::as_str).collect();
+        let items: Vec<_> = ITEM_TOKENS
+            .iter()
+            .copied()
+            .chain(Dish::ALL.iter().map(|d| d.token()))
+            .collect();
         let neck = ["none", "scarf"];
         let props = [
             "none",
@@ -50,7 +55,7 @@ impl RustFixture {
         let rust = compiler::RustRegistry {
             hat: HAT_TOKENS,
             glasses: GLASSES_TOKENS,
-            item: ITEM_TOKENS,
+            item: &items,
             fur: FUR_TOKENS,
             build: BUILD_TOKENS,
             tail: TAIL_TOKENS,
@@ -192,20 +197,24 @@ fn v2_engine_rejections_meeting_offline_priority_cooldown_touch_and_touch_clear(
         engine.react_v2(happy, 10),
         V2Outcome::Rejected(V2Reason::Offline)
     );
-    let mut door = c;
-    door.door = true;
-    let mut engine = Engine::new(door, 0);
-    assert_eq!(
-        engine.react_v2(happy, 10),
-        V2Outcome::Rejected(V2Reason::Priority)
-    );
-    let mut guard = c;
-    guard.guard = true;
-    let mut engine = Engine::new(guard, 0);
-    assert_eq!(
-        engine.react_v2(happy, 10),
-        V2Outcome::Rejected(V2Reason::Priority)
-    );
+    for (room, base) in [
+        (Context { guard: true, ..c }, Id::Guard),
+        (Context { door: true, ..c }, Id::Door),
+    ] {
+        let mut engine = Engine::new(room, 0);
+        assert_eq!(engine.frame.id, base);
+        assert_eq!(engine.react_v2(happy, 10), V2Outcome::Accepted);
+        engine.advance(room, 2009, 3);
+        assert!(engine.v2_active().is_some());
+        assert_eq!(engine.frame.id, Id::ReactHappy);
+        engine.advance(room, 2010, 3);
+        assert!(engine.v2_active().is_none());
+        assert_eq!(engine.frame.id, base);
+        assert_eq!(engine.react_v2(happy, 3000), V2Outcome::Accepted);
+        engine.sync(meeting, 3001);
+        assert_eq!(engine.frame.id, Id::Meeting);
+        assert!(engine.v2_active().is_none());
+    }
     let mut cold = c;
     cold.cold = true;
     let mut engine = Engine::new(cold, 0);

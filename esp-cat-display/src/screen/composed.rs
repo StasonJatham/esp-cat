@@ -1,0 +1,305 @@
+use super::*;
+use crate::{
+    animation::{
+        BubbleState, Composition, V2_BUBBLE_ICON_TOKENS, V2_BUBBLE_TYPE_TOKENS, token_str,
+    },
+    live::Painter,
+    pet::art::*,
+};
+
+pub struct LivePet {
+    painter: Painter,
+    bubble: BubbleState,
+    lift: u8,
+    active: bool,
+    day: bool,
+}
+
+impl LivePet {
+    pub const EMPTY: Self = Self {
+        painter: Painter::EMPTY,
+        bubble: BubbleState::none(),
+        lift: 0,
+        active: false,
+        day: false,
+    };
+
+    pub fn update_room(&self, view: &ViewState, dirty: DirtyColumns, pixels: &mut [u16]) {
+        for range in dirty.column_ranges() {
+            for x in range.start..range.end {
+                let col = &mut pixels[x * FRAME_HEIGHT..(x + 1) * FRAME_HEIGHT];
+                let mut cache = [usize::MAX; 12];
+                column_widgets(
+                    &view.data,
+                    view.day,
+                    x,
+                    col,
+                    &mut cache,
+                    view.frame,
+                    &view.widgets,
+                );
+                self.column(view, x, col, &mut cache);
+                if view.quiet_bell != Bell::Off && x < 12 {
+                    view.quiet_bell.column(view.day, x, col, &mut cache);
+                }
+            }
+        }
+    }
+
+    pub fn prepare(
+        &mut self,
+        view: &ViewState,
+        composition: Option<&Composition>,
+        dirty: &mut DirtyColumns,
+    ) -> bool {
+        let current = composition.filter(|_| {
+            view.data.online
+                && !view.data.active
+                && !view.frame.id.is_visitor()
+                && view.displayed_room().is_none_or(|r| r.warning == 0)
+        });
+        let changed = match current {
+            Some(c) => {
+                let full = !self.active || self.bubble != c.bubble || self.day != view.day;
+                let previous_lift = self.lift;
+                let mask = self.paint(view, c);
+                if full || previous_lift != self.lift {
+                    u64::MAX
+                } else {
+                    mask
+                }
+            }
+            None if self.active => u64::MAX,
+            None => return false,
+        };
+        self.active = current.is_some();
+        if changed == 0 {
+            return false;
+        }
+        let mut drawn = false;
+        for (i, s) in view.widgets.slots.iter().enumerate() {
+            if !s.enabled || s.kind != WidgetKind::Pet {
+                continue;
+            }
+            drawn = true;
+            let rect = if wide(&view.widgets, i) {
+                footer_rect(i)
+            } else {
+                SLOT_RECTS[i]
+            };
+            if i == 3
+                && let Some(scene) = view.displayed_room()
+            {
+                let rect = room::pet_rect(scene, view.frame);
+                for x in rect.x..rect.x_end() {
+                    dirty.set(x);
+                }
+            } else if i == 3 && changed != u64::MAX {
+                let (left, scale) = if self.bubble == BubbleState::none() {
+                    (32, 5)
+                } else {
+                    (56, 4)
+                };
+                for col in 0..48 {
+                    if changed & (1 << col) != 0 {
+                        for x in 0..scale {
+                            dirty.set(left + col * scale + x);
+                        }
+                    }
+                }
+            } else {
+                for x in rect.x..rect.x + rect.w {
+                    dirty.set(x);
+                }
+            }
+        }
+        drawn && self.active
+    }
+
+    fn paint(&mut self, view: &ViewState, c: &Composition) -> u64 {
+        self.day = view.day;
+        self.bubble = c.bubble;
+        let mut pose = if let Some(scene) = c.idle_scene {
+            scene.pose(view.frame, seasonal_hat(&view.data) != 0)
+        } else {
+            let mut pose = view.frame.id.pose(usize::from(view.frame.index));
+            if view.frame.id == Id::Lunch {
+                Dish::daily(&view.data.date).serve(&mut pose, usize::from(view.frame.index));
+            } else {
+                c.apply_pose(&mut pose);
+            }
+            pose
+        };
+        if pose.look.hat == Hat::None {
+            match seasonal_hat(&view.data) {
+                SANTA_HAT => pose.look.hat = Hat::Santa,
+                0 => {}
+                _ => pose.look.hat = Hat::Party,
+            }
+        }
+        let missing = (pose.look.hat.headroom() - pose.head_origin().1).max(0);
+        let lift = if self.bubble == BubbleState::none() {
+            missing.min(2)
+        } else {
+            0
+        };
+        pose.y += lift;
+        pose.head_dy += missing - lift;
+        self.lift = lift as u8;
+        let tick = c.elapsed_ms.saturating_mul(u32::from(c.speed_pct)) / 100;
+        let f = if c.idle_scene.is_some() {
+            usize::from(view.frame.index)
+        } else {
+            (tick / 120) as usize
+        };
+        for i in 0..usize::from(c.effect_count) {
+            let e = c.effects[i];
+            if e.intensity > 0
+                && (e.duration_ms == 0 || c.elapsed_ms < e.duration_ms)
+                && let Some(kind) = c.effect_kind(i).and_then(Effect::parse)
+            {
+                pose.push_effect(kind);
+            }
+        }
+        if let Some(effect) = c.channel_token(38).and_then(Effect::parse) {
+            pose.push_effect(effect);
+        }
+        self.painter.draw(&pose, f, self.day)
+    }
+
+    pub fn column(&self, view: &ViewState, x: usize, out: &mut [u16], cache: &mut [usize; 12]) {
+        if !self.active {
+            return;
+        }
+        for (i, s) in view.widgets.slots.iter().enumerate() {
+            if !s.enabled || s.kind != WidgetKind::Pet {
+                continue;
+            }
+            let scene = room::selected(&view.data, view.frame, &view.widgets);
+            let rect = if let Some(room) = scene
+                && i == 3
+            {
+                room::pet_rect(room, view.frame)
+            } else if wide(&view.widgets, i) {
+                footer_rect(i)
+            } else {
+                SLOT_RECTS[i]
+            };
+            if !(rect.x..rect.x + rect.w).contains(&x) {
+                continue;
+            }
+            let h = rect.h.min(224).min(rect.w * 224 / 240);
+            let w = h * 240 / 224;
+            let left = rect.x + (rect.w - w) / 2;
+            if !(left..left + w).contains(&x) {
+                continue;
+            }
+            if let Some(room) = scene
+                && i == 3
+            {
+                if room.theme.custom() {
+                    scenes::backdrop(room, &view.data, x, out);
+                } else {
+                    room::background(room, view.data.weather_tick, x, out);
+                }
+            }
+            let u = (x - left) * 240 / w;
+            let top = rect.y + (rect.h - h) / 2;
+            let bg = if self.day { DAY_SOFT } else { NIGHT_SOFT };
+            let compact = self.bubble != BubbleState::none();
+            let (scale, ox, oy) = if compact {
+                (4, 24, 64)
+            } else {
+                (5, 0, 12 - 5 * usize::from(self.lift))
+            };
+            let sprite = self
+                .painter
+                .column(u.saturating_sub(ox).min(48 * scale - 1) / scale);
+            for j in 0..h {
+                let v = j * 224 / h;
+                let pixel = if compact && v < 64 {
+                    self.bubble_pixel(u, v, bg)
+                } else if (ox..ox + 48 * scale).contains(&u) && (oy..oy + 40 * scale).contains(&v) {
+                    self.painter.pixel(sprite[(v - oy) / scale])
+                } else {
+                    bg
+                };
+                if scene.is_none() || i != 3 || pixel != bg {
+                    out[319 - top - j] = pixel;
+                }
+            }
+            cache.fill(usize::MAX);
+        }
+    }
+
+    fn bubble_pixel(&self, x: usize, y: usize, bg: u16) -> u16 {
+        let b = &self.bubble;
+        let fill = if self.day {
+            rgb565(0xe4edf4)
+        } else {
+            rgb565(0x24272b)
+        };
+        let ink = if self.day { DAY_FG } else { NIGHT_FG };
+        let accent = if self.day { DAY_BLUE } else { NIGHT_BLUE };
+        if y >= 48 {
+            let speech = token_str(V2_BUBBLE_TYPE_TOKENS, b.kind) == "speech";
+            return if (speech && x.abs_diff(115) < (64 - y) / 2)
+                || (!speech
+                    && ((x.abs_diff(123) < 5 && (50..57).contains(&y))
+                        || (x.abs_diff(112) < 3 && y >= 59)))
+            {
+                fill
+            } else {
+                bg
+            };
+        }
+        if y < 2 || !(4..236).contains(&x) || (x.abs_diff(120) > 107 && y.abs_diff(25) > 17) {
+            return bg;
+        }
+        let both = !b.value.is_empty() || !b.secondary.is_empty();
+        let icon = token_str(V2_BUBBLE_ICON_TOKENS, b.icon);
+        let offset = if icon == "none" { 0 } else { 10 };
+        if offset > 0 && (12..26).contains(&x) && (18..32).contains(&y) {
+            let rows: [u8; 7] = match icon {
+                "stock_up" => [8, 28, 62, 8, 8, 8, 8],
+                "stock_down" => [8, 8, 8, 8, 62, 28, 8],
+                "heart" => [0, 54, 127, 127, 62, 28, 8],
+                "cup" => [0, 126, 69, 69, 126, 60, 0],
+                "note" => [15, 9, 9, 9, 57, 59, 3],
+                "zzz" => [127, 2, 4, 8, 16, 32, 127],
+                _ => [8, 8, 28, 127, 28, 8, 8],
+            };
+            if rows[(y - 18) / 2] & (64 >> ((x - 12) / 2)) != 0 {
+                return accent;
+            }
+        }
+        let text = |bytes: &[u8], center: usize, top: usize, width: usize, color: u16| {
+            let scale = if bytes.len() * 12 <= width { 2 } else { 1 };
+            let left = center.saturating_sub(bytes.len() * 3 * scale);
+            if x >= left && y >= top && y < top + 7 * scale {
+                let dx = (x - left) / scale;
+                if let Some(&c) = bytes.get(dx / 6)
+                    && dx % 6 < 5
+                    && glyph(c)[(y - top) / scale] & (16 >> (dx % 6)) != 0
+                {
+                    return color;
+                }
+            }
+            fill
+        };
+        if both && y >= 25 {
+            if x < 120 {
+                return text(b.value.as_bytes(), 64 + offset, 28, 110 - offset * 2, ink);
+            }
+            text(b.secondary.as_bytes(), 176, 28, 110, accent)
+        } else {
+            text(
+                b.text.as_bytes(),
+                120 + offset,
+                if both { 8 } else { 18 },
+                208 - offset * 2,
+                ink,
+            )
+        }
+    }
+}

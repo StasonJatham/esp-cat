@@ -431,30 +431,8 @@ fn laptop_meeting_sleep_and_stock_combinations_stay_distinct_and_animated() {
 #[path = "character_visual/composition.rs"]
 mod composition;
 
-#[test]
-fn lunch_whiskers_stay_separate_and_lift_during_the_bite() {
-    for paper in [0, PAPER] {
-        for f in 0..usize::from(Id::Lunch.spec().frames) {
-            let mut pose = Id::Lunch.pose(f);
-            let (x, y) = pose.head_origin();
-            let cat = tabby::small(pose, f, paper);
-            pose.whiskers = false;
-            let bare = tabby::small(pose, f, paper);
-            for side in [-1, 1] {
-                let tips: Vec<_> = (0..cat.h)
-                    .filter(|&row| {
-                        let i = row * cat.w + (x + side * 16) as usize;
-                        cat.p[i] != bare.p[i]
-                    })
-                    .map(|row| row as i32 - y)
-                    .collect();
-                assert_eq!(tips.len(), 3, "frame {f}, side {side}");
-                assert!(tips.windows(2).all(|pair| pair[1] - pair[0] >= 2));
-                assert_eq!(tips[1], if f == 8 { 14 } else { 15 });
-            }
-        }
-    }
-}
+#[path = "character_visual/meals.rs"]
+mod meals;
 
 #[test]
 fn guard_uniform_stays_on_the_body_when_the_head_turns() {
@@ -543,5 +521,131 @@ fn whiskers_respect_the_face_and_foreground_in_every_registered_frame() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn waving_paws_connect_to_their_own_shoulders() {
+    for lift in 0..=6 {
+        let mut pose = showcase_dance();
+        pose.paw_l = lift.max(1);
+        pose.paw_r = lift;
+        let arms = tabby::layer_canvas(pose, 0, Layer::Arms);
+        for side in [-1, 1] {
+            let mut last = 0u32;
+            for y in 23..=31 {
+                let mut row = 0;
+                for x in 1..=19 {
+                    if arms.p[48 * y + (20 + side * x) as usize] != tabby::TRANSPARENT {
+                        row |= 1 << x;
+                    }
+                }
+                assert!(
+                    row != 0 && (y == 23 || row & last != 0),
+                    "side {side}, lift {lift}, y {y}"
+                );
+                last = row;
+            }
+        }
+    }
+}
+
+#[test]
+fn door_gust_lifts_the_attached_scarf_then_settles_without_covering_the_face() {
+    let steps = (Id::Door.spec().play)(2, Default::default());
+    let (gust, rest) = steps.split_at(36);
+    assert_eq!(rest[0].0, 0);
+    let mut tips = Vec::new();
+    let mut tuft = false;
+    for &(index, _) in gust {
+        let f = usize::from(index);
+        let pose = Id::Door.pose(f);
+        let scarf = tabby::layer_canvas(pose, f, Layer::Neck);
+        let effects = tabby::layer_canvas(pose, f, Layer::Effects);
+        let visible = |x: usize, y: usize| scarf.p[y * scarf.w + x] != tabby::TRANSPARENT;
+        assert!(visible(23, 24) && visible(23, 26), "loose knot at {f}");
+        let tip = (0..scarf.w)
+            .find(|&x| (26..36).any(|y| visible(x, y)))
+            .unwrap();
+        assert!(
+            (tip..=23).all(|x| (24..36).any(|y| visible(x, y))),
+            "broken scarf at {f}"
+        );
+        tips.push(tip);
+        for (i, &pixel) in effects.p.iter().enumerate() {
+            if pixel == tabby::TRANSPARENT {
+                continue;
+            }
+            let (x, y) = (i % effects.w, i / effects.w);
+            assert!(
+                (x >= 28 && y < 13) || y >= 18,
+                "effect over face at {f}: {x},{y}"
+            );
+            tuft |= y < 13 && ORANGE.contains(&pixel);
+        }
+    }
+    assert!(tuft && tips.iter().min().unwrap() <= &3);
+    assert!(tips[0] >= 19 && tips.last().unwrap() >= &19);
+    assert!(tips.windows(2).all(|pair| pair[0].abs_diff(pair[1]) <= 4));
+    let end = usize::from(gust.last().unwrap().0);
+    for paper in [PAPER, 0] {
+        assert_eq!(
+            tabby::small(Id::Door.pose(0), 0, paper).p,
+            tabby::small(Id::Door.pose(end), end, paper).p
+        );
+    }
+}
+
+#[test]
+fn door_stays_alive_between_gusts() {
+    for (seed, duration) in [18320, 8040, 11160, 6400].into_iter().enumerate() {
+        let steps = (Id::Door.spec().play)(seed as u32, Default::default());
+        assert_eq!(steps.iter().map(|s| u32::from(s.1)).sum::<u32>(), duration);
+        for paper in [0, PAPER] {
+            let mut last = tabby::small(Id::Door.pose(0), 0, paper).p;
+            let mut held = 0;
+            for &(index, ms) in steps {
+                let f = usize::from(index);
+                let pixels = tabby::small(Id::Door.pose(f), f, paper).p;
+                if pixels != last {
+                    held = 0;
+                    last = pixels;
+                }
+                held += u32::from(ms);
+                assert!(held <= 2400, "door sequence {seed} frozen for {held} ms");
+            }
+        }
+    }
+}
+
+#[test]
+fn butterfly_stays_above_the_cat_and_the_existing_paw_lifts() {
+    for frame in 0..usize::from(Id::Chase.spec().frames) {
+        let pose = Id::Chase.pose(frame);
+        let prop = tabby::layer_canvas(pose, frame, Layer::FrontProp);
+        assert!(prop.p[..12 * 48].iter().any(|&v| v != tabby::TRANSPARENT));
+        assert!(prop.p[12 * 48..].iter().all(|&v| v == tabby::TRANSPARENT));
+        let arms = tabby::layer_canvas(pose, frame, Layer::Arms);
+        let body = tabby::layer_canvas(pose, frame, Layer::Body);
+        assert_eq!(body.p[34 * 48 + 36], tabby::TRANSPARENT);
+        let resting = |x: usize| arms.p[35 * 48 + x] != tabby::TRANSPARENT;
+        assert!(resting(15));
+        assert_eq!(resting(25), frame == 0);
+        assert_eq!(pose.paw_r > 0, frame != 0);
+    }
+}
+
+#[test]
+fn chin_shadow_is_continuous_across_the_muzzle() {
+    let pose = Id::Lunch.pose(15);
+    let head = tabby::layer_canvas(pose, 15, Layer::Head);
+    let (x, y) = pose.head_origin();
+    for row in [20, 21] {
+        let center = ((y + row) * 48 + x) as usize;
+        assert!(
+            head.p[center - 5..=center + 5]
+                .iter()
+                .all(|&c| c == head.p[center])
+        );
     }
 }

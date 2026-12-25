@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import secrets
 import socket
@@ -9,7 +10,7 @@ from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from aiohttp import HttpVersion10, web
+from aiohttp import ClientError, HttpVersion10, web
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import EventStateChangedData, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -19,6 +20,7 @@ from homeassistant.util.hass_dict import HassKey
 from . import replay
 from .api import PanelClient, PanelError
 
+_LOGGER = logging.getLogger(__name__)
 WIDTH, HEIGHT = 240, 216
 VISITOR_BYTES = WIDTH * HEIGHT * 9 // 8
 VIDEO_CHUNK = 1460
@@ -121,6 +123,11 @@ class VisitorStream:
         self.hass = hass
         self.client = client
         self.sensor = str(config.get("visitor_entity", ""))
+        self.doorbell = str(config.get("doorbell_entity") or "")
+        self._ring_task: asyncio.Task[None] | None = None
+        self._ring_playing = False
+        self._property_task: asyncio.Task[None] | None = None
+        self._played_edge = 0
         self.property_sensor = str(config.get("visitor_property_entity", ""))
         self.camera = str(config.get("visitor_camera_entity", ""))
         self.framing = str(config.get("visitor_framing", "fit"))
@@ -165,6 +172,7 @@ class VisitorStream:
         if self._expiry is not None:
             self._expiry.cancel()
             self._expiry = None
+        self._ring_playing = False
         self.clip = None
         self.testing = False
         self._holding = False
@@ -173,10 +181,15 @@ class VisitorStream:
         self._reset()
         self.refresh()
 
-    def play(self, clip: bytes) -> None:
+    def play(self, clip: bytes, *, doorbell: bool = False) -> None:
+        if not doorbell and (self._ring_playing or self._ring_task is not None):
+            return
         if self.stopped or self.meeting() or self._live():
             return
+        if self._property_task and self._property_task is not asyncio.current_task():
+            self._property_task.cancel()
         self._reset()
+        self._ring_playing = doorbell
         self.clip = clip
         self._expiry = asyncio.get_running_loop().call_later(replay.DURATION_SECONDS, self._expire)
         if self.task is not None:
@@ -190,7 +203,9 @@ class VisitorStream:
             if not self.replay_camera:
                 raise HomeAssistantError("Configure a Frigate replay camera first")
             try:
-                clip = await replay.latest(self.hass, self.replay_camera, self.replay_zone)
+                clip = await replay.latest(
+                    self.hass, self.replay_camera, self.replay_zone, self.property_sensor
+                )
             except Exception:
                 raise HomeAssistantError("Cannot load the latest completed Frigate event") from None
             if not clip:
@@ -204,8 +219,57 @@ class VisitorStream:
             self._expiry = asyncio.get_running_loop().call_later(30, self._expire)
             self.refresh()
 
+    async def _quiet_ring(self) -> None:
+        if not self.stopped:
+            with suppress(PanelError):
+                await self.client.async_push("/v2/bell/quiet")
+
+    async def _ring(self, end: int) -> None:
+        try:
+            if self.stopped or self.meeting():
+                return
+            try:
+                await self.client.async_push("/v2/bell")
+            except PanelError as err:
+                _LOGGER.warning("ESP Cat bell unavailable (%s)", type(err).__name__)
+            if not self.replay_camera or self._live():
+                return
+            async with asyncio.timeout(15):
+                clip = await replay.preview(self.hass, self.replay_camera, end - 60, end)
+                if clip is None:
+                    await asyncio.sleep(2)
+                    clip = await replay.preview(self.hass, self.replay_camera, end - 60, end)
+            if clip and self._ring_task is asyncio.current_task():
+                self.play(clip, doorbell=True)
+        except Exception as err:
+            _LOGGER.warning("Doorbell replay unavailable (%s)", type(err).__name__)
+        finally:
+            if self._ring_task is asyncio.current_task():
+                self._ring_task = None
+
     def state_changed(self, data: EventStateChangedData) -> None:
         old, new = data.get("old_state"), data.get("new_state")
+        if (
+            self.doorbell
+            and data.get("entity_id") == self.doorbell
+            and old is not None
+            and old.state == STATE_OFF
+            and new is not None
+            and new.state == STATE_ON
+            and self.hass.is_running
+            and not self.stopped
+        ):
+            if self.meeting():
+                self.refresh()
+                _ = self.hass.async_create_task(self._quiet_ring(), "ESP Cat quiet doorbell")
+                return
+            if self._ring_task is not None:
+                self._ring_task.cancel()
+            if self.clip is not None:
+                self._reset()
+            self._ring_task = self.hass.async_create_task(
+                self._ring(int(new.last_changed.timestamp())), "ESP Cat doorbell"
+            )
         if (
             data.get("entity_id") == self.sensor
             and new is not None
@@ -230,6 +294,46 @@ class VisitorStream:
             and not self.meeting()
         ):
             _ = self.hass.async_create_task(self._watch())
+            if (
+                new.state == STATE_ON
+                and self.replay_camera
+                and not self.stopped
+                and not self._live()
+            ):
+                if self._property_task:
+                    self._property_task.cancel()
+                self._property_task = self.hass.async_create_background_task(
+                    self._perimeter(int(new.last_changed.timestamp())), "ESP Cat perimeter"
+                )
+
+    def covered(self, start: int, end: int) -> bool:
+        return bool(self._played_edge and start <= self._played_edge <= end)
+
+    async def _perimeter(self, stamp: int) -> None:
+        try:
+            for wait in (5, 4, 8, 15):
+                await asyncio.sleep(wait)
+                if (
+                    self.stopped
+                    or self.meeting()
+                    or self._live()
+                    or self._ring_playing
+                    or self._ring_task
+                ):
+                    return
+                try:
+                    clip = await replay.perimeter_preview(self.hass, self.replay_camera, stamp)
+                except TimeoutError, OSError, ClientError:
+                    continue
+                if clip:
+                    self.play(clip)
+                    if self.clip is clip:
+                        self._played_edge = stamp
+                    return
+            _LOGGER.warning("ESP Cat perimeter preview unavailable after four attempts")
+        finally:
+            if self._property_task is asyncio.current_task():
+                self._property_task = None
 
     async def _watch(self) -> None:
         if not self.stopped and not self.meeting():
@@ -237,6 +341,13 @@ class VisitorStream:
                 await self.client.async_push("/v2/watch")
 
     def refresh(self) -> None:
+        if self._property_task and (
+            self.stopped or self.meeting() or self._live() or self._ring_task
+        ):
+            self._property_task.cancel()
+        if self._ring_task is not None and (self.stopped or self.meeting()):
+            self._ring_task.cancel()
+            self._ring_task = None
         if self.stopped or self.meeting() or (self.clip is not None and self._live()):
             if self.clip is not None and self.task is not None and not self.task.cancelling():
                 self.task.cancel()
@@ -254,8 +365,16 @@ class VisitorStream:
             self.refresh()
 
     async def stop(self) -> None:
+        perimeter = self._property_task
+        ring = self._ring_task
         self.stopped = True
         self.refresh()
+        if perimeter is not None:
+            with suppress(asyncio.CancelledError):
+                await perimeter
+        if ring is not None:
+            with suppress(asyncio.CancelledError):
+                await ring
         if self.task is not None:
             with suppress(asyncio.CancelledError):
                 await self.task
@@ -354,6 +473,9 @@ class VisitorStream:
             return
         smooth = response.headers.get("X-ESP-Cat-Video", "").startswith("delta-")
         previous = b""
+        packets: dict[tuple[bytes, bytes], bytes] | None = (
+            {} if response.headers.get("X-ESP-Cat-Video") == "delta-replay" else None
+        )
         video = self._video("X-ESP-Cat-Video" in response.headers, smooth)
         try:
             sock = transport.get_extra_info("socket")
@@ -376,13 +498,22 @@ class VisitorStream:
                     continue
                 blocked_since = None
                 if smooth:
-                    data = await asyncio.to_thread(delta_packet, frame, previous)
+                    pair = (frame, previous)
+                    if packets is not None and pair in packets:
+                        data = packets[pair]
+                    else:
+                        data = await asyncio.to_thread(delta_packet, frame, previous)
+                        if packets is not None:
+                            if len(packets) <= replay.CACHE_FRAMES:
+                                packets[pair] = data
+                            else:
+                                packets = None
                     previous = frame
                 else:
                     data = frame
                 async with asyncio.timeout(4):
                     for offset in range(0, len(data), VIDEO_CHUNK):
-                        if offset:
+                        if offset and transport.get_write_buffer_size():
                             await asyncio.sleep(0.016)
                         if not self._active() or transport.is_closing():
                             return

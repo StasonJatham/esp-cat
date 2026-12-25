@@ -265,3 +265,66 @@ fn wardrobe_state_selects_the_baked_action_and_independent_accessories() {
         ]
     );
 }
+
+#[test]
+fn queued_reactions_expire_before_mutating_the_engine() {
+    let mut engine = Engine::new(ctx(10), 0);
+    let st = parse_simple_react(&["dance", "50", "5000", "100", "-"]).unwrap();
+    for now in [700, 701] {
+        assert_eq!(
+            animation::V2Request::new(1, st, 700).dispatch(&mut engine, now),
+            V2Outcome::Rejected(V2Reason::Timeout)
+        );
+        assert!(engine.v2_active().is_none());
+    }
+    assert_eq!(
+        animation::V2Request::new(2, st, 1400).dispatch(&mut engine, 1399),
+        V2Outcome::Accepted
+    );
+}
+
+#[test]
+fn both_protocols_advance_dance_until_the_same_deadline() {
+    let c = ctx(10);
+    let mut legacy = Engine::new(c, 0);
+    let mut modern = Engine::new(c, 0);
+    let v1=state::parse_react("POST /react/happy/dance/50/5000/none/none/none/orange/normal/classic HTTP/1.1\r\nX-Panel-Key: k\r\n\r\n","k").unwrap();
+    assert!(legacy.react(v1, 0));
+    assert_eq!(
+        modern.react_v2(
+            parse_simple_react(&["dance", "50", "5000", "100", "-"]).unwrap(),
+            0
+        ),
+        V2Outcome::Accepted
+    );
+    for now in (0..=5000).step_by(25) {
+        legacy.advance(c, now, 42);
+        modern.advance(c, now, 42);
+        assert_eq!(
+            (legacy.frame.id, legacy.frame.index, legacy.due),
+            (modern.frame.id, modern.frame.index, modern.due)
+        );
+        assert_eq!(legacy.frame.id == Id::ReactDance, now < 5000);
+    }
+}
+
+#[test]
+fn menu_items_drive_the_eating_sequence() {
+    for &dish in Dish::ALL {
+        let wire = format!(
+            "v2|-|eat|75|6500|100|look:none,none,{},orange,normal,classic|-|-|-|-|-|85|0",
+            dish.token()
+        );
+        let mut engine = Engine::new(ctx(10), 0);
+        let state = parse_pipe_state(&wire).unwrap();
+        assert_eq!(engine.react_v2(state, 0), V2Outcome::Accepted);
+        for step in 0..22 {
+            let mut pose = engine.frame.id.pose(0);
+            engine
+                .v2_composition(190 * step)
+                .unwrap()
+                .apply_pose(&mut pose);
+            assert_eq!(pose.prop, Prop::Meal(dish, ((step % 11 + 6) % 16) as u8));
+        }
+    }
+}

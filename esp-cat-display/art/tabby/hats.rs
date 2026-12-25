@@ -3,9 +3,25 @@ use crate::pet::art::*;
 
 pub(super) fn draw(p: &mut Painter, pose: &Pose) {
     let (x, y) = pose.head_origin();
-    let top = y - 2;
+    let top = y - pose.look.hat.headroom();
     match pose.look.hat {
         Hat::None => {}
+        Hat::Santa => p.stamp(
+            x - 9,
+            top,
+            1,
+            &[
+                ".........#######",
+                ".......##ppPPPPP##",
+                ".....##ppPPPPPPPpp##",
+                "....#ppPPPPPPPPP##pp#",
+                "...#pPPPPPPPPPPPP#.###",
+                "..#################www#",
+                ".#wwwwwwwwwwwwwwww#www#",
+                ".#wwwwwwwwwwwwwwww####",
+                "..################",
+            ],
+        ),
         Hat::Wizard => p.stamp(
             x - 11,
             top,
@@ -95,7 +111,7 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
         Hat::Cap => {
             p.stamp(
                 x - 11,
-                top - 2,
+                top,
                 1,
                 &[
                     "........#######........",
@@ -135,17 +151,17 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
         }
         Hat::Crown => {
             p.stamp(
-                x - 5,
+                x - 6,
                 top,
                 1,
                 &[
-                    "#..#...#..#",
-                    "#..#...#..#",
-                    "#1.#...#.1#",
-                    "#11#111#11#",
-                    "#111111111#",
-                    "#222222222#",
-                    "###########",
+                    "##...###...##",
+                    "#1#..#1#..#1#",
+                    "#11##171##11#",
+                    "#21111111112#",
+                    "#11711811711#",
+                    "#22222222222#",
+                    "#############",
                 ],
             );
         }
