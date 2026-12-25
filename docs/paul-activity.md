@@ -27,9 +27,20 @@ content: |
 
 - Intervals start after a completed display write. Durations use the panel clock. Local times are estimated at receipt. An unchanged frame adds no transition. A state reply describes the last completed draw, so it can lag a command by one synchronization cycle.
 - The panel retains up to six transitions until delivery and repeats its latest state for reconnects. A missing sequence leaves an explicit gap. Hidden intervals earn no visible time. HA holds up to 512 changes in memory for 20 minutes and exposes the latest 12 on the sensor. An integration reload or detected panel restart resets the in-memory window. A disconnected panel earns no additional time until a new report arrives.
-- Visible seconds are ranked by action. Movement counts use action and motion code. Outfit counts use the reported equipment codes. These are variation indicators, not a count of perceptually unique animations. Repetition compares adjacent action names even if clothing changes.
+- `visible_seconds` ranks actions by visible time. `action_share_pct` uses that total as the denominator. `episodes` counts uninterrupted runs of the same action and `longest_episode_seconds` gives the longest run per action. Hidden intervals and sequence gaps separate runs and exclude the pair across the gap from both repetition rates.
+- `action_repeat_pct` (also available as `repeat_pct`) compares adjacent action names. `movement_repeat_pct` compares the action and motion code together. For eight consecutive Guard steps with motion codes 1 through 8, HA reports one episode, eight distinct movements, 100% action repetition and 0% movement repetition. An outfit change alone still repeats the same movement. Codes approximate visual variation.
 - Interruptions are inferred when an idle, API or touch action gives way to a meeting, camera, notification, sensor or weather scene. Rejected engine requests are counted separately since boot with the latest reason. Neither camera pixels nor notification contents travel in this header.
 - Sensor attributes refresh on changes and approximately every 30 seconds during steady scenes. Older firmware continues to function without activity reports.
+
+## Optional habits
+
+In the integration options, open the entity settings, expand **Info panel · City and Mountains**, enable **Learn Paul's habits**, then save. Learning starts off for each panel. Meeting priority stays unchanged.
+
+HA counts successful petting from the panel counters and explicit manual reactions with a direct HA user context and a v2 playback confirmation. It uses the local time of confirmation. Touches reported together share one time slot. Previews, transport receipts, accepted requests awaiting playback, automated reactions, AI suggestions and Paul's own choices add nothing to this profile.
+
+HA stores up to 20 scores and a week number in the existing personality store. The four local time slots begin at midnight, 06:00, noon and 18:00. Each has scores for play, rest, food, affection and curiosity. Each confirmation adds one point up to six. Every Monday each score loses one point, including weeks away. While enabled, general preferences stay fixed. Only the current slot adds to the corresponding idle needs before rounding and the existing panel encoding. A small change can round to the same value. No habit history goes into the AI prompt.
+
+Download integration diagnostics and inspect `personality.habits` to export the scores. Treat the download as private because diagnostics also include recent activity. To forget habits while continuing to learn, open **Developer Tools → Actions**, select `esp_cat.personality`, choose the panel and enable **Forget habits**. The full personality reset also clears them. Turning learning off and saving clears the profile on reload. Removing the integration entry deletes its personality store. Existing diagnostics downloads and backups remain separate.
 
 ## Extending Paul
 

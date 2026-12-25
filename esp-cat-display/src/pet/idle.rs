@@ -1,5 +1,10 @@
 mod adventure;
+mod demand;
+mod game;
+mod rooms;
 pub use adventure::Story;
+pub(super) use demand::Demand;
+pub(crate) use rooms::{Object, Rooms};
 mod gear;
 mod motion;
 mod story;
@@ -79,6 +84,10 @@ pub struct IdleScene {
     pub story: Story,
     pub stage: u8,
     pub variant: u8,
+    pub(crate) object: Option<Object>,
+    pub(crate) book_open: bool,
+    room: Option<crate::state::Theme>,
+    ending: Id,
 }
 
 pub(super) fn bonus_glasses(id: Id, random: u32) -> Glasses {
@@ -104,6 +113,10 @@ impl IdleScene {
             story: Story::pick(id, c, dish, stream(random, 11)),
             stage: 0,
             variant: stream(random, 12) as u8,
+            object: None,
+            book_open: false,
+            room: None,
+            ending: Id::ReactBashful,
             beat: if id == Id::ReactDrink && !(6..18).contains(&c.hour) {
                 Id::Latte
             } else {
@@ -210,16 +223,19 @@ impl Engine {
             allowed &= !(1 << i);
         }
         let feelings = self.idle_feelings();
-        let index = draw(&mut self.idle_actions, allowed, stream(random, 8), |i| {
-            weight(ACTIONS[i], feelings)
-        });
+        let index = self.demand.pick(
+            &mut self.idle_actions,
+            allowed,
+            stream(random, 8),
+            feelings,
+            self.needs,
+        );
         let id = ACTIONS[index];
-        self.idle = Some(IdleScene::new(
-            id,
-            self.context,
-            random,
-            &mut self.idle_styles[index],
-        ));
+        self.consumption = Default::default();
+        let mut scene = IdleScene::new(id, self.context, random, &mut self.idle_styles[index]);
+        self.rooms.assign(&mut scene);
+        scene.plan(feelings, &mut self.last_game);
+        self.idle = Some(scene);
         Some(id)
     }
 }

@@ -29,7 +29,7 @@ impl Story {
             Id::ReactDance => Programmer,
             Id::ReactWave if ClockOut.fits(c) => ClockOut,
             Id::ReactWave => LostMouse,
-            Id::ReactJump if roll & 2 == 0 => Yarn,
+            Id::ReactJump if roll & 4 == 0 => Yarn,
             Id::ReactJump => Cardboard,
             Id::ReactRelaxed if CozyRain.fits(c) => CozyRain,
             Id::ReactBashful if Nightmare.fits(c) => Nightmare,
@@ -56,12 +56,24 @@ impl Story {
         }
     }
 
+    pub(super) const fn timing(self, next: Id) -> Steps {
+        match next {
+            Id::ReactRelaxed if matches!(self, Story::ClockOut) => {
+                &[(0, 170), (1, 230), (2, 890), (1, 270), (3, 560)]
+            }
+            Id::Work => &[(1, 170), (2, 150), (1, 180), (2, 220), (3, 560)],
+            Id::ReactSleepy => &[(1, 600), (2, 1000), (3, 1000)],
+            Id::ReactJump => &[(1, 200), (2, 180), (3, 340)],
+            _ => &[(1, 350), (2, 400), (3, 650)],
+        }
+    }
+
     fn beats(self) -> &'static [Id] {
         use Id::*;
         match self {
             Self::Programmer => &[Work, ReactSurprised, Work, ReactDance],
             Self::LostMouse => &[Work, ReactCurious, ReactProud],
-            Self::Cardboard | Self::Yarn => &[ReactCurious, ReactJump, ReactBashful],
+            Self::Cardboard | Self::Yarn => &[],
             Self::CozyRain | Self::Room => &[ReactCurious, ReactRelaxed, ReactSleepy],
             Self::ClockOut => &[Work, ReactRelaxed, ReactCurious],
             Self::Nightmare => &[ReactSleepy, ReactSurprised, ReactRelaxed],
@@ -94,18 +106,13 @@ impl IdleScene {
     }
 
     pub(super) fn advance_story(&mut self) -> Option<Steps> {
-        if let Some(&next) = self.story.beats().get(usize::from(self.stage)) {
+        if let Some(next) = self
+            .game_beat()
+            .or_else(|| self.story.beats().get(usize::from(self.stage)).copied())
+        {
             self.stage += 1;
             self.beat = next;
-            return Some(match next {
-                Id::ReactRelaxed if self.story == Story::ClockOut => {
-                    &[(1, 230), (2, 890), (1, 270), (3, 560)]
-                }
-                Id::Work => &[(1, 170), (2, 150), (1, 180), (2, 220), (3, 560)],
-                Id::ReactSleepy => &[(1, 600), (2, 1000), (3, 1000)],
-                Id::ReactJump => &[(1, 200), (2, 180), (3, 340)],
-                _ => &[(1, 350), (2, 400), (3, 650)],
-            });
+            return Some(self.story.timing(next));
         }
         if self.stage != 0 {
             self.story = Story::Classic;
@@ -167,10 +174,9 @@ impl IdleScene {
                 p.gaze = -2;
             }
             (ClockOut, 2) => {
-                p.set_posture([Stand, Stretch, Stretch, Side][f]);
+                p.rise_and_stretch(f);
                 p.head_dy = [1, -2, 1, 0][f];
                 p.head_dx = [1, 0, -1, 0][f];
-                p.paw_l = [1, 1, 0, 0][f];
                 p.breath = [0, -1, 1, 0][f];
                 p.eyes = [Eyes::Half, Eyes::Closed, Eyes::Closed, Eyes::Happy][f];
                 p.look.mouth = if f == 2 { Mouth::Open } else { Mouth::Smile };
@@ -198,7 +204,20 @@ impl IdleScene {
                 p.head_dx = [-1, 0, 1, 1][f];
                 p.head_dy = [0, -1, 0, 1][f];
                 p.gaze = [-1, 0, 1, 2][f];
+                p.eyes = Eyes::Open;
+                p.tail = [0, 0, 2, 4][f];
                 p.breath = [0, 1, 0, -1][f];
+            }
+            (Yarn | Cardboard, 3) if self.beat == Id::ReactSleepy => {
+                p.set_posture(Chin);
+                p.eyes = if f < 2 { Eyes::Half } else { Eyes::Closed };
+                p.head_dy = [0, 1, 2, 2][f];
+            }
+            (Yarn | Cardboard, 3) if self.beat == Id::ReactProud => {
+                p.eyes = Eyes::Happy;
+                p.look.mouth = Mouth::Smile;
+                p.paw_r = [0, 2, 4, 2][f];
+                p.head_dy = [0, -1, -1, 0][f];
             }
             (Yarn, 3) => {
                 p.set_posture(BellyUp);
@@ -207,9 +226,10 @@ impl IdleScene {
             }
             (Cardboard, 2) => {
                 p.set_posture(Stand);
-                p.head_dy = [2, -1, -2, 0][f];
+                p.head_dy = [2, 1, -2, 2][f];
+                p.tail = [0, 0, 2, 4][f];
                 p.paw_l = [0, 2, 3, 1][f];
-                p.paw_r = p.paw_l;
+                p.paw_r = [0, 0, 2, 0][f];
             }
             (Cardboard, 3) => {
                 p.set_posture(Hide);
@@ -235,4 +255,19 @@ impl IdleScene {
         }
         p
     }
+}
+
+#[test]
+fn classic_and_toy_decisions_use_independent_bits() {
+    let mut counts = [0; 3];
+    for roll in 0..256 {
+        let i = match Story::pick(Id::ReactJump, Context::default(), None, roll) {
+            Story::Classic => 0,
+            Story::Cardboard => 1,
+            Story::Yarn => 2,
+            _ => unreachable!(),
+        };
+        counts[i] += 1;
+    }
+    assert_eq!(counts, [64, 96, 96]);
 }

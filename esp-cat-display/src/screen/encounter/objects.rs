@@ -1,5 +1,5 @@
-use super::{Data, Eyes, Pose, Room, Sprite, Theme, reach};
-use crate::pet::{Id, IdleScene, Story, art::Posture};
+use super::{Data, Eyes, Pose, Room, Sprite, reach};
+use crate::pet::{Id, IdleScene, Object, Story, art::Posture};
 
 type Target = (i32, i32, Sprite);
 
@@ -133,37 +133,56 @@ const PAD: Sprite = &[
 ];
 const GLASS: Sprite = &["...b..b.", "..7..7..", ".b..7..b", "...b..7.", ".....b.."];
 
-#[derive(Debug, Eq, PartialEq, Clone, Copy)]
-enum Object {
-    Window,
-    Plant,
-    Lamp,
-    Book,
-    Calendar,
-    Cushion,
-    Sill,
+const CLOSED: Sprite = &[
+    ".NNNNNNNN.",
+    "NPPPPPPPPN",
+    "NP7777PPPN",
+    "NPPPPPPPPN",
+    "NPPPPPPPPN",
+    "NwwwwwwwwN",
+    ".NNNNNNNN.",
+];
+
+enum Action {
+    TapGlass,
+    Pull,
+    Brush,
+    Read,
+    TurnPage,
+    Knead,
+    Climb,
 }
 
-fn inventory(theme: Option<Theme>) -> &'static [Object] {
-    use Object::*;
-    match theme {
-        Some(Theme::City | Theme::Mountains) => &[Window, Lamp, Cushion, Sill],
-        Some(Theme::Office) => &[Window, Calendar, Plant, Book, Sill],
-        Some(Theme::Retreat) => &[Window, Plant, Book, Cushion, Sill],
-        Some(Theme::Sign) | None => &[Book, Cushion],
+impl Object {
+    fn slot(self) -> (Action, Posture, i32, i32) {
+        use Action::*;
+        use Posture::*;
+        match self {
+            Self::Window => (TapGlass, Sit, 5, 20),
+            Self::Lamp => (Pull, Sit, 37, 0),
+            Self::Plant => (Brush, Side, 2, 26),
+            Self::Book => (Read, Prone, 12, 29),
+            Self::Calendar => (TurnPage, Sit, 0, 20),
+            Self::Cushion => (Knead, Prone, 3, 35),
+            Self::Sill => (Climb, Stand, 20, 33),
+        }
     }
 }
 
 fn room_object(room: Option<Room>, scene: IdleScene, p: &mut Pose, f: usize) -> Option<Target> {
-    use Object::*;
-    let object = selected(scene, room);
+    use Action::*;
+    let object = scene.selection(room.map(|r| r.theme))?;
     let stage = scene.stage;
     let touch = stage == 2;
     let settle = stage == 3;
     let peak = touch && f == 2;
     let swing = [0, 1, 2, 1][f];
-    Some(match object {
-        Window => {
+    let (action, posture, x, y) = object.slot();
+    if touch {
+        p.set_posture(posture);
+    }
+    Some(match action {
+        TapGlass => {
             if settle {
                 p.set_posture(Posture::Back);
                 return None;
@@ -177,60 +196,65 @@ fn room_object(room: Option<Room>, scene: IdleScene, p: &mut Pose, f: usize) -> 
             let (x, y) = p.paw_anchor(-1);
             ((x - 6).max(0), y - 5, GLASS)
         }
-        Lamp => {
+        Pull => {
             p.gaze_y = -1;
             p.gaze = 2;
             p.paw_l = 0;
             p.paw_r = if touch { [1, 3, 4, 2][f] } else { 0 };
             p.head_dx = 1;
-            let x = if touch {
-                [37, 36, 35, 40][f]
+            let shift = if touch {
+                [0, -1, -2, 3][f]
             } else if settle {
-                [38, 36, 38, 37][f]
+                [1, -1, 1, 0][f]
             } else {
-                37
+                0
             };
-            (x, 0, LAMP)
+            (x + shift, y, LAMP)
         }
-        Plant => {
+        Brush => {
             p.set_posture(Posture::Side);
             p.head_dx = if touch { -swing.min(1) } else { 0 };
             p.paw_l = if touch { swing } else { 0 };
             if peak {
                 p.eyes = Eyes::Closed;
             }
-            (0, 26, if peak { BENT } else { PLANT })
+            (x, y, if peak { BENT } else { PLANT })
         }
-        Book => {
+        Read => {
             p.gaze = if f < 2 { -1 } else { 1 };
             if settle {
                 p.eyes = Eyes::Half;
             }
-            (12, 29, if peak { PAGE } else { BOOK })
+            p.paw_l = 0;
+            p.paw_r = if touch { swing } else { 0 };
+            if !scene.book_open && (stage == 1 || touch && f < 2) {
+                (x + 4, y + 1, CLOSED)
+            } else {
+                (x, y, if peak { PAGE } else { BOOK })
+            }
         }
-        Calendar => {
+        TurnPage => {
             p.head_dx = -1;
             p.paw_l = if touch { 2 + swing } else { 0 };
-            (0, 24, if peak { TURN } else { CALENDAR })
+            (x, y, if peak { TURN } else { CALENDAR })
         }
-        Cushion => {
+        Knead => {
             if settle {
                 p.set_posture(Posture::Chin);
             } else if touch {
-                p.set_posture(Posture::Prone);
                 p.paw_l = [0, 2, 0, 2][f];
                 p.paw_r = 2 - p.paw_l;
             }
-            (3, if peak { 36 } else { 35 }, PAD)
+            (x, y + i32::from(peak), PAD)
         }
-        Sill => {
-            p.set_posture(if settle {
-                Posture::Prone
-            } else if touch {
-                Posture::Stand
-            } else {
-                Posture::Side
-            });
+        Climb => {
+            if !touch {
+                p.set_posture(if settle {
+                    Posture::Prone
+                } else {
+                    Posture::Side
+                });
+            }
             p.head_dx = if touch { [-1, 0, 1, 1][f] } else { 0 };
             if touch {
                 p.paw_r = 2 - p.paw_l.min(2);
@@ -266,6 +290,8 @@ pub(in crate::screen) fn interact(
         (Cardboard, 2) => ([3, 7, 10, 13][f], 28, CARTON),
         (Yarn, 1) => ([2, 3, 7, 10][f], 30, BALL),
         (Yarn, 2) => ([12, 16, 21, 25][f], 30, BALL),
+        (Yarn, 3) if scene.beat != Id::ReactBashful => (24, 31, BALL),
+        (Cardboard, 3) if scene.beat != Id::ReactBashful => (0, 28, CARTON),
         (Yarn, 3) => (22, 18 + (f % 2) as i32, TANGLED),
         (SlowMorning, 2) | (Spill, 1) => (2, 30, CUP),
         (Spill, 2) => (1, 31, SPILL),
@@ -275,17 +301,15 @@ pub(in crate::screen) fn interact(
     })
 }
 
-fn selected(scene: IdleScene, room: Option<Room>) -> Object {
-    let objects = inventory(room.map(|r| r.theme));
-    objects[usize::from(scene.variant) % objects.len()]
-}
-
 #[cfg(any(feature = "firmware", test))]
 pub(in crate::screen) fn story_label(scene: IdleScene, room: Option<Room>) -> &'static str {
     if scene.story != Story::Room || scene.stage == 0 {
         return scene.story_name();
     }
-    match selected(scene, room) {
+    let Some(object) = scene.selection(room.map(|r| r.theme)) else {
+        return scene.story_name();
+    };
+    match object {
         Object::Window => "window",
         Object::Lamp => "lamp",
         Object::Plant => "plant",
@@ -301,7 +325,7 @@ fn registered_objects_animate_and_every_sprite_stays_inside_pauls_canvas() {
     use crate::{
         live::Painter,
         pet::{Context, Engine},
-        state::Weather,
+        state::{Theme, Weather},
     };
     let c = Context {
         online: true,
@@ -310,22 +334,23 @@ fn registered_objects_animate_and_every_sprite_stays_inside_pauls_canvas() {
     };
     let mut objects = [false; 7];
     let mut painter = Painter::EMPTY;
-    for seed in 0..256 {
-        let mut engine = Engine::new(c, 0);
-        engine.advance(c, 20000, seed);
-        while let Some(scene) = engine.idle_scene() {
-            if matches!(scene.story, Story::Classic | Story::Supper) {
-                break;
-            }
-            if scene.stage != 0 {
-                for theme in [
-                    Some(Theme::City),
-                    Some(Theme::Mountains),
-                    Some(Theme::Office),
-                    Some(Theme::Retreat),
-                    Some(Theme::Sign),
-                    None,
-                ] {
+    for theme in [
+        Some(Theme::City),
+        Some(Theme::Mountains),
+        Some(Theme::Office),
+        Some(Theme::Retreat),
+        Some(Theme::Sign),
+        None,
+    ] {
+        for seed in 0..256 {
+            let mut engine = Engine::new(c, 0);
+            engine.set_theme(theme);
+            engine.advance(c, 20000, seed);
+            while let Some(scene) = engine.idle_scene() {
+                if matches!(scene.story, Story::Classic | Story::Supper) {
+                    break;
+                }
+                if scene.stage != 0 {
                     let room = theme.map(|theme| Room {
                         theme,
                         phase: 1,
@@ -344,13 +369,30 @@ fn registered_objects_animate_and_every_sprite_stays_inside_pauls_canvas() {
                         assert!(y >= 0 && y + sprite.len() as i32 <= 40, "{y} {scene:?}");
                     }
                     if scene.story == Story::Room {
-                        let obj = selected(scene, room);
+                        let obj = scene.selection(theme).unwrap();
                         if matches!(theme, None | Some(Theme::Sign)) {
                             assert!(matches!(obj, Object::Book | Object::Cushion));
                         }
                         if scene.stage == 2 && f == 2 {
                             if !objects[obj as usize] {
                                 println!("{} {theme:?} seed={seed}", story_label(scene, room));
+                            }
+                            if !objects[obj as usize] {
+                                assert_eq!(p.posture, obj.slot().1);
+                            }
+                            for phase in 0..5 {
+                                for &code in b"SPCRNFLWTMHDBVE" {
+                                    let alternate = room.map(|r| Room {
+                                        phase,
+                                        weather: Weather::parse(code).unwrap(),
+                                        ..r
+                                    });
+                                    let mut pose = scene.pose(engine.frame, false);
+                                    assert_eq!(
+                                        interact(scene, alternate, &Data::OFF, &mut pose, f),
+                                        target
+                                    );
+                                }
                             }
                             objects[obj as usize] = true;
                             if obj == Object::Lamp {
@@ -367,8 +409,8 @@ fn registered_objects_animate_and_every_sprite_stays_inside_pauls_canvas() {
                     }
                     painter.draw_with(&p, f, false, target);
                 }
+                engine.advance(c, engine.due, seed);
             }
-            engine.advance(c, engine.due, seed);
         }
     }
     assert!(objects.into_iter().all(|found| found));

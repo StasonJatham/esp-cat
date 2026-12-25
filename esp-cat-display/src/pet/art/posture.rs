@@ -31,6 +31,15 @@ impl Posture {
     }
 }
 impl Pose {
+    pub fn rise_and_stretch(&mut self, phase: usize) {
+        use Posture::*;
+        let f = phase.min(3);
+        self.set_posture([Stand, Stand, Stretch, Side][f]);
+        self.paw_l = [0, 1, 0, 0][f];
+        self.paw_r = 0;
+        self.tail = [0, 0, 2, 4][f];
+    }
+
     pub fn set_posture(&mut self, stance: Posture) {
         self.posture = stance;
         self.curl = None;

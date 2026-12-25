@@ -348,8 +348,23 @@ impl Panel {
             self.light.set_high();
             return false;
         }
+        let partial = cfg!(feature = "experimental-room-windows")
+            && buffered
+            && !progress_changed
+            && self.progress.is_none()
+            && state
+                .prev
+                .as_ref()
+                .is_some_and(|prev| self.buffered(prev, overlay) && next.stable_room(prev));
         let (strips, fill, active) = self
-            .draw(&next, dirty, visitor, overlay, state.full, progress_changed)
+            .draw(
+                &next,
+                dirty,
+                visitor,
+                overlay,
+                state.full && !partial,
+                progress_changed,
+            )
             .await;
         if strips == 0 {
             #[cfg(feature = "debug-api")]

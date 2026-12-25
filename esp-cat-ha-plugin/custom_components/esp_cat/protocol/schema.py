@@ -168,6 +168,7 @@ DEFAULTS: dict[str, Any] = {
     "replay_zone": "",
     "replay_topic": "frigate/reviews",
     "sun_entity": "sun.sun",
+    "learn_habits": False,
     "room_theme": "classic",
     "idle_widget": "default",
     "idle_slides": [],

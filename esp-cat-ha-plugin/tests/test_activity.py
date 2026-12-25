@@ -30,6 +30,27 @@ def test_repeated_outfit_is_not_a_new_action() -> None:
     activity.read("2000,2,0,0;0,Work,office,none,0,000000;500,Work,office,none,0,010000")
     assert activity.snapshot()["repeat_pct"] == 100
     assert activity.snapshot()["movements"] == 1
+    assert activity.snapshot()["movement_repeat_pct"] == 100
+    assert activity.snapshot()["episodes"] == {"Work": 1}
+
+
+def test_guard_patrol_and_unknown_intervals() -> None:
+    activity = Activity()
+    for i in range(1, 9):
+        activity.read(f"{i * 1000},{i},0,0;{(i - 1) * 1000},Guard,guard,none,{i},000000")
+    summary = activity.snapshot()
+    assert summary["episodes"] == {"Guard": 1}
+    assert summary["movements"] == 8
+    assert summary["action_repeat_pct"] == 100
+    assert summary["movement_repeat_pct"] == 0
+    assert summary["longest_episode_seconds"] == {"Guard": 8}
+    activity.read("15000,12,0,2;10000,Guard,guard,none,8,000000;12000,Work,office,none,1,000000")
+    summary = activity.snapshot()
+    assert summary["episodes"] == {"Guard": 2, "Work": 1}
+    assert summary["longest_episode_seconds"] == {"Guard": 8, "Work": 3}
+    assert summary["action_share_pct"] == {"Guard": 76.9, "Work": 23.1}
+    assert summary["movement_repeat_pct"] == 0
+    assert summary["action_repeat_pct"] == 87.5
 
 
 def test_meeting_preempts_idle_and_rejected_request_is_not_played() -> None:

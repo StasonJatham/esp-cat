@@ -177,6 +177,14 @@ from the display directory.
 The panel idle tests compare rendered variants. The buffered display benchmark
 models LCD traffic for repeated identical pixels. It does not measure SPI timing.
 Production still sends a continuous full frame when visible pixels change.
+For optical A/B testing only, build with `ESP_CAT_ROOM_WINDOWS=1` to send
+one contiguous span of six-column strips in stable buffered rooms. Boot,
+invalidation, meetings, room changes, notices, video and OTA retain the
+normal transfer policy. Compare both builds for 30 minutes each with the
+same clock ticks, blinks, widget changes, stream boundaries, meeting,
+touch and reconnect sequence. Reject any tearing, stale pixels, resets
+or regression in frame spacing. The host test `room_performance` compares
+cached, partial and rebuilt frames. It cannot certify physical scanout.
 
 ## Office presence
 

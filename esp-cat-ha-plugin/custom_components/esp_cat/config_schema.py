@@ -232,6 +232,9 @@ def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
     )
     groups["idle"] = {
         vol.Optional(
+            "learn_habits", default=values.get("learn_habits", False)
+        ): selector.BooleanSelector(),
+        vol.Optional(
             "idle_widget", default=values.get("idle_widget", "default")
         ): selector.SelectSelector(
             selector.SelectSelectorConfig(
@@ -493,6 +496,7 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
     for field in REPLAY_FIELDS:
         cleaned[field] = str(user_input.get(field) or DEFAULTS[field]).strip()
     cleaned["firmware_auto_update"] = user_input.get("firmware_auto_update") is True
+    cleaned["learn_habits"] = user_input.get("learn_habits") is True
     cleaned["idle_widget"] = user_input.get("idle_widget", "default")
     cleaned["idle_slides"] = user_input.get("idle_slides", [])
     cleaned["slide_seconds"] = parse_int(user_input.get("slide_seconds")) or 60

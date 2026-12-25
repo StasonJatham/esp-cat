@@ -37,10 +37,38 @@ pub(super) fn background_with_draft(
     out: &mut [u16],
     draft: i32,
 ) {
-    let tick = data.weather_tick;
-    let mut line = [0; 140];
-    let x = storm::shake(room.warning, tick, x);
-    INTERIOR.column(false, 0, x / 2).decode(&mut line);
+    Pass::default().paint(room, data, x, out, draft);
+}
+
+pub(super) struct Pass {
+    line: [u16; 140],
+    key: usize,
+    pub live: core::ops::Range<usize>,
+}
+impl Default for Pass {
+    fn default() -> Self {
+        Self {
+            line: [0; 140],
+            key: usize::MAX,
+            live: 0..0,
+        }
+    }
+}
+impl Pass {
+    fn paint(&mut self, room: Room, data: &Data, x: usize, out: &mut [u16], draft: i32) {
+        let tick = data.weather_tick;
+        let x = storm::shake(room.warning, tick, x);
+        if self.key != x / 2 {
+            self.key = x / 2;
+            paint_line(room, data, tick, x, draft, &mut self.line);
+        }
+        for (pair, &c) in out[40..320].chunks_exact_mut(2).zip(&self.line) {
+            pair.fill(c);
+        }
+    }
+}
+fn paint_line(room: Room, data: &Data, tick: u8, x: usize, draft: i32, line: &mut [u16; 140]) {
+    INTERIOR.column(false, 0, x / 2).decode(line);
     if x >= 228 {
         let id = usize::from(room.theme.alpine()) * 42
             + match room.warning {
@@ -54,7 +82,7 @@ pub(super) fn background_with_draft(
             .decode(&mut line[22..]);
         let pane = x / 2 - 114;
         if !(61..65).contains(&pane) {
-            super::sky::paint(room, &data.date, pane, &mut line);
+            super::sky::paint(room, &data.date, pane, line);
             let mut bar = [0; 4];
             bar.copy_from_slice(&line[79..83]);
             if room.warning < 2 && (room.warning == 1 || room.weather.windy()) {
@@ -63,26 +91,23 @@ pub(super) fn background_with_draft(
                     usize::from(tick) * 6,
                     false,
                     room.theme.alpine(),
-                    &mut line,
+                    line,
                 );
             }
             if room.warning < 2
                 || matches!(room.weather, Weather::Hail | Weather::Snow | Weather::Sleet)
             {
-                weather::paint(room.weather, tick, x / 2 - 114, &mut line);
+                weather::paint(room.weather, tick, x / 2 - 114, line);
             }
             if room.warning != 0 {
-                storm::gust(room, tick, x / 2 - 114, &mut line);
+                storm::gust(room, tick, x / 2 - 114, line);
             }
             if room.pollen > 0 && room.warning == 0 {
-                pollen::drift(pane, tick, room.pollen, &mut line);
+                pollen::drift(pane, tick, room.pollen, line);
             }
             line[79..83].copy_from_slice(&bar);
         }
-        storm::lights(room, tick, x / 2 - 114, &mut line, draft);
-    }
-    for (pixels, c) in out[40..320].chunks_exact_mut(2).zip(line) {
-        pixels.fill(c);
+        storm::lights(room, tick, x / 2 - 114, line, draft);
     }
 }
 pub(super) fn bars(widgets: &WidgetProfile) -> u8 {
@@ -275,142 +300,150 @@ pub(super) fn pet_rect(room: Room, frame: Frame) -> SlotRect {
         }
     }
 }
-pub(super) fn render(
-    room: Room,
-    d: &Data,
-    frame: Frame,
-    widgets: &WidgetProfile,
-    x: usize,
-    out: &mut [u16],
-) {
-    if room.theme.custom() {
-        scenes::panel(room, d, frame, widgets, x, out);
-    } else {
-        out.copy_within(12..44, 2);
-        background(room, d, frame, x, out);
-        out[34..40].fill(FOOTER);
-        for p in &mut out[..34] {
-            if *p == NIGHT_BG || *p == NIGHT_CARD {
-                *p = FOOTER;
+impl Pass {
+    pub(super) fn render(
+        &mut self,
+        room: Room,
+        d: &Data,
+        frame: Frame,
+        widgets: &WidgetProfile,
+        x: usize,
+        out: &mut [u16],
+    ) {
+        columns::footer(d, false, x).decode(&mut out[12..44]);
+        out[..2].fill(NIGHT_BG);
+        widgets::footer_overlays(d, x, out, frame, widgets);
+        if room.theme.custom() {
+            scenes::panel(room, d, frame, widgets, x, out);
+        } else {
+            out.copy_within(12..44, 2);
+            self.paint(room, d, x, out, storm::draft(frame));
+            out[34..40].fill(FOOTER);
+            for p in &mut out[..34] {
+                if *p == NIGHT_BG || *p == NIGHT_CARD {
+                    *p = FOOTER;
+                }
             }
-        }
-        if x >= 457 {
-            wifi_column(
-                out,
-                x,
-                bars(widgets),
-                false,
-                SlotRect {
-                    x: 457,
-                    y: 282,
-                    w: 20,
-                    h: 40,
-                },
-            );
-        }
-        if x == 232 {
-            out[8..28].fill(rgb565(0x394765));
-        }
-        if x < 216 {
-            panel(d, x, out);
-            weather_at(
-                room,
-                &widgets.slots[1],
-                x,
-                out,
-                SlotRect {
-                    x: 12,
-                    y: 222,
-                    w: 190,
-                    h: 34,
-                },
-                PANEL,
-            );
-            if let Some(actual) = d.room
-                && actual.warning != 0
-            {
-                storm::badge(
-                    actual.warning,
-                    if d.active { 0 } else { d.weather_tick },
+            if x >= 457 {
+                wifi_column(
+                    out,
+                    x,
+                    bars(widgets),
+                    false,
+                    SlotRect {
+                        x: 457,
+                        y: 282,
+                        w: 20,
+                        h: 40,
+                    },
+                );
+            }
+            if x == 232 {
+                out[8..28].fill(rgb565(0x394765));
+            }
+            if x < 216 {
+                panel(d, x, out);
+                weather_at(
+                    room,
                     &widgets.slots[1],
                     x,
                     out,
+                    SlotRect {
+                        x: 12,
+                        y: 222,
+                        w: 190,
+                        h: 34,
+                    },
+                    PANEL,
                 );
+                if let Some(actual) = d.room
+                    && actual.warning != 0
+                {
+                    storm::badge(
+                        actual.warning,
+                        if d.active { 0 } else { d.weather_tick },
+                        &widgets.slots[1],
+                        x,
+                        out,
+                    );
+                }
+                return;
             }
+        }
+        if self.live.contains(&x) {
             return;
         }
-    }
-    let frame = if room.warning > 0 {
-        storm::pose(room.warning, d.weather_tick, frame)
-    } else {
-        pollen::pose(room.pollen, d.weather_tick, frame)
-    };
-    let rect = pet_rect(room, frame);
-    if !(rect.x..rect.x_end()).contains(&x) {
-        return;
-    }
-    let mut source = [0; 320];
-    let u = (x - rect.x) * 240 / rect.w;
-    if frame.id.is_visitor() {
-        let mut start = 56;
-        for part in columns::SPRITE_PARTS {
-            let band = part.column(
-                false,
-                frame.sprite(),
-                if room.theme == Theme::Office {
-                    u / 5
-                } else {
-                    47 - u / 5
-                },
-            );
-            band.decode(&mut source[start..start + band.height]);
-            start += band.height;
+        let frame = if room.warning > 0 {
+            storm::pose(room.warning, d.weather_tick, frame)
+        } else {
+            pollen::pose(room.pollen, d.weather_tick, frame)
+        };
+        let rect = pet_rect(room, frame);
+        if !(rect.x..rect.x_end()).contains(&x) {
+            return;
         }
-    } else {
-        column(d, false, 32 + u, &mut source, &mut [usize::MAX; 12], frame);
-    }
-    let bg = if d.active {
-        rgb565(0x502535)
-    } else {
-        NIGHT_SOFT
-    };
-    let drop = if room.theme.custom() {
-        0
-    } else {
-        storm::drop(room.warning, d.weather_tick)
-    };
-    let first = if !room.theme.custom() && matches!(frame.id, Id::Gain | Id::Loss) {
-        for y in 0..71 {
-            let row = if y < 35 {
-                y * 26 / 35
+        let mut source = [0; 320];
+        let u = (x - rect.x) * 240 / rect.w;
+        if frame.id.is_visitor() {
+            let mut start = 56;
+            for part in columns::SPRITE_PARTS {
+                let band = part.column(
+                    false,
+                    frame.sprite(),
+                    if room.theme == Theme::Office {
+                        u / 5
+                    } else {
+                        47 - u / 5
+                    },
+                );
+                band.decode(&mut source[start..start + band.height]);
+                start += band.height;
+            }
+        } else {
+            column(d, false, 32 + u, &mut source, &mut [usize::MAX; 12], frame);
+        }
+        let bg = if d.active {
+            rgb565(0x502535)
+        } else {
+            NIGHT_SOFT
+        };
+        let drop = if room.theme.custom() {
+            0
+        } else {
+            storm::drop(room.warning, d.weather_tick)
+        };
+        let first = if !room.theme.custom() && matches!(frame.id, Id::Gain | Id::Loss) {
+            for y in 0..71 {
+                let row = if y < 35 {
+                    y * 26 / 35
+                } else {
+                    26 + (y - 35) * 3 / 4
+                };
+                let pixel = source[279 - row];
+                if pixel != bg {
+                    out[319 - (rect.y - 18) - y - drop] = pixel;
+                }
+            }
+            53
+        } else {
+            0
+        };
+        for y in first..rect.h {
+            let row = if rect.w == 192 && !frame.id.compact() {
+                (y / 4) * 5
             } else {
-                26 + (y - 35) * 3 / 4
+                y * 224 / rect.h
             };
             let pixel = source[279 - row];
-            if pixel != bg {
-                out[319 - (rect.y - 18) - y - drop] = pixel;
+            if pixel != bg && y + drop < rect.h {
+                out[319 - rect.y - y - drop] = pixel;
             }
         }
-        53
-    } else {
-        0
-    };
-    for y in first..rect.h {
-        let row = if rect.w == 192 && !frame.id.compact() {
-            (y / 4) * 5
-        } else {
-            y * 224 / rect.h
-        };
-        let pixel = source[279 - row];
-        if pixel != bg && y + drop < rect.h {
-            out[319 - rect.y - y - drop] = pixel;
+        if room.warning == 3 && !room.theme.custom() {
+            storm::laptop(x, out);
         }
     }
-    if room.warning == 3 && !room.theme.custom() {
-        storm::laptop(x, out);
-    }
 }
-
 fn mark_readings(prev: &Data, next: &Data, dirty: &mut DirtyColumns) {
     if prev.climate != next.climate || prev.wan != next.wan {
         for x in 0..FRAME_COLUMNS {

@@ -131,6 +131,7 @@ async def test_options_flow_sections_and_preserve_values(hass: HomeAssistant) ->
     payload["stocks"].update(stock_gain_threshold=2.1, stock_loss_threshold=3.0)
     payload["weather"]["room_theme"] = "berlin"
     payload["idle"] = {
+        "learn_habits": True,
         "idle_widget": "printer",
         "print_progress_entity": "sensor.progress",
         "print_end_entity": "sensor.finish",
@@ -156,6 +157,7 @@ async def test_options_flow_sections_and_preserve_values(hass: HomeAssistant) ->
     assert result["data"]["stock_gain_threshold"] == 2.1
     assert result["data"]["stock_loss_threshold"] == 3.0
     assert result["data"]["room_theme"] == "berlin"
+    assert result["data"]["learn_habits"] is True
     assert result["data"]["idle_widget"] == "printer"
     assert result["data"]["print_progress_entity"] == "sensor.progress"
     assert result["data"]["room_weather_entity"] == "weather.local"

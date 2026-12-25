@@ -323,6 +323,7 @@ class PackagingTests(unittest.TestCase):
             "room_weather_entity",
             "weather_warning_entity",
             "pollen_entity",
+            "learn_habits",
             "idle_widget",
             "idle_slides",
             "slide_seconds",
@@ -437,4 +438,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.26.0")
+        self.assertEqual(manifest["version"], "2.27.0")

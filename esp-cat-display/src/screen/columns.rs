@@ -510,10 +510,7 @@ pub fn column_widgets(
     widgets: &WidgetProfile,
 ) {
     if let Some(scene) = room::selected(d, frame, widgets) {
-        footer(d, false, x).decode(&mut output[12..44]);
-        output[..2].fill(NIGHT_BG);
-        widgets::footer_overlays(d, x, output, frame, widgets);
-        room::render(scene, d, frame, widgets, x, output);
+        room::Pass::default().render(scene, d, frame, widgets, x, output);
         cache.fill(usize::MAX);
         return;
     }

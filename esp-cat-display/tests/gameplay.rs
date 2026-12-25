@@ -320,3 +320,36 @@ fn reaction_cannot_hide_guard_priority_from_a_second_request() {
     );
     assert!(engine.reaction.is_some());
 }
+
+#[test]
+fn fatigue_adds_spaced_naps_under_the_same_daily_inputs() {
+    for initial in [12345u32, 42, 0xdeadbeef] {
+        let run = |fatigue| {
+            let mut seed = initial;
+            let mut e = Engine::new(office(), 0);
+            e.set_needs(Some([0, fatigue, 0, 0, 0]));
+            let mut naps = 0;
+            let mut total = 0;
+            while e.due < 86_400_000 {
+                let t = e.due;
+                let c = Context {
+                    hour: (t / 3600000) as u8,
+                    minute: (t / 60000 % 60) as u8,
+                    ..office()
+                };
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let before = e.idle_scene().is_some();
+                e.advance(c, t, seed);
+                if !before && e.idle_scene().is_some() {
+                    total += 1;
+                    naps += u32::from(e.frame.id == Id::Sleep);
+                }
+            }
+            (naps, total)
+        };
+        let (low, a) = run(0);
+        let (high, b) = run(100);
+        println!("seed {initial}: naps {low}/{a} -> {high}/{b}");
+        assert!(high * a > low * b && high > b / 10 && high * 5 <= b);
+    }
+}

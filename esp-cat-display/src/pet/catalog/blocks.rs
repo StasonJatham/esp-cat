@@ -64,6 +64,7 @@ pub fn coffee_pose(f: usize, item: Item) -> Pose {
             1 | 4 => Eyes::Half,
             _ => Eyes::Open,
         },
+        milk_foam: item == Item::Latte && matches!(f, 4 | 7),
         mouth: if sip { 2 } else { 0 },
         gaze_y: if sip { -1 } else { 0 },
         look: CatLook {

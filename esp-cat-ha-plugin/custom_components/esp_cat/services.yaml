@@ -362,6 +362,13 @@ personality:
           min: 0
           max: 100
           mode: box
+    reset_habits:
+      name: Forget habits
+      description: Clear all time-of-day preferences for this panel without changing other metrics.
+      required: false
+      default: false
+      selector:
+        boolean:
     reset:
       name: Reset
       description: Reset personality metrics, recent reactions and cooldowns to defaults.

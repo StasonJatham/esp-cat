@@ -415,3 +415,15 @@ fn sprite_dictionary_covers_both_themes_and_saves_flash() {
 
 mod notice;
 pub use notice::{UPDATE_LEFT, notice_column, update_column};
+
+impl ViewState {
+    pub fn stable_room(&self, prev: &Self) -> bool {
+        self.data.online
+            && prev.data.online
+            && !self.data.active
+            && !prev.data.active
+            && self.day == prev.day
+            && self.displayed_room().is_some()
+            && self.displayed_room() == prev.displayed_room()
+    }
+}

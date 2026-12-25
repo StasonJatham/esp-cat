@@ -149,3 +149,58 @@ fn posture_motion_keeps_both_wrist_anchors_and_live_pixels() {
         }
     }
 }
+
+#[test]
+fn profile_tracks_four_targets_and_gear_matches_visible_layers() {
+    use Posture::*;
+    for glasses in [Glasses::None, Glasses::Round] {
+        let images = [-1, 0, 1, 2].map(|gaze| {
+            let mut p = sitting(0);
+            p.set_posture(Stand);
+            p.gaze = gaze;
+            p.look.glasses = glasses;
+            render(p, 0)
+        });
+        for (i, image) in images.iter().enumerate() {
+            assert!(images[..i].iter().all(|other| diff(image, other) > 0));
+        }
+    }
+    for kind in [
+        Sit, Side, Back, Prone, BellyUp, Crouch, Stand, Stretch, Hide, Chin,
+    ] {
+        let mut p = sitting(0);
+        p.set_posture(kind);
+        p.look.hat = Hat::Crown;
+        p.look.glasses = Glasses::Round;
+        p.look.neck = Neck::Scarf;
+        p.look.item = Item::Cookie;
+        for (layer, gear) in [Layer::Hat, Layer::Glasses, Layer::Neck]
+            .into_iter()
+            .zip(p.visible_gear())
+        {
+            let pixels = tabby::layer_canvas(p, 0, layer);
+            assert_eq!(
+                gear != 0,
+                pixels.p.iter().any(|&v| v != tabby::TRANSPARENT),
+                "{kind:?} {layer:?}"
+            );
+        }
+        assert_eq!(p.compatible(Layer::Item), kind != Back);
+        assert_eq!(
+            p.compatible(Layer::Tail),
+            matches!(kind, Sit | Side | Prone | Crouch | Chin)
+        );
+    }
+}
+
+#[test]
+fn weight_shift_keeps_support_planted_before_tail_follows() {
+    let mut p = sitting(0);
+    for f in 0..4 {
+        p.rise_and_stretch(f);
+        assert_eq!(p.tail, [0, 0, 2, 4][f]);
+        if f <= 1 {
+            assert_eq!(p.paw_anchor(1), (20, 33));
+        }
+    }
+}

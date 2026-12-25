@@ -746,3 +746,22 @@ pub fn evaluate(active: &V2ActiveView, now: u64) -> Composition {
     }
     comp
 }
+
+impl V2State {
+    pub(crate) fn conflicting_grip(&self) -> bool {
+        let Some(anim) = V2_ANIMATIONS.get(usize::from(self.animation)) else {
+            return false;
+        };
+        token_str(V2_ACTION_TOKENS, self.action.unwrap_or(anim.action)) == "eat"
+            && Dish::parse(token_str(
+                V2_ITEM_TOKENS,
+                self.look[2].unwrap_or(anim.look.mouth_item),
+            ))
+            .is_some_and(Dish::held)
+            && self
+                .tracks
+                .iter()
+                .take(usize::from(self.track_count))
+                .any(|track| token_str(V2_TARGET_TOKENS, track.target) == "item_paw_right")
+    }
+}

@@ -82,8 +82,10 @@ class Activity:
         movements = set()
         timeline: list[dict[str, object]] = []
         end = self._now
-        previous: str | None = None
-        repeats = count = interruptions = 0
+        previous: Change | None = None
+        episodes: Counter[str] = Counter()
+        longest: Counter[str] = Counter()
+        run = pairs = repeats = motion_repeats = interruptions = 0
         following = ""
         for row in reversed(self._rows):
             start = max(row.at, self._now - _WINDOW)
@@ -102,9 +104,18 @@ class Activity:
                 totals[row.action] += duration
                 outfits.add(row.outfit)
                 movements.add((row.action, row.motion))
-                repeats += int(previous == row.action)
-                count += 1
-                previous = row.action
+                pairs += int(previous is not None)
+                if previous is not None and previous.action == row.action:
+                    repeats += 1
+                    motion_repeats += int(previous.motion == row.motion)
+                    run += duration
+                else:
+                    episodes[row.action] += 1
+                    run = duration
+                longest[row.action] = max(longest[row.action], run)
+                previous = row
+            else:
+                previous = None
             if len(timeline) < limit:
                 at = self._wall - (self._now - start) / 1000
                 timeline.append(
@@ -115,11 +126,18 @@ class Activity:
                         "interrupted": interrupted,
                     }
                 )
+        visible = max(1, totals.total())
+        action_repeat_pct = round(100 * repeats / max(1, pairs), 1)
         return {
+            "action_share_pct": {name: round(100 * ms / visible, 1) for name, ms in totals.items()},
+            "episodes": dict(episodes),
+            "longest_episode_seconds": {name: ms / 1000 for name, ms in longest.items()},
             "visible_seconds": {name: ms / 1000 for name, ms in totals.most_common()},
             "movements": len(movements),
             "outfits": len(outfits),
-            "repeat_pct": round(100 * repeats / max(1, count - 1), 1),
+            "repeat_pct": action_repeat_pct,
+            "action_repeat_pct": action_repeat_pct,
+            "movement_repeat_pct": round(100 * motion_repeats / max(1, pairs), 1),
             "rejected_since_boot": self._rejected,
             "last_rejection": self._reason,
             "interruptions": interruptions,

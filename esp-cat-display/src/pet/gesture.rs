@@ -104,8 +104,7 @@ impl Engine {
             return false;
         }
         match gesture {
-            Gesture::Feed(_) => self.feelings.hungry = self.feelings.hungry.saturating_sub(20),
-            Gesture::Annoyed | Gesture::Tail => {}
+            Gesture::Feed(_) | Gesture::Annoyed | Gesture::Tail => {}
             _ => self.feelings.happy = self.feelings.happy.saturating_add(35).min(100),
         }
         self.reaction = None;

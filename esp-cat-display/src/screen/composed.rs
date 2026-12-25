@@ -14,6 +14,7 @@ pub struct LivePet {
     pendant: Option<u8>,
     active: bool,
     gear: [u8; 3],
+    meal: Option<(Dish, u8)>,
     day: bool,
 }
 
@@ -31,6 +32,7 @@ impl LivePet {
         pendant: None,
         active: false,
         gear: [0; 3],
+        meal: None,
         day: false,
     };
 
@@ -44,21 +46,33 @@ impl LivePet {
     ) -> DirtyColumns {
         let mut compare = dirty != DirtyColumns::all();
         let mut transfer = DirtyColumns::EMPTY;
+        let scene = view.displayed_room();
+        let mut pass = room::Pass::default();
+        if self.active
+            && let Some(room) = scene
+        {
+            let (left, w, _) = sprite_area(room::pet_rect(room, view.frame));
+            pass.live = left..left + w;
+        }
         for range in dirty.column_ranges() {
             for x in range.start..range.end {
                 let cached = &mut pixels[x * FRAME_HEIGHT..(x + 1) * FRAME_HEIGHT];
                 let col = if compare { &mut *scratch } else { &mut *cached };
                 let mut cache = [usize::MAX; 12];
-                column_widgets(
-                    &view.data,
-                    view.day,
-                    x,
-                    col,
-                    &mut cache,
-                    view.frame,
-                    &view.widgets,
-                );
-                self.column(view, x, col, &mut cache);
+                if let Some(room) = scene {
+                    pass.render(room, &view.data, view.frame, &view.widgets, x, col);
+                } else {
+                    column_widgets(
+                        &view.data,
+                        view.day,
+                        x,
+                        col,
+                        &mut cache,
+                        view.frame,
+                        &view.widgets,
+                    );
+                }
+                self.overlay(view, x, col, &mut cache, true);
                 if view.quiet_bell != Bell::Off && x < 12 {
                     view.quiet_bell.column(view.day, x, col, &mut cache);
                 }
@@ -77,6 +91,10 @@ impl LivePet {
         } else {
             DirtyColumns::all()
         }
+    }
+
+    pub fn visible_meal(&self) -> Option<(Dish, u8)> {
+        self.meal.filter(|_| self.active)
     }
 
     pub fn visible_gear(&self) -> Option<[u8; 3]> {
@@ -190,11 +208,11 @@ impl LivePet {
             )
         });
         self.pendant = encounter::pendant(target);
-        self.gear = [
-            pose.look.hat as u8,
-            pose.look.glasses as u8,
-            pose.look.neck as u8,
-        ];
+        self.gear = pose.visible_gear();
+        self.meal = match pose.prop {
+            Prop::Meal(dish, phase) => Some((dish, phase)),
+            _ => None,
+        };
         let missing = (pose.look.hat.headroom() - pose.head_origin().1).max(0);
         let lift = if self.bubble == BubbleState::none() {
             missing.min(2)
@@ -226,6 +244,17 @@ impl LivePet {
     }
 
     pub fn column(&self, view: &ViewState, x: usize, out: &mut [u16], cache: &mut [usize; 12]) {
+        self.overlay(view, x, out, cache, false);
+    }
+
+    fn overlay(
+        &self,
+        view: &ViewState,
+        x: usize,
+        out: &mut [u16],
+        cache: &mut [usize; 12],
+        prepared: bool,
+    ) {
         if !self.active {
             return;
         }
@@ -254,7 +283,11 @@ impl LivePet {
                 && i == 3
             {
                 if room.theme.custom() {
-                    scenes::backdrop(room, &view.data, view.frame, x, out);
+                    if !prepared {
+                        let mut pass = room::Pass::default();
+                        pass.live = x..x + 1;
+                        pass.render(room, &view.data, view.frame, &view.widgets, x, out);
+                    }
                 } else if let Some(lamp) = self.pendant {
                     let swing = (i32::from(lamp) - 39).clamp(-2, 2);
                     room::background_with_draft(room, &view.data, x, out, swing);
@@ -263,7 +296,7 @@ impl LivePet {
                         let top = rect.y + (rect.h - h) / 2;
                         out[319 - top - 12..320 - (28 + 2 * swing) as usize].fill(rgb565(0x151932));
                     }
-                } else {
+                } else if !prepared {
                     room::background(room, &view.data, view.frame, x, out);
                 }
             }

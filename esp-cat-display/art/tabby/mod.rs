@@ -82,6 +82,7 @@ fn compose_small<const HEIGHT: usize>(
         look: pose.look,
         paper,
     };
+    let layers = LayerSet(layers.0 & pose.layers().0);
     if pose.prop == Prop::Door && layers.contains(Layer::FrontProp) {
         props::doorway(&mut painter);
     }

@@ -585,7 +585,7 @@ impl BubbleIcon {
 
 #[path = "art/dishes.rs"]
 mod dishes;
-pub use dishes::Dish;
+pub use dishes::*;
 #[path = "art/motion.rs"]
 mod motion;
 pub use motion::*;

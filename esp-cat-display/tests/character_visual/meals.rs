@@ -82,3 +82,34 @@ fn only_tomato_pasta_leaves_sauce_after_slurping() {
         }
     }
 }
+
+#[test]
+fn bites_track_the_head_and_reserve_one_wrist() {
+    for &d in Dish::ALL {
+        assert_eq!(Dish::parse(d.token()), Some(d));
+        assert_eq!(d.recipe().bites(), if d.held() { 3 } else { 1 });
+        for f in 0..16 {
+            let mut p = sitting(0);
+            p.paw_item_l = Item::Fish;
+            p.paw_item_r = Item::Cookie;
+            d.serve(&mut p, f);
+            p.head_dx = 1;
+            p.head_dy = 2;
+            assert_eq!(p.paw_item_l, Item::Fish);
+            for side in [-1, 1] {
+                let grip = p.meal_grip(side);
+                assert_eq!(grip.is_some(), d.held() && f >= 6);
+                if let Some(g) = grip {
+                    assert_eq!(p.paw_item_r, Item::None);
+                    if side == 1 {
+                        assert_eq!(p.paw_anchor(side), g.wrist);
+                    }
+                    if d.contact(f as u8) {
+                        let (x, y) = p.head_origin();
+                        assert_eq!(g.food, (x + side * (8 - 3 * i32::from(g.stage)), y + 15));
+                    }
+                }
+            }
+        }
+    }
+}

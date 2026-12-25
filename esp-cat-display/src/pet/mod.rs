@@ -1,6 +1,9 @@
+mod consumption;
+pub use consumption::EffectCredit;
 mod gesture;
 pub use gesture::Gesture;
 mod idle;
+pub(crate) use idle::Object;
 mod schema;
 pub use idle::{IdleScene, Story};
 pub use schema::*;
@@ -27,6 +30,10 @@ fn base(c: Context, f: Feelings) -> Id {
         .unwrap_or(Id::Work)
 }
 pub struct Engine {
+    consumption: consumption::Consumption,
+    rooms: idle::Rooms,
+    demand: idle::Demand,
+    last_game: Option<Id>,
     pub due: u64,
     pub frame: Frame,
     pub feelings: Feelings,
@@ -60,6 +67,10 @@ impl Engine {
         feelings.update(c, 0);
         let id = base(c, feelings);
         let mut e = Self {
+            consumption: Default::default(),
+            rooms: Default::default(),
+            demand: Default::default(),
+            last_game: None,
             due: now,
             frame: id.rest(),
             base: id,
@@ -119,6 +130,7 @@ impl Engine {
     }
 
     fn enter(&mut self, id: Id, now: u64) {
+        self.consumption = Default::default();
         self.idle = None;
         self.base = id;
         self.patrol_move = 0;
@@ -141,6 +153,11 @@ impl Engine {
         let (index, delay) = self.steps[0];
         self.steps = &self.steps[1..];
         self.frame.index = index;
+        if index == 2
+            && let Some(scene) = self.idle
+        {
+            self.rooms.contact(scene);
+        }
         self.due = now + delay as u64;
     }
     fn resume_steps(&mut self, now: u64) {
@@ -154,6 +171,7 @@ impl Engine {
     }
 
     fn start(&mut self, id: Id, now: u64, random: u32) {
+        self.consumption = Default::default();
         self.idle = None;
         let a = id.spec();
         self.frame = id.rest();
@@ -246,6 +264,9 @@ impl Engine {
         let Some(anim) = V2_ANIMATIONS.get(state.animation as usize) else {
             return V2Outcome::Rejected(V2Reason::UnknownAnimation);
         };
+        if state.conflicting_grip() {
+            return V2Outcome::Rejected(V2Reason::UnsupportedFeature);
+        }
         let playing = self.frame.id.spec();
         if playing.mode == Mode::Tap {
             return V2Outcome::Rejected(V2Reason::Touch);
@@ -386,7 +407,7 @@ impl Engine {
                 self.enter(id, now);
             }
         } else if let Some(scene) = self.idle {
-            if !scene.compatible(c) {
+            if !scene.compatible(c) || !self.rooms.fits(scene) {
                 self.enter(id, now);
             }
         } else if !live {
@@ -441,6 +462,12 @@ impl Engine {
             return;
         }
         if bonus && now < self.bonus_until {
+            if self.idle.is_some_and(|s| s.finished(self.frame.id)) {
+                self.idle = None;
+                self.frame = self.base.rest();
+                self.due = now + u64::from(self.base.spec().pause);
+                return;
+            }
             self.frame = self.frame.id.rest();
             let random = if self.idle.is_some() {
                 self.scene_random = self

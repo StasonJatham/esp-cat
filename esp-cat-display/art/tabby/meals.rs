@@ -1,5 +1,5 @@
 use super::{PAW, Painter};
-use crate::pet::art::{Dish, Pose};
+use crate::pet::art::{Dish, Grip, Pose, Serving};
 
 fn dish(d: Dish) -> &'static [&'static str] {
     match d {
@@ -158,25 +158,9 @@ fn bite(d: Dish, n: u8) -> &'static [&'static str] {
     }
 }
 
-fn feed(p: &mut Painter, dish: Dish, phase: u8, head_y: i32) {
-    let (x, y, n) = match phase {
-        6 => (29, 28, 3),
-        7 => (28, 26, 0),
-        8 => (29, 22, 0),
-        9 => (28, 18, 0),
-        10 => (29, 23, 1),
-        11 => (25, 18, 1),
-        12 => (28, 23, 2),
-        13 => (22, 18, 2),
-        14 => (27, 23, 3),
-        15 => (30, 28, 3),
-        _ => return,
-    };
-    let y = if matches!(phase, 9 | 11 | 13) {
-        head_y + 15
-    } else {
-        y
-    };
+fn feed(p: &mut Painter, dish: Dish, grip: Grip) {
+    let (x, y) = grip.food;
+    let n = grip.stage;
     for row in y + 4..=32 {
         let left = x + (30 - x) * (row - y - 4) / (32 - y - 4).max(1);
         p.stamp(left, row, 1, &["#ygo+#"]);
@@ -192,7 +176,7 @@ fn feed(p: &mut Painter, dish: Dish, phase: u8, head_y: i32) {
         }
         p.stamp(start, y, 1, rows);
     }
-    p.stamp(x - 1, y + 2, 1, PAW);
+    p.stamp(grip.wrist.0 - 3, grip.wrist.1, 1, PAW);
 }
 
 pub(super) fn draw(p: &mut Painter, pose: &Pose, d: Dish, phase: u8) {
@@ -208,9 +192,9 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, d: Dish, phase: u8) {
         ],
     );
     p.stamp(11, 35 - rows.len() as i32, 1, rows);
-    if d.held() {
-        feed(p, d, phase, pose.head_origin().1);
-    } else if matches!(d, Dish::Spaghetti | Dish::Ramen) {
+    if let Some(grip) = pose.meal_grip(1) {
+        feed(p, d, grip);
+    } else if d.recipe().serving == Serving::Noodles {
         let (x, y) = pose.head_origin();
         if (8..=12).contains(&phase) {
             let len = [5, 8, 7, 4, 2][usize::from(phase - 8)];
@@ -219,7 +203,7 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, d: Dish, phase: u8) {
                 p.stamp(x + dx, y + 17 + i as i32, 1, &["512"]);
             }
         }
-        if d == Dish::Spaghetti && (9..=15).contains(&phase) {
+        if d.recipe().sauce && (9..=15).contains(&phase) {
             p.stamp(
                 x - 5,
                 y + 16,

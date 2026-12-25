@@ -70,6 +70,9 @@ if [ "${ESP_CAT_DEBUG_API:-0}" = "1" ]; then
 else
     FEATURES="firmware"
 fi
+if [ "${ESP_CAT_ROOM_WINDOWS:-0}" = "1" ]; then
+    FEATURES="$FEATURES,experimental-room-windows"
+fi
 sysroot="$("${RUSTC:-rustc}" --print sysroot)"
 maps="$(jq -cn --arg root "$ROOT" --arg cargo "${CARGO_HOME:-$HOME/.cargo}" --arg sdk "$sysroot" \
     '["--remap-path-prefix=\($root)=/esp-cat",

@@ -24,7 +24,7 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
             p.stamp(x - 3, y, 1, PAW);
         } else if s > 0 && pose.prop == Prop::Butterfly && lift > 0 {
             swat(p, lift, x - 3, y);
-        } else if s > 0 && matches!(pose.prop, Prop::Meal(d, 6..=15) if d.held()) {
+        } else if s > 0 && pose.meal_grip(s).is_some() {
             p.stamp(20, 26, s, &arm);
         } else if pose.stretch > 0 || lift > 0 {
             let wrist = (x - 20).abs() - 3;

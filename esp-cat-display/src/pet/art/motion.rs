@@ -340,6 +340,11 @@ impl Pose {
         .clamp(0, 6)
     }
     pub fn paw_anchor(&self, side: i32) -> (i32, i32) {
+        if side > 0
+            && let Some(grip) = self.meal_grip(side)
+        {
+            return grip.wrist;
+        }
         if let Some((x, y)) = self.posture.wrist(side) {
             return (x, y - self.paw_lift(side).min(3));
         }
@@ -378,6 +383,14 @@ impl Pose {
     pub fn tail_anchor(&self) -> (i32, i32) {
         (self.x + 10, self.y + 31)
     }
+    pub fn visible_gear(&self) -> [u8; 3] {
+        let mask = self.layers();
+        [
+            self.look.hat as u8 * u8::from(mask.contains(Layer::Hat)),
+            self.look.glasses as u8 * u8::from(mask.contains(Layer::Glasses)),
+            self.look.neck as u8 * u8::from(mask.contains(Layer::Neck)),
+        ]
+    }
     pub fn layers(&self) -> LayerSet {
         let sleep = self.curl.is_some();
         let curl = self.curl.unwrap_or(0);
@@ -385,30 +398,42 @@ impl Pose {
             .with(Layer::Body)
             .with(Layer::FrontProp)
             .with(Layer::Effects);
-        if !sleep {
-            set = set.with(Layer::Tail).with(Layer::Arms);
-        } else if curl < 3 {
-            set = set.with(Layer::Arms);
+        let front = self.posture != Posture::Back;
+        if !sleep
+            && matches!(
+                self.posture,
+                Posture::Sit | Posture::Side | Posture::Prone | Posture::Crouch | Posture::Chin
+            )
+        {
+            set = set.with(Layer::Tail);
         }
         if curl < 3 {
-            set = set
-                .with(Layer::Head)
-                .with(Layer::Face)
-                .with(Layer::Eyes)
-                .with(Layer::Mouth);
+            set = set.with(Layer::Head);
+            if self.posture == Posture::Sit {
+                set = set.with(Layer::Arms);
+            }
+            if front {
+                set = set.with(Layer::Face).with(Layer::Eyes).with(Layer::Mouth);
+            }
         }
-        if self.look.glasses != Glasses::None {
+        if front && self.look.glasses != Glasses::None {
             set = set.with(Layer::Glasses);
         }
         if self.look.hat != Hat::None {
             set = set.with(Layer::Hat);
         }
-        if self.look.neck != Neck::None {
+        if self.look.neck != Neck::None
+            && !matches!(
+                self.posture,
+                Posture::Chin | Posture::BellyUp | Posture::Hide
+            )
+        {
             set = set.with(Layer::Neck);
         }
-        if self.look.item != Item::None
-            || self.paw_item_l != Item::None
-            || self.paw_item_r != Item::None
+        if front
+            && (self.look.item != Item::None
+                || self.paw_item_l != Item::None
+                || self.paw_item_r != Item::None)
         {
             set = set.with(Layer::Item);
         }

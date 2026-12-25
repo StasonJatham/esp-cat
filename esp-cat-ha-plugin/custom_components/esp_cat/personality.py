@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 PERSONALITY_VERSION = 1
@@ -43,6 +44,8 @@ ACTION_PREFERENCE = {
     "look": "curiosity",
 }
 DEFAULT_PREFERENCES = dict.fromkeys(ACTION_PREFERENCE.values(), 50.0)
+DAYPARTS = ("night", "morning", "afternoon", "evening")
+HABIT_CAP = 6
 ACTION_ENERGY_COST: dict[str, float] = {
     "dance": 6.0,
     "jump": 7.0,
@@ -144,6 +147,10 @@ class PersonalityState:
         if isinstance(preferences, Mapping):
             for key, default in DEFAULT_PREFERENCES.items():
                 self.preferences[key] = clamp_metric(preferences.get(key), default)
+        self.learning = False
+        self.habits: dict[str, int] = {}
+        self._daypart = ""
+        self.habit_week = 0
         self.last_updated = last_updated if last_updated > 0 else 0.0
         self.last_interaction = last_interaction if last_interaction > 0 else 0.0
         self.recent_actions: list[str] = [
@@ -185,7 +192,7 @@ class PersonalityState:
         metrics = data.get("metrics")
         if not isinstance(metrics, Mapping):
             metrics = {name: data.get(name) for name in METRIC_NAMES if name in data}
-        return cls(
+        state = cls(
             metrics if isinstance(metrics, Mapping) else None,
             preferences=data.get("preferences")
             if isinstance(data.get("preferences"), Mapping)
@@ -206,9 +213,45 @@ class PersonalityState:
             else None,
         )
 
+        habits = data.get("habits")
+        if isinstance(habits, Mapping):
+            for part in DAYPARTS:
+                for category in DEFAULT_PREFERENCES:
+                    key = f"{part}_{category}"
+                    score = habits.get(key)
+                    if type(score) is int and 0 < score <= HABIT_CAP:
+                        state.habits[key] = score
+        state.habit_week = _safe_int(data.get("habit_week"))
+        return state
+
+    def advance_habits(self, now: datetime) -> None:
+        if not self.learning:
+            self.clear_habits()
+            return
+        self._daypart = DAYPARTS[now.hour // 6]
+        week = (now.date().toordinal() - 1) // 7
+        if not 0 < self.habit_week <= week:
+            self.clear_habits()
+        elif self.habit_week < week:
+            elapsed = week - self.habit_week
+            self.habits = {k: v - elapsed for k, v in self.habits.items() if v > elapsed}
+        self.habit_week = week
+
+    def learn(self, action: str, now: datetime, count: int = 1) -> None:
+        category = ACTION_PREFERENCE.get(action)
+        if self.learning and category and count > 0:
+            self.advance_habits(now)
+            key = f"{self._daypart}_{category}"
+            self.habits[key] = min(HABIT_CAP, self.habits.get(key, 0) + count)
+
+    def clear_habits(self) -> None:
+        self.habits.clear()
+        self.habit_week = 0
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": PERSONALITY_VERSION,
+            **({"habits": dict(self.habits), "habit_week": self.habit_week} if self.habits else {}),
             "preferences": dict(self.preferences),
             "metrics": dict(self.metrics),
             "last_updated": round(self.last_updated, 3),
@@ -223,6 +266,8 @@ class PersonalityState:
 
     def snapshot(self) -> dict[str, Any]:
         return {
+            "learning": self.learning,
+            "habits": dict(self.habits),
             "preferences": dict(self.preferences),
             "metrics": {name: round(self.metrics[name], 2) for name in METRIC_NAMES},
             "recent_actions": list(self.recent_actions),
@@ -237,6 +282,7 @@ class PersonalityState:
         self.metrics = dict(DEFAULT_METRICS)
         self.last_updated = now_ts if now_ts > 0 else 0.0
         self.last_interaction = 0.0
+        self.clear_habits()
         self.recent_actions.clear()
         self.recent_interactions.clear()
         self.action_cooldowns.clear()
@@ -358,7 +404,7 @@ class PersonalityState:
         if not social:
             return
         preference = ACTION_PREFERENCE.get(action_name)
-        if preference:
+        if preference and not self.learning:
             for name, value in self.preferences.items():
                 target = 100.0 if preference == name else 50.0
                 self.preferences[name] = round(value + (target - value) * 0.02, 2)
@@ -407,6 +453,8 @@ class PersonalityState:
     def idle_needs(self) -> tuple[int, int, int, int, int]:
         def adjusted(value: float, preference: str) -> int:
             bias = (self.preferences[preference] - 50) * 0.2
+            if self.learning:
+                bias += self.habits.get(f"{self._daypart}_{preference}", 0)
             return round(max(0.0, min(100.0, value + bias)))
 
         metrics = self.metrics

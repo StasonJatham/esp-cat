@@ -146,6 +146,7 @@
             "name": "Infobereich · City und Berge",
             "description": "Im Meeting bleibt das Türschild sichtbar. Tageslicht nutzt die Sonne aus Wetter und Ereignisse. Fenster und Katze nutzen den Verlauf der ausgewählten Sensoren.",
             "data": {
+              "learn_habits": "Pauls Gewohnheiten lernen",
               "idle_widget": "Anzeige ohne Meeting",
               "idle_slides": "Slideshow · Widgets",
               "slide_seconds": "Sekunden pro Widget",
@@ -170,6 +171,7 @@
               "ups_load_entity": "USV-Last (%)"
             },
             "data_description": {
+              "learn_habits": "Bestätigte Berührungen und manuelle Aktionen je Tagesabschnitt lokal zählen. Wöchentlicher Abbau. Ausschalten und Speichern löscht die Gewohnheiten.",
               "idle_widget": "Die bisherige Anzeige bleibt bei der Ersteinrichtung aktiv.",
               "idle_slides": "Oben Slideshow wählen. Die Reihenfolge der Auswahl bestimmt die Endlosschleife.",
               "slide_seconds": "5 bis 3600 Sekunden. Vorgabe 60 Sekunden.",
@@ -818,6 +820,10 @@
         "social_engagement": {
           "name": "Soziale Aufmerksamkeit",
           "description": "Soziale Aufmerksamkeit 0-100 überschreiben."
+        },
+        "reset_habits": {
+          "name": "Gewohnheiten vergessen",
+          "description": "Nur die Gewohnheiten dieses Panels löschen. Alle anderen Werte bleiben erhalten."
         },
         "reset": {
           "name": "Zurücksetzen",

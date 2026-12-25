@@ -190,6 +190,10 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     result = await coordinator.async_dispatch_reaction(
                         reaction, flat=flat, preview=preview, social=bool(call.context.user_id)
                     )
+                action = reaction.get("action") if isinstance(reaction, dict) else None
+                await coordinator.async_learn_manual(
+                    call.context, result, flat.get("action", action)
+                )
             except ReactionValidationError as err:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -251,7 +255,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             allow_fallback = bool(call.data.get(ATTR_FALLBACK, True))
             now = dt_util.now()
             facts = coordinator.personality_facts(now)
-            await coordinator.async_evolve_personality(now.timestamp(), facts)
+            await coordinator.async_evolve_personality(now, facts)
             settings = _effective_ai_settings(coordinator.config, call.data)
             if settings is None and not allow_fallback:
                 raise ServiceValidationError(
@@ -565,6 +569,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional("fatigue"): vol.Any(int, float, str, None),
                 vol.Optional("boredom"): vol.Any(int, float, str, None),
                 vol.Optional("social_engagement"): vol.Any(int, float, str, None),
+                vol.Optional("reset_habits", default=False): vol.Boolean(),
                 vol.Optional(ATTR_RESET, default=False): vol.Boolean(),
             }
         )
@@ -574,7 +579,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
             coordinator = entry.runtime_data
             values = {name: call.data[name] for name in METRIC_NAMES if name in call.data}
             snapshot = await coordinator.async_update_personality(
-                values, reset=bool(call.data.get(ATTR_RESET, False))
+                values,
+                reset=bool(call.data.get(ATTR_RESET, False)),
+                reset_habits=call.data["reset_habits"],
             )
             return {"host": coordinator.host_port, "personality": snapshot}
 

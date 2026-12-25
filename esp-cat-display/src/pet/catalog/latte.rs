@@ -28,8 +28,5 @@ pub const SPEC: Clip = Clip {
 };
 
 pub fn pose(f: usize) -> Pose {
-    Pose {
-        milk_foam: matches!(f, 4 | 7),
-        ..coffee_pose(f, Item::Latte)
-    }
+    coffee_pose(f, Item::Latte)
 }

@@ -146,6 +146,7 @@
             "name": "Info panel · City and Mountains",
             "description": "Meeting mode takes precedence. Daylight uses the configured sun entity. Window and cat history uses the selected sensors.",
             "data": {
+              "learn_habits": "Learn Paul's habits",
               "idle_widget": "Outside meetings",
               "idle_slides": "Slideshow widgets",
               "slide_seconds": "Seconds per widget",
@@ -170,6 +171,7 @@
               "ups_load_entity": "UPS load (%)"
             },
             "data_description": {
+              "learn_habits": "Count confirmed touches and manual actions locally by time of day. Scores decrease weekly. Turn off and save to erase habits.",
               "idle_widget": "The original layout remains selected on first setup.",
               "idle_slides": "Select Slideshow above. Widgets repeat in the order selected.",
               "slide_seconds": "5 to 3600 seconds. Defaults to 60 seconds.",
@@ -818,6 +820,10 @@
         "social_engagement": {
           "name": "Social engagement",
           "description": "Social engagement 0-100 override."
+        },
+        "reset_habits": {
+          "name": "Forget habits",
+          "description": "Clear only this panel’s time-of-day preferences. Other metrics stay unchanged."
         },
         "reset": {
           "name": "Reset",

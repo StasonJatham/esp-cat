@@ -255,3 +255,98 @@ fn pizza_brings_the_free_paw_up_only_after_the_final_bite() {
         assert_eq!(pose.prop, Prop::Meal(Dish::Pizza, frame));
     }
 }
+
+#[test]
+fn drink_returns_once_to_base_without_reusing_the_reserved_slot() {
+    for (hour, minute, desk) in [
+        (5, 59, false),
+        (6, 0, true),
+        (17, 59, true),
+        (18, 0, false),
+        (15, 0, false),
+    ] {
+        let c = Context {
+            minute,
+            signals: if desk { Context::PRESENT } else { 0 },
+            ..context(hour)
+        };
+        let start = if desk { 90000 } else { 20000 };
+        let mut drinks = 0;
+        for seed in 0..512 {
+            let mut e = Engine::new(c, 0);
+            e.advance(c, start, seed);
+            if e.frame.id != Id::ReactDrink {
+                continue;
+            }
+            drinks += 1;
+            let terminal = if hour < 18 {
+                Id::Work
+            } else {
+                Id::ReactRelaxed
+            };
+            let mut arrivals = 0;
+            let mut previous = None;
+            while let Some(scene) = e.idle_scene() {
+                if scene.beat == terminal && previous != Some(terminal) {
+                    arrivals += 1;
+                }
+                previous = Some(scene.beat);
+                e.advance(c, e.due, seed);
+            }
+            assert_eq!(arrivals, 1);
+            assert!(e.due < start + 20000);
+            while e.due < start + 60000 {
+                assert_eq!(e.frame.id, Id::Work);
+                e.advance(c, e.due, seed);
+            }
+        }
+        assert_eq!(drinks > 0, hour != 5, "hour {hour}");
+    }
+}
+
+#[test]
+fn toys_have_three_reachable_endings_and_allow_interruption_at_every_stage() {
+    use esp_cat::pet::Story;
+    let c = context(15);
+    for toy in [Story::Cardboard, Story::Yarn] {
+        for (needs, end) in [
+            ([0; 5], Id::ReactBashful),
+            ([0, 100, 0, 0, 0], Id::ReactSleepy),
+            ([0, 0, 100, 0, 0], Id::ReactProud),
+        ] {
+            for interrupt in 0..=4 {
+                let mut e = (0..4096)
+                    .find_map(|seed| {
+                        let mut e = Engine::new(c, 0);
+                        e.set_needs(Some(needs));
+                        e.advance(c, 20000, seed);
+                        e.idle_scene().is_some_and(|s| s.story == toy).then_some(e)
+                    })
+                    .unwrap();
+                let mut last = 0;
+                while let Some(scene) = e.idle_scene() {
+                    assert_eq!(scene.story, toy);
+                    last = scene.stage;
+                    if last == 3 {
+                        assert_eq!(scene.beat, end);
+                    }
+                    if last == interrupt {
+                        e.sync(Context { meeting: true, ..c }, e.due - 1);
+                        break;
+                    }
+                    e.advance(c, e.due, 0);
+                }
+                assert_eq!(last, interrupt.min(3));
+                assert_eq!(
+                    e.frame.id,
+                    if interrupt == 4 {
+                        Id::Work
+                    } else {
+                        Id::Meeting
+                    }
+                );
+                assert!(e.idle_scene().is_none() && e.due < 36000);
+            }
+        }
+    }
+}

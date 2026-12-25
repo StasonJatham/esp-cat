@@ -38,10 +38,12 @@ class ESPCatReaction(ESPCatEntity, ButtonEntity):
 
     @override
     async def async_press(self) -> None:
+        context = self._context
         try:
             result = await self._coordinator.async_dispatch_reaction(
                 {"action": self._action, "emotion": REACTIONS[self._action]}, social=True
             )
+            await self._coordinator.async_learn_manual(context, result, self._action)
         except PanelError as err:
             raise panel_error(err, self._coordinator.host_port) from err
         except ReactionValidationError as err:

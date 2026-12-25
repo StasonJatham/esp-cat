@@ -868,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "esp-cat"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "allocator-api2",

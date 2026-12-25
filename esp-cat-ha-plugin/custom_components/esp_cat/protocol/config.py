@@ -31,6 +31,7 @@ def normalize_config(*mappings: Mapping[str, object] | object) -> dict[str, Any]
     for key in ENTITY_FIELDS:
         value = merged.get(key)
         merged[key] = str(value).strip() if value is not None else ""
+    merged["learn_habits"] = merged["learn_habits"] is True
     if merged["room_theme"] not in ROOM_THEMES:
         merged["room_theme"] = DEFAULTS["room_theme"]
     if merged["idle_widget"] not in IDLE_WIDGETS:

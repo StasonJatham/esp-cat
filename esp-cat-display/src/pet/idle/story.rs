@@ -10,7 +10,7 @@ fn follow(beat: Id, action: Id, roll: u32, needs: Feelings, hour: u8) -> Id {
         Yawn if action == ReactRelaxed => ReactSleepy,
         ReactDrink | Yawn => Latte,
         Latte => ReactSleepy,
-        ReactSleepy | Coffee | Work | ReactRelaxed if action == ReactDrink => {
+        ReactSleepy | Coffee if action == ReactDrink => {
             if (6..18).contains(&hour) {
                 Work
             } else {
@@ -26,13 +26,19 @@ fn follow(beat: Id, action: Id, roll: u32, needs: Feelings, hour: u8) -> Id {
         ReactWave => ReactDance,
         ReactDance if percent < 60 => ReactJump,
         ReactDance => ReactProud,
-        ReactRelaxed if action == ReactRelaxed && percent < 35 => Yawn,
+        ReactRelaxed if action == ReactRelaxed => Yawn,
         ReactRelaxed if percent < 30 => action,
+        ReactRelaxed => ReactCurious,
         _ => ReactRelaxed,
     }
 }
 
 impl IdleScene {
+    pub(in crate::pet) fn finished(self, id: Id) -> bool {
+        (id == Id::ReactDrink && matches!(self.beat, Id::Work | Id::ReactRelaxed))
+            || self.game_finished()
+    }
+
     pub(in crate::pet) fn next_steps(
         &mut self,
         id: Id,
@@ -94,7 +100,7 @@ impl IdleScene {
             }
             Id::ReactSleepy => {
                 let mut p = Id::Latte.pose(7);
-                p.milk_foam = f == 0;
+                p.milk_foam &= f == 0;
                 p.eyes = if f == 3 { Eyes::Happy } else { Eyes::Closed };
                 p.look.mouth = [Mouth::Neutral, Mouth::Chew, Mouth::Sip, Mouth::Smile][f];
                 p.head_dx = [0, -1, 1, 0][f];

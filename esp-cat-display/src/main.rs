@@ -68,7 +68,7 @@ async fn show_view(
     dirty: &mut display::DirtyState,
     view: &Data,
     invert: bool,
-    engine: &pet::Engine,
+    engine: &mut pet::Engine,
 ) -> bool {
     dirty.patrol_move = engine.patrol_move;
     dirty.requested = engine.reaction.is_some() || engine.v2.is_some();
@@ -115,10 +115,29 @@ async fn show_view(
         } else {
             engine.display_composition(now)
         };
-        lcd.show_dashboard(dirty, &panel, None, &overlay, composition.as_ref())
+        let visible = lcd
+            .show_dashboard(dirty, &panel, None, &overlay, composition.as_ref())
             .await
             && !blocked
-            && (engine.v2.is_none() || composition.is_some())
+            && (engine.v2.is_none() || composition.is_some());
+        let shown = !blocked
+            && overlay.message.is_none()
+            && lcd.progress.is_none()
+            && panel.displayed_room().is_none_or(|room| room.warning == 0)
+            && panel
+                .widgets
+                .slots
+                .iter()
+                .any(|slot| slot.enabled && slot.kind == esp_cat::screen::WidgetKind::Pet);
+        let meal = lcd.pet.visible_meal();
+        if let Some(credit) = engine.presented(Instant::now().as_millis(), shown, meal) {
+            let counter = match credit {
+                pet::EffectCredit::Meal => &net::MEALS,
+                pet::EffectCredit::Nap => &net::NAPS,
+            };
+            counter.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+        visible
     } else {
         let overlay = net::PRESENTATION.lock(|q| q.borrow_mut().update(now, true));
         lcd.show_dashboard(
@@ -129,6 +148,7 @@ async fn show_view(
             None,
         )
         .await;
+        engine.presented(now, false, None);
         slot.pending = false;
         visitor::PRESENTED.signal(());
         false
@@ -174,7 +194,7 @@ async fn main(spawner: Spawner) -> ! {
     let mut invert = false;
     let mut dirty = display::DirtyState::full();
     let mut engine = pet::Engine::new(view.context(), Instant::now().as_millis());
-    show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+    show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
     #[cfg(feature = "debug-api")]
     debug_sync(Instant::now().as_millis(), &view, &engine);
     let mut touch = esp_hal::i2c::master::I2c::new(
@@ -277,19 +297,11 @@ async fn main(spawner: Spawner) -> ! {
                     last_clip = engine.frame.id;
                     debug!("pet clip {}", last_clip.name());
                 }
-                let visible = show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                let visible = show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
                 let scene = engine.scene_seed();
                 if scene != observed {
                     observed = None;
                     if visible && scene.is_some() {
-                        let counter = match engine.frame.id {
-                            pet::Id::Lunch => Some(&net::MEALS),
-                            pet::Id::Sleep => Some(&net::NAPS),
-                            _ => None,
-                        };
-                        if let Some(counter) = counter {
-                            counter.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                        }
                         #[cfg(feature = "debug-api")]
                         debug!(
                             "idle {} seed {}",
@@ -306,7 +318,7 @@ async fn main(spawner: Spawner) -> ! {
         };
         match result {
             Either5::Fifth(()) => {
-                show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
             }
             Either5::First(mut next) => {
                 if !next.online {
@@ -337,6 +349,7 @@ async fn main(spawner: Spawner) -> ! {
                 let old_frame = engine.frame;
                 engine.set_bonus_seconds(next.bonus_seconds);
                 engine.set_needs(next.needs);
+                engine.set_theme(next.room.map(|room| room.theme));
                 engine.sync(next.context(), now);
                 if engine.frame.id != last_clip {
                     last_clip = engine.frame.id;
@@ -349,7 +362,7 @@ async fn main(spawner: Spawner) -> ! {
                 let redraw = view != next || engine.frame != old_frame;
                 view = next;
                 if redraw {
-                    show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                    show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
                     #[cfg(feature = "debug-api")]
                     debug_show(now, &view, &engine, event_start);
                 } else {
@@ -374,7 +387,8 @@ async fn main(spawner: Spawner) -> ! {
                         last_clip = engine.frame.id;
                         debug!("pet clip {}", last_clip.name());
                     }
-                    let _visible = show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                    let _visible =
+                        show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
                     #[cfg(feature = "debug-api")]
                     {
                         if _visible {
@@ -405,7 +419,7 @@ async fn main(spawner: Spawner) -> ! {
                             last_clip = engine.frame.id;
                             debug!("pet clip {}", last_clip.name());
                         }
-                        if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
+                        if show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await {
                             outcome = animation::V2Outcome::Played;
                         }
                         #[cfg(feature = "debug-api")]
@@ -448,7 +462,7 @@ async fn main(spawner: Spawner) -> ! {
                     if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
                         gestures.cancel();
                         last_tap = Instant::now();
-                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                        show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
                         continue;
                     }
                     if last_tap.elapsed().as_millis() < 150 {
@@ -459,7 +473,7 @@ async fn main(spawner: Spawner) -> ! {
                         last_tap = Instant::now();
                         invert = !invert;
                         info!("theme invert={}", invert);
-                        show_view(&mut lcd, &mut dirty, &view, invert, &engine).await;
+                        show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
                         #[cfg(feature = "debug-api")]
                         debug_show(Instant::now().as_millis(), &view, &engine, event_start);
                         continue;
@@ -480,7 +494,7 @@ async fn main(spawner: Spawner) -> ! {
                 {
                     last_tap = Instant::now();
                     debug!("pet touch");
-                    if show_view(&mut lcd, &mut dirty, &view, invert, &engine).await {
+                    if show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await {
                         net::TAPS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                     }
                     #[cfg(feature = "debug-api")]

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
@@ -221,6 +221,9 @@ class ESPCatCoordinator:
             personality_data = None
         self.personality = PersonalityState.from_dict(personality_data)
         self._last_personality_saved = self.personality.to_dict()
+        self.personality.learning = self.config.get("learn_habits") is True
+        self.personality.advance_habits(dt_util.now())
+        await self._save_personality_if_changed()
         self._load_rules()
 
     async def async_refresh_capabilities(self) -> None:
@@ -279,13 +282,10 @@ class ESPCatCoordinator:
         current = now or dt_util.now()
         return pet_facts(self.config, self._build_snapshot(), current, self.timers)
 
-    async def async_evolve_personality(
-        self, now_ts: float | None = None, facts: Mapping[str, object] | None = None
-    ) -> None:
-        current = dt_util.now() if now_ts is None else None
-        timestamp = now_ts if now_ts is not None else current.timestamp() if current else 0.0
-        data = dict(facts) if facts is not None else self.personality_facts(current)
-        changed = self.personality.evolve(timestamp, data)
+    async def async_evolve_personality(self, now: datetime, facts: Mapping[str, object]) -> None:
+        timestamp = now.timestamp()
+        self.personality.advance_habits(now)
+        changed = self.personality.evolve(timestamp, facts)
         if changed:
             if timestamp - self._last_passive_save >= 60:
                 await self._save_personality_if_changed()
@@ -304,12 +304,28 @@ class ESPCatCoordinator:
         except (OSError, ValueError, TypeError) as err:
             _LOGGER.warning("Could not save ESP Cat personality: %s", err)
 
+    async def async_learn_manual(
+        self, context: Context | None, result: Mapping[str, Any], action: object
+    ) -> None:
+        if (
+            self.personality.learning
+            and context
+            and context.user_id
+            and not context.parent_id
+            and result.get("played") is True
+            and isinstance(action, str)
+        ):
+            self.personality.learn(action, dt_util.now())
+            await self._save_personality_if_changed()
+
     async def async_update_personality(
-        self, values: Mapping[str, object], *, reset: bool = False
+        self, values: Mapping[str, object], *, reset: bool = False, reset_habits: bool = False
     ) -> dict[str, Any]:
         now_ts = dt_util.now().timestamp()
         if reset:
             self.personality.reset(now_ts)
+        elif reset_habits:
+            self.personality.clear_habits()
         if values:
             filtered = {name: values[name] for name in METRIC_NAMES if name in values}
             self.personality.override(filtered, now_ts)
@@ -550,9 +566,7 @@ class ESPCatCoordinator:
                     and ts - LAST_SESSION_MAX_AGE <= start < end <= ts
                 ):
                     self.timers.last_session = {"start": start, "end": end}
-        await self.async_evolve_personality(
-            now.timestamp(), pet_facts(self.config, snapshot, now, self.timers)
-        )
+        await self.async_evolve_personality(now, pet_facts(self.config, snapshot, now, self.timers))
         features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
         rooms = room_supported(self.config.get("room_theme"), features)
         segment = ""
@@ -610,7 +624,9 @@ class ESPCatCoordinator:
                     self._last_dashboard = outgoing
                     events = self.client.take_pet_events()
                     if events:
-                        self.personality.observe_pet(*events, dt_util.now().timestamp())
+                        now = dt_util.now()
+                        self.personality.observe_pet(*events, now.timestamp())
+                        self.personality.learn("purr", now, events[0])
                         await self._save_personality_if_changed()
                 return
             except PanelAuthError:
