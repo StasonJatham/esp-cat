@@ -53,6 +53,7 @@ pub struct Notice {
     pub secondary: u8,
     pub snooze: bool,
     pub navigate: bool,
+    pub turning: bool,
     pub indicator: bool,
     duration_ms: u32,
 }
@@ -80,6 +81,7 @@ impl Notice {
             secondary: 0,
             snooze: true,
             navigate: false,
+            turning: false,
             indicator: false,
         };
         if let Some(fields) = mode.strip_prefix('p') {
@@ -368,20 +370,29 @@ impl Presentation {
         self.view.count > 0
     }
 
+    pub fn poll_interval(&self, held: bool) -> Option<u64> {
+        if held || self.showing() {
+            Some(25)
+        } else if self.phase == Phase::Badge {
+            Some(100)
+        } else {
+            None
+        }
+    }
+
     pub fn tap(&mut self, raw_x: u16, raw_y: u16) -> bool {
         if self.view.count == 0 || raw_x >= 320 || raw_y >= 480 {
             return false;
         }
         let (x, y) = (raw_y, 319 - raw_x);
-        if let Some(msg) = self.view.message.as_ref() {
-            if self.phase != Phase::Showing {
-                return true;
-            }
-            if msg.navigate && (162..200).contains(&y) {
+        if let Some(msg) = self.view.message.as_mut() {
+            if msg.navigate && !msg.turning && (158..200).contains(&y) {
                 if msg.page > 1 && (185..270).contains(&x) {
+                    msg.turning = true;
                     self.phase = Phase::Prev;
                 }
                 if msg.page < msg.total && (378..463).contains(&x) {
+                    msg.turning = true;
                     self.phase = Phase::Next;
                 }
             } else if (200..=255).contains(&y) && (313..=457).contains(&x) {

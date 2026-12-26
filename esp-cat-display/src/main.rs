@@ -235,8 +235,10 @@ async fn main(spawner: Spawner) -> ! {
     let mut last_clip = engine.frame.id;
     let mut observed = None;
     loop {
-        let poll = contact.needs_poll();
-        let showing = net::PRESENTATION.lock(|q| q.borrow().showing());
+        let (showing, poll) = net::PRESENTATION.lock(|q| {
+            let p = q.borrow();
+            (p.showing(), p.poll_interval(contact.needs_poll()))
+        });
         if showing || view.active || !view.online || lcd.progress.is_some() {
             gestures.cancel();
         }
@@ -245,7 +247,7 @@ async fn main(spawner: Spawner) -> ! {
             net::REACTIONS.wait(),
             net::V2_REQUESTS.wait(),
             async {
-                if poll {
+                if poll.is_some() {
                     let _ =
                         embassy_time::with_deadline(poll_touch, irq.wait_for_falling_edge()).await;
                 } else {
@@ -456,7 +458,7 @@ async fn main(spawner: Spawner) -> ! {
             Either5::Fourth(()) => {
                 #[cfg(feature = "debug-api")]
                 let event_start = Instant::now();
-                poll_touch = Instant::now() + Duration::from_millis(25);
+                poll_touch = Instant::now() + Duration::from_millis(poll.unwrap_or(25));
                 let Ok(b) = read(&mut touch) else {
                     gestures.cancel();
                     contact = esp_cat::notice::Touch::default();
@@ -465,6 +467,7 @@ async fn main(spawner: Spawner) -> ! {
                 let input = contact.sample(b);
                 if let Contact::Down(x, y) = input {
                     if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
+                        println!("LCD notice tap {} {}", y, 319 - x);
                         gestures.cancel();
                         last_tap = Instant::now();
                         show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;

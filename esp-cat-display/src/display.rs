@@ -36,14 +36,14 @@ pub struct DirtyState {
     progress: Option<crate::ota::Progress>,
     prev: Option<crate::screen::ViewState>,
     full: bool,
-    overlay: (u32, u8, bool),
+    overlay: (u32, u8, bool, bool),
 }
 impl DirtyState {
     pub const fn new() -> Self {
         Self {
             prev: None,
             progress: None,
-            overlay: (0, 0, false),
+            overlay: (0, 0, false, false),
             requested: false,
             patrol_move: 0,
             full: false,
@@ -53,7 +53,7 @@ impl DirtyState {
         Self {
             prev: None,
             progress: None,
-            overlay: (0, 0, false),
+            overlay: (0, 0, false, false),
             requested: false,
             patrol_move: 0,
             full: true,
@@ -292,7 +292,12 @@ impl Panel {
     ) -> bool {
         let now = embassy_time::Instant::now();
         let mut next = *view;
-        let stamp = (overlay.id, overlay.count, overlay.message.is_some());
+        let stamp = (
+            overlay.id,
+            overlay.count,
+            overlay.message.is_some(),
+            overlay.message.is_some_and(|m| m.turning),
+        );
         if state.overlay != stamp {
             state.overlay = stamp;
             state.invalidate();

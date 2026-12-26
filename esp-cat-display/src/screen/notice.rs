@@ -181,7 +181,9 @@ pub fn notice_column(
             text(col, x, (199, y + row * 18), line, color);
         }
         if paged {
-            if msg.indicator {
+            if msg.turning {
+                text(col, x, (306, 174), b"...", ink);
+            } else if msg.indicator {
                 use core::fmt::Write;
                 let mut label = crate::logbuf::Buf::<8>::new();
                 if write!(label, "{}/{}", msg.page, msg.total).is_ok() {
@@ -189,11 +191,11 @@ pub fn notice_column(
                     text(col, x, (324 - bytes.len() * 6, 174), bytes, secondary);
                 }
             }
-            if msg.navigate && msg.page > 1 {
+            if msg.navigate && !msg.turning && msg.page > 1 {
                 block(col, x, (195, 164, 258, 198), rgb565(0xffb451));
                 text(col, x, (221, 174), b"<", rgb565(0x301b10));
             }
-            if msg.navigate && msg.page < msg.total {
+            if msg.navigate && !msg.turning && msg.page < msg.total {
                 block(col, x, (390, 164, 453, 198), rgb565(0xffb451));
                 text(col, x, (416, 174), b">", rgb565(0x301b10));
             }

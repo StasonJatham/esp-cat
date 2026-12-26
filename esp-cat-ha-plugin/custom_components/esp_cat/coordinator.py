@@ -272,7 +272,7 @@ class ESPCatCoordinator:
             "widget_types": list(caps.get("widget_types", ()))[:16],
             "widget_slots": list(caps.get("widget_slots", ()))[:16],
             "max_widget_bytes": caps.get("max_widget_bytes"),
-            "features": list(caps.get("features", ()))[:32],
+            "features": list(caps.get("features", ()))[:64],
         }
 
     def meeting_active(self) -> bool:

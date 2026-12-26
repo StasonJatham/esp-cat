@@ -194,3 +194,27 @@ fn page_navigation_is_bounded_and_defers_to_meeting() {
     assert!(panel.tap(92, 380));
     assert_eq!(panel.command("?", 2220).unwrap().status, "read");
 }
+
+#[test]
+fn short_tap_after_redraw_and_ok_while_previous_page_is_pending() {
+    let mut panel = Presentation::new();
+    assert_eq!(panel.poll_interval(false), None);
+    panel.command("1|1|0|0|", 0).unwrap();
+    assert_eq!(panel.poll_interval(false), Some(100));
+    panel.command("2|1|30000|p12:2:2:0:0|Second", 1).unwrap();
+    assert_eq!(panel.poll_interval(false), Some(25));
+    let mut touch = esp_cat::notice::Touch::default();
+    let Contact::Down(x, y) = touch.sample([0, 1, 128, 138, 0, 225, 0, 0]) else {
+        panic!()
+    };
+    assert!(panel.tap(x, y));
+    assert!(panel.update(25, false).message.unwrap().turning);
+    assert_eq!(panel.command("?", 26).unwrap().status, "prev");
+    assert_eq!(touch.sample([0; 8]), Contact::Up);
+    let Contact::Down(x, y) = touch.sample([0, 1, 128, 92, 1, 127, 0, 0]) else {
+        panic!()
+    };
+    assert!(panel.tap(x, y));
+    assert_eq!(panel.command("?", 75).unwrap().status, "read");
+    assert!(panel.update(76, false).message.is_none());
+}

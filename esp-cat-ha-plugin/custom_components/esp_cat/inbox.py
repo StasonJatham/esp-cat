@@ -401,7 +401,14 @@ class Inbox:
             self._retry = min(30, self._retry * 2 or 1)
         else:
             self._retry = 0
-        self._schedule(self._retry or (2 if self._items and self._items[0].pending else 1))
+        poll_seconds = 1.0
+        if self._items and not self._blocked:
+            current = self._items[0]
+            if current.pending:
+                poll_seconds = 2.0
+            elif current.touch_navigation and current.advanced() and len(current.pages) > 1:
+                poll_seconds = 0.25
+        self._schedule(self._retry or poll_seconds)
 
     async def stop(self) -> None:
         self._stopped.set()

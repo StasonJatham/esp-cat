@@ -287,6 +287,7 @@ async def test_page_turn_persists_through_later_restart_and_automatic_advance(
     text = "# News\n**Paul**\n*Bahn*\nD\nE\nF\nSecond"
     with patch.object(client, "async_notify", replies), patch("secrets.randbelow", return_value=6):
         await inbox.enqueue(text, 60, True, automatic=True)
+        assert inbox._timer is not None and inbox._timer.when() - hass.loop.time() <= 0.26
         assert replies.call_args == call("7|1|60000|p15:1:2:3:4|News\nPaul\nBahn\nD\nE\nF")
         await inbox.sync()
         assert replies.call_args == call("8|1|59000|p15:2:2:0:0|Second")

@@ -864,7 +864,7 @@ wheels = [
 
 [[package]]
 name = "esp-cat-ha"
-version = "2.29.2"
+version = "2.29.3"
 source = { virtual = "." }
 
 [package.dev-dependencies]
