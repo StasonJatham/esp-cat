@@ -66,3 +66,8 @@ separate 90 ms timer, the badge uses 450 ms. These are polling intervals,
 not guarantees of touch-to-display latency. Notification scrolling is
 unsupported. Use pagination for a notification and scroll for a single
 widget or speech line.
+
+HA serializes panel HTTP calls per client within their existing timeout,
+including time spent waiting for the socket. Page polling yields to active
+camera playback and open notices. Separate direct HTTP clients do not share
+this queue and can still encounter a busy panel.

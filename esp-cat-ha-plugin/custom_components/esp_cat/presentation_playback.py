@@ -168,11 +168,15 @@ class Playback:
                     await c.async_push()
                 await asyncio.sleep(max(0.01, due - time.monotonic()))
                 now = time.monotonic()
-                if any(
-                    ch.interactive
-                    and now < ch.end
-                    and (not ch.automatic or now < ch.due or ch.index + 1 == len(ch.pages))
-                    for ch in (w, s)
+                if (
+                    not c.visitor._active()
+                    and not c.inbox.dialog_visible
+                    and any(
+                        ch.interactive
+                        and now < ch.end
+                        and (not ch.automatic or now < ch.due or ch.index + 1 == len(ch.pages))
+                        for ch in (w, s)
+                    )
                 ):
                     await c.async_push()
         finally:

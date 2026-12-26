@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import override
@@ -373,3 +374,36 @@ async def test_bad_json_and_auth_errors_stay_typed() -> None:
         await denied.async_ota_status()
     with pytest.raises(PanelAuthError):
         await denied.async_ota_install(b"test")
+
+
+@pytest.mark.real_panel_api
+async def test_page_refresh_and_notice_do_not_compete_for_panel_socket() -> None:
+    session = _FakeRequestSession()
+    client = PanelClient(session, "panel", 8080, "test")
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class HeldResponse(_FakeRequestResponse):
+        @override
+        async def iter_chunked(self, size: int) -> AsyncIterator[bytes]:
+            started.set()
+            await release.wait()
+            yield b""
+
+    with patch.object(
+        session,
+        "request",
+        side_effect=[
+            HeldResponse(204, ""),
+            _FakeRequestResponse(200, '{"id":7,"status":"next","remaining_ms":12000}'),
+        ],
+    ) as send:
+        first = asyncio.create_task(client.async_push("/state"))
+        await asyncio.wait_for(started.wait(), 1)
+        second = asyncio.create_task(client.async_notify("?"))
+        await asyncio.sleep(0)
+        assert send.call_count == 1
+        release.set()
+        await first
+        assert await second == (7, "next", 12000)
+        assert len(send.call_args_list) == 2

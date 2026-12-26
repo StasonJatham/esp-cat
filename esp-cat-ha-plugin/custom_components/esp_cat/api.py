@@ -80,6 +80,7 @@ class PanelClient:
         api_key: str,
     ) -> None:
         self.ota_lock = asyncio.Lock()
+        self._wire = asyncio.Lock()
         self.activity = Activity()
         self._pet_counts: tuple[int, int, int] | None = None
         self._pet_delta: tuple[int, int, int] | None = None
@@ -157,14 +158,18 @@ class PanelClient:
         if content_type:
             headers["Content-Type"] = content_type
         try:
-            async with self._session.request(
-                method,
-                f"{self.base_url}{path}",
-                headers=headers,
-                allow_redirects=False,
-                data=data,
-                timeout=request_timeout,
-            ) as response:
+            async with (
+                asyncio.timeout(request_timeout.total),
+                self._wire,
+                self._session.request(
+                    method,
+                    f"{self.base_url}{path}",
+                    headers=headers,
+                    allow_redirects=False,
+                    data=data,
+                    timeout=request_timeout,
+                ) as response,
+            ):
                 if response.status in AUTH_STATUSES:
                     raise PanelAuthError(f"HTTP {response.status}")
                 limit = 32768 if path.startswith("/logs?") else MAX_CAPS_BYTES

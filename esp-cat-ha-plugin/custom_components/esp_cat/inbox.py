@@ -186,6 +186,10 @@ class Inbox:
         self._timer: asyncio.TimerHandle | None = None
         self._poll_task: asyncio.Task[None] | None = None
 
+    @property
+    def dialog_visible(self) -> bool:
+        return bool(self._items and not self._blocked and not self._items[0].pending)
+
     async def load(self) -> None:
         try:
             data = await self._store.async_load()
