@@ -430,7 +430,7 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                         let Some(status) = status else {
                             return Some(Request::BadRequest);
                         };
-                        if body != "?" || status.status == "expired" {
+                        if (body != "?" && !body.starts_with('+')) || status.status == "expired" {
                             crate::visitor::CHANGED.signal(());
                         }
                         return Some(Request::Notification(status));
@@ -609,7 +609,13 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                     let _ = with_timeout(Duration::from_millis(200), sock.flush()).await;
                 }
                 Some(Request::Notification(status)) => {
-                    let payload = body::status_json(status.id, status.status, status.remaining_ms);
+                    let payload = body::status_json(
+                        status.id,
+                        status.status,
+                        status.remaining_ms,
+                        status.page,
+                        status.cached,
+                    );
                     send_json_body(&mut sock, 200, payload.as_bytes()).await;
                 }
                 Some(Request::BadRequest) => {

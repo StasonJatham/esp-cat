@@ -238,12 +238,14 @@ class ESPCatCoordinator:
             capabilities = normalize_capabilities(raw)
         except (PanelError, CapabilityError) as err:
             self.capabilities = fallback_capabilities()
+            self.inbox.cache_enabled = False
             self.capabilities_negotiated = False
             self.capabilities_error = str(err)
             if isinstance(err, PanelConnectionError):
                 self._caps_retry_at = time.monotonic() + CAPABILITY_RECHECK_SECONDS
             _LOGGER.debug("ESP Cat v2 capability negotiation failed: %s", err)
             return
+        self.inbox.cache_enabled = "notice_cache_v1" in capabilities.get("features", ())
         self.capabilities = capabilities
         self.capabilities_negotiated = True
         self.capabilities_error = None

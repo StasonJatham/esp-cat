@@ -48,7 +48,7 @@ const ENDPOINTS: &[Endpoint] = &[
         method: "post",
         path: "/v2/notify",
         status: 200,
-        docstring: "Synchronize the HA inbox\nUse esp_cat.present in HA for paginated messages. With notice_pages_v1 send id|count|milliseconds|pFLAGS:PAGE:TOTAL:TITLEMASK:SECONDARYMASK|LF-separated lines and handle next/prev. Use the esp_cat.notify action in HA for new messages. This internal protocol accepts ? for status, 0 to clear or id|count|milliseconds|ack|message. Use a unique positive u32 id, count 1–4, 1–86400000 ms, ack 0 or 1 and up to 150 supported characters. A pending badge uses id|count|0|0|. Returns id, status and remaining_ms.",
+        docstring: "Synchronize the HA inbox\nUse esp_cat.present in HA for paginated messages. With notice_pages_v1 send id|count|milliseconds|pFLAGS:PAGE:TOTAL:TITLEMASK:SECONDARYMASK|LF-separated lines and handle next/prev. Use the esp_cat.notify action in HA for new messages. This internal protocol accepts ? for status, 0 to clear or id|count|milliseconds|ack|message. Use a unique positive u32 id, count 1–4, 1–86400000 ms, ack 0 or 1 and up to 150 supported characters. A pending badge uses id|count|0|0|. With notice_cache_v1 prefetch a neighbor using +id|milliseconds|pFLAGS:PAGE:TOTAL:TITLEMASK:SECONDARYMASK|text. Returns id, status, remaining_ms and page (one-based, zero if absent) plus cached (number of adjacent pages ready).",
         example: "?",
     },
     Endpoint {

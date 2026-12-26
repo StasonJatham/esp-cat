@@ -47,10 +47,10 @@ fn response_excludes_message_and_buffers_are_cleared() {
     let mut data = *b"temporary message";
     body::clear(&mut data);
     assert!(data.iter().all(|&b| b == 0));
-    let payload = body::status_json(u32::MAX, "pending", 86_400_000);
+    let payload = body::status_json(u32::MAX, "pending", 86_400_000, 255, 2);
     assert_eq!(
         payload.as_bytes(),
-        br#"{"id":4294967295,"status":"pending","remaining_ms":86400000}"#
+        br#"{"id":4294967295,"status":"pending","remaining_ms":86400000,"page":255,"cached":2}"#
     );
 }
 

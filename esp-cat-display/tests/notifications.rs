@@ -3,7 +3,7 @@ use esp_cat::notice::Presentation;
 
 #[test]
 fn no_inbox_on_panel_and_no_text_behind_badge() {
-    assert!(size_of::<Presentation>() <= 224);
+    assert!(size_of::<Presentation>() <= 224 + 2 * size_of::<esp_cat::notice::Notice>());
     let mut panel = Presentation::new();
     assert_eq!(panel.command("?", 0).unwrap().status, "empty");
     let payload = "17|2|1500|1|Gruß | 23°C";
@@ -233,4 +233,71 @@ fn page_text_is_an_extended_target_but_never_acknowledges() {
         assert!(panel.tap(319 - y, x));
         assert_eq!(panel.command("?", 1).unwrap().status, expected);
     }
+}
+
+#[test]
+fn adjacent_pages_turn_locally_until_ha_supplies_the_next_window() {
+    let mut panel = Presentation::new();
+    panel.command("14|1|30000|p15:1:4:0:0|Eins", 0).unwrap();
+    panel.command("+14|30000|p15:2:4:1:0|Zwei 😺", 1).unwrap();
+    assert!(panel.tap(139, 420));
+    let second_view = panel.update(3, false);
+    let second = second_view.message.unwrap();
+    assert_eq!(
+        (second.page, second.emphasis, second.turning),
+        (2, 1, false)
+    );
+    assert_eq!(second.lines[0][0], b'Z');
+    assert!(panel.tap(139, 223));
+    assert_ne!(second_view.stamp(), panel.update(4, false).stamp());
+    assert_eq!(panel.update(4, false).message.unwrap().page, 1);
+    assert!(panel.tap(139, 420));
+    let status = panel.command("?", 1000).unwrap();
+    assert_eq!(
+        (status.status, status.page, status.remaining_ms),
+        ("showing", 2, 29000)
+    );
+    panel.command("+14|29000|p15:3:4:0:1|Drei", 1001).unwrap();
+    assert!(panel.tap(139, 420));
+    assert_eq!(panel.update(1010, false).message.unwrap().secondary, 1);
+    assert!(panel.tap(96, 380));
+    let read = panel.command("+14|27000|p15:4:4:0:0|Vier", 2000).unwrap();
+    assert_eq!((read.status, read.page), ("read", 3));
+    assert!(panel.update(2100, false).message.is_none());
+}
+
+#[test]
+fn cache_is_bounded_and_invalidated_on_meeting_and_message_change() {
+    let mut panel = Presentation::new();
+    let mut now = 0;
+    for id in 1..=4 {
+        let msg = format!("{id}|1|60000|p15:1:3:0:0|Hallo");
+        panel.command(&msg, now).unwrap();
+        panel.command("+99|10000|p15:2:3:0:0|Alt", now).unwrap();
+        panel
+            .command(&format!("+{id}|60000|p15:2:3:0:0|Welt"), now)
+            .unwrap();
+        if id % 2 == 0 {
+            panel.update(now + 1, true);
+            panel.update(now + 2, false);
+            panel.command(&msg, now + 3).unwrap();
+            assert!(panel.tap(139, 420));
+            assert_eq!(panel.command("?", now + 5).unwrap().status, "next");
+        } else {
+            for turn in 0..10000 {
+                let right = turn % 2 == 0;
+                assert!(panel.tap(139, if right { 420 } else { 222 }));
+                assert_eq!(
+                    panel.update(now, false).message.unwrap().page,
+                    if right { 2 } else { 1 }
+                );
+            }
+        }
+        now += 10;
+    }
+    println!(
+        "presentation={} notice={}",
+        size_of::<Presentation>(),
+        size_of::<esp_cat::notice::Notice>()
+    );
 }

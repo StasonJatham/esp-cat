@@ -81,6 +81,7 @@ class PanelClient:
     ) -> None:
         self.ota_lock = asyncio.Lock()
         self._wire = asyncio.Lock()
+        self.notice_page = 0
         self.activity = Activity()
         self._pet_counts: tuple[int, int, int] | None = None
         self._pet_delta: tuple[int, int, int] | None = None
@@ -266,9 +267,12 @@ class PanelClient:
             raise PanelResponseError("invalid_notification_response") from None
         if not isinstance(data, dict):
             raise PanelResponseError("invalid_notification_response")
+        page = data.get("page", 0)
         identifier, state, remaining = data.get("id"), data.get("status"), data.get("remaining_ms")
         if (
-            type(identifier) is not int
+            type(page) is not int
+            or not 0 <= page <= 255
+            or type(identifier) is not int
             or not 0 <= identifier <= 0xFFFFFFFF
             or type(remaining) is not int
             or not 0 <= remaining <= 86400000
@@ -289,6 +293,7 @@ class PanelClient:
             or (identifier == 0) != (state == "empty")
         ):
             raise PanelResponseError("invalid_notification_response")
+        self.notice_page = page
         return identifier, state, remaining
 
     async def _post_no_content(self, path: str, data: bytes | None = None) -> None:

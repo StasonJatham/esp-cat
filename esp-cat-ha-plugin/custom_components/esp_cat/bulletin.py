@@ -15,11 +15,16 @@ _WIRE = str.maketrans(" %,/", "_~=$")
 SYMBOLS = (
     "🚀📰😸äöüÄÖÜß°€❤♥💛🧡💚💙💜😊🙂😃😀😄😢🙁😔😺🐈🐱☀☕⚡🔔✅✓⚠→←↑↓★⭐"
     "\u2013\u2014\u201e\u201c\u201d\u2019"
+    "ÀÁÂÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕØÙÚÛÝàáâãåæçèéêë"
+    "ìíîïñòóôõøùúûýÿ…❌✕✖🔋📈📉🏠🏡📦💡⏰🕒🕐🔒🔓🌧☔❄🌨☁"
+    "🌙🌛🔥🎉🎊🎵🎶✉📧📅📆📚📖🚪🌡💧🐾👍🛑⛔💻📶⏳⌛🤍🖤🤎💖💕😂🤣😅😁🥳😍😉"
+    "😎🤗😭😞😟😿😻😹😼🙀🌞✔❗❓\u2011\u2212\u00d7÷±²³µ·«»\u2018•✨"
 )
 
 
 def display_text(text: str) -> str:
     clean = unicodedata.normalize("NFC", text).replace("\ufe0f", "").replace("\ufe0e", "")
+    clean = clean.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
     for char in clean:
         if not (" " <= char <= "~" or char in SYMBOLS):
             raise ValueError(f"Unsupported character U+{ord(char):04X}. Use plain text.")

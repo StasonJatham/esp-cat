@@ -305,3 +305,36 @@ async def test_page_turn_persists_through_later_restart_and_automatic_advance(
         await restored.sync()
         assert replies.call_args == call("0")
         await restored.stop()
+
+
+@pytest.mark.asyncio
+async def test_prefetch_next_without_losing_page_or_repeating_a_read(hass: HomeAssistant) -> None:
+    session = _FakeRequestSession()
+    client = PanelClient(session, "panel", 8080, "test")
+    inbox = Inbox(hass, "cache", client)
+    inbox.cache_enabled = True
+    replies = AsyncMock(
+        side_effect=[
+            (7, "showing", 60000),
+            (7, "showing", 59900),
+            (7, "showing", 59000),
+            (7, "showing", 58900),
+            (7, "later", 57000),
+            (8, "badge", 0),
+        ]
+    )
+    with patch.object(client, "async_notify", replies), patch("secrets.randbelow", return_value=6):
+        client.notice_page = 1
+        await inbox.enqueue("A\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\nM", 60, True, rich=True)
+        assert replies.call_args == call("+7|60000|p15:2:3:0:0|G\nH\nI\nJ\nK\nL")
+        client.notice_page = 2
+        await inbox.sync()
+        assert replies.call_args == call("+7|59000|p15:3:3:0:0|M")
+        client.notice_page = 3
+        await inbox.sync()
+        assert replies.call_args == call("8|1|0|0|")
+        await inbox.stop()
+    restored = Inbox(hass, "cache", client)
+    await restored.load()
+    assert restored._items[0].page == 2 and restored._items[0].pending
+    await restored.stop()

@@ -25,3 +25,9 @@ def test_speech_and_notice_character_contract() -> None:
     assert display_text("a\u0308❤️") == "ä❤"
     assert len(speech_pages({"text": "🚀" * 6})) == 1
     assert len(speech_pages({"text": "🚀" * 7})) > 1
+
+
+def test_extended_alphabet_and_normalization() -> None:
+    assert display_text("Cafe\u0301\u202f•\u00a0Jose\u0301 🌧️ 🔋") == "Café • José 🌧 🔋"
+    assert notice_pages("**François**\n📦 12 €")[0].text == "François\n📦 12 €"
+    assert bytes.fromhex(speech_pages({"text": "🐾 Ça va ?"})[0][0][2:-1]).decode() == "🐾 Ça va ?"

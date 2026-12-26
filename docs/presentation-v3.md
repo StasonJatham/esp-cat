@@ -71,3 +71,21 @@ HA serializes panel HTTP calls per client within their existing timeout,
 including time spent waiting for the socket. Page polling yields to active
 camera playback and open notices. Separate direct HTTP clients do not share
 this queue and can still encounter a busy panel.
+
+## Local notification page turns
+
+With notice_cache_v1 the display accepts a pair of disposable adjacent
+notification pages. Each authenticated +id prefetch carries one already
+formatted page. A tap swaps a matching page into view immediately, without
+waiting for a network response. The displayed one-based page number travels
+back in the existing status poll. HA persists it, replenishes the window
+and remains authoritative for the inbox. Hiding or replacing a message
+invalidates both slots. A miss uses the original next/prev path. Until HA
+receives the update, a power loss can lose the latest local page turn.
+
+Widget and speech turns still use dashboard feedback. Cached notifications
+poll at 200 ms to reduce traffic. Devices without the capability retain the
+90 ms interval. With glyphs_v2 the [supported repertoire](presentation-glyphs.txt)
+includes accented Latin letters, typography and compact icons. NFC and
+nonbreaking spaces are normalized in HA. Several equivalent emoji use the
+same monochrome sprite. Unsupported characters are rejected before dispatch.

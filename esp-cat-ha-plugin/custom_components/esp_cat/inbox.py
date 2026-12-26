@@ -179,6 +179,8 @@ class Inbox:
         self._lock = asyncio.Lock()
         self._items: list[Notice] = []
         self._id = 0
+        self.cache_enabled = False
+        self._warm: set[int] = set()
         self._blocked = False
         self._stopped = asyncio.Event()
         self._unsaved = False
@@ -214,9 +216,10 @@ class Inbox:
         self._unsaved = False
 
     def _next_id(self) -> None:
+        self._warm.clear()
         self._id = self._id % MAX_ID + 1 if self._id else secrets.randbelow(MAX_ID) + 1
 
-    def _command(self) -> str:
+    def _command(self, neighbor: int | None = None) -> str:
         if not self._items:
             return "0"
         item = self._items[0]
@@ -225,14 +228,17 @@ class Inbox:
             return prefix + "0|0|"
         if item.advanced():
             pages = item.pages
-            page = pages[item.page]
+            index = item.page if neighbor is None else neighbor
+            if neighbor is not None:
+                prefix = f"+{self._id}|"
+            page = pages[index]
             flags = (
                 int(item.require_ack)
                 + 2 * item.allow_snooze
                 + 4 * item.touch_navigation
                 + 8 * item.show_indicator
             )
-            meta = f"p{flags}:{item.page + 1}:{len(pages)}:{page.emphasis}:{page.secondary}"
+            meta = f"p{flags}:{index + 1}:{len(pages)}:{page.emphasis}:{page.secondary}"
             return f"{prefix}{item.remaining_ms}|{meta}|{page.text}"
         return f"{prefix}{item.remaining_ms}|{int(item.require_ack)}|{item.message}"
 
@@ -324,7 +330,7 @@ class Inbox:
 
     async def _sync(self, command: str) -> None:
         try:
-            for _ in range(CAPACITY + 2):
+            for _ in range(CAPACITY + 4):
                 if self._stopped.is_set():
                     return
                 try:
@@ -333,6 +339,9 @@ class Inbox:
                         return
                     identifier, status, remaining = response
                 except NoticeRejectedError:
+                    if command.startswith("+"):
+                        self.cache_enabled = False
+                        break
                     if not self._items or command in ("?", "0"):
                         raise
                     _LOGGER.exception("ESP Cat panel rejected notification %s, skipping", self._id)
@@ -349,7 +358,7 @@ class Inbox:
                     await self._save()
                     break
                 if identifier != self._id:
-                    if command != "?":
+                    if command != "?" and not command.startswith("+"):
                         raise PanelResponseError("notification_id_mismatch")
                     command = self._command()
                     continue
@@ -357,9 +366,18 @@ class Inbox:
                 if status in ("showing", "blocked", "ready", "prev", "next") and remaining:
                     item.remaining_ms = min(item.remaining_ms, remaining)
                     self._unsaved = True
+                page = self._client.notice_page
+                if self.cache_enabled and page and not item.pending and item.advanced():
+                    if page > len(item.pages):
+                        raise PanelResponseError("invalid_notice_page")
+                    if item.page != page - 1:
+                        item.page = page - 1
+                        item.page_start_ms = item.remaining_ms
+                        await self._save()
                 was_blocked = self._blocked
                 self._blocked = status == "blocked"
                 if self._blocked:
+                    self._warm.clear()
                     if not was_blocked:
                         await self._save()
                     break
@@ -382,6 +400,18 @@ class Inbox:
                         await self._save()
                         command = self._command()
                         continue
+                    if self.cache_enabled and item.touch_navigation and len(pages) > 1:
+                        neighbors = (item.page + 1, item.page - 1)
+                        self._warm.intersection_update((*neighbors, item.page))
+                        self._warm.add(item.page)
+                        missing = next(
+                            (i for i in neighbors if 0 <= i < len(pages) and i not in self._warm),
+                            None,
+                        )
+                        if missing is not None:
+                            command = self._command(missing)
+                            self._warm.add(missing)
+                            continue
                 if status in ("showing", "badge"):
                     break
                 if status == "open" and item.pending:
@@ -401,6 +431,7 @@ class Inbox:
             else:
                 raise PanelResponseError("notification_sync_limit")
         except PanelError:
+            self._warm.clear()
             if not self._retry:
                 _LOGGER.warning("ESP Cat inbox delivery interrupted, retrying")
             self._retry = min(30, self._retry * 2 or 1)
@@ -412,7 +443,7 @@ class Inbox:
             if current.pending:
                 poll_seconds = 0.45
             elif current.touch_navigation and current.advanced() and len(current.pages) > 1:
-                poll_seconds = 0.09
+                poll_seconds = 0.2 if self.cache_enabled and len(self._warm) > 1 else 0.09
         self._schedule(self._retry or poll_seconds)
 
     async def stop(self) -> None:

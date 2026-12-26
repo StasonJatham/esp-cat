@@ -1,30 +1,5 @@
-pub(crate) fn glyph_id(c: char) -> Option<u8> {
-    Some(match c {
-        ' '..='~' | 'ä' | 'ö' | 'ü' | 'Ä' | 'Ö' | 'Ü' | 'ß' | '°' => c as u8,
-        '€' => 128,
-        '❤' | '♥' | '💛' | '🧡' | '💚' | '💙' | '💜' => 129,
-        '😊' | '🙂' | '😃' | '😀' | '😄' => 130,
-        '😢' | '🙁' | '😔' => 131,
-        '😺' | '🐈' | '🐱' | '😸' => 132,
-        '🚀' => 144,
-        '📰' => 145,
-        '☀' => 133,
-        '☕' => 134,
-        '⚡' => 135,
-        '🔔' => 136,
-        '✅' | '✓' => 137,
-        '⚠' => 138,
-        '→' => 139,
-        '←' => 140,
-        '↑' => 141,
-        '↓' => 142,
-        '★' | '⭐' => 143,
-        '–' | '—' => b'-',
-        '„' | '“' | '”' => b'"',
-        '’' => 39,
-        _ => return None,
-    })
-}
+mod glyph;
+pub(crate) use glyph::glyph_id;
 
 pub(crate) fn decode_hex<const N: usize>(s: &str) -> Option<([u8; N], usize)> {
     if !s.len().is_multiple_of(2) || s.len() > N * 2 {
@@ -155,6 +130,16 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    pub fn stamp(&self) -> (u32, u8, bool, bool, u8) {
+        (
+            self.id,
+            self.count,
+            self.message.is_some(),
+            self.message.is_some_and(|m| m.turning),
+            self.message.map_or(0, |m| m.page),
+        )
+    }
+
     pub const EMPTY: Self = Self {
         id: 0,
         count: 0,
@@ -196,6 +181,8 @@ impl Phase {
 }
 
 pub struct Status {
+    pub cached: usize,
+    pub page: u8,
     pub id: u32,
     pub status: &'static str,
     pub remaining_ms: u32,
@@ -239,6 +226,8 @@ impl Touch {
 }
 
 pub struct Presentation {
+    cache: [Option<Notice>; 2],
+    page: u8,
     view: Overlay,
     phase: Phase,
     blocked: bool,
@@ -256,6 +245,8 @@ impl Default for Presentation {
 impl Presentation {
     pub const fn new() -> Self {
         Self {
+            cache: [None; 2],
+            page: 0,
             view: Overlay::EMPTY,
             phase: Phase::Empty,
             blocked: false,
@@ -266,6 +257,7 @@ impl Presentation {
     }
 
     fn hide(&mut self, phase: Phase) {
+        self.cache = [None; 2];
         self.view.message = None;
         self.phase = phase;
     }
@@ -295,7 +287,33 @@ impl Presentation {
         self.tick(now);
         match body {
             "?" => {}
+            prefetch if prefetch.starts_with('+') => {
+                let (id, rest) = prefetch[1..].split_once('|')?;
+                if id.parse::<u32>().ok()? == self.view.id
+                    && self.phase == Phase::Showing
+                    && let Some(current) = self.view.message
+                    && current.navigate
+                {
+                    let page = Notice::parse(rest)?;
+                    if page.page.abs_diff(current.page) == 1
+                        && page.total == current.total
+                        && page.require_ack == current.require_ack
+                        && page.navigate
+                        && page.snooze == current.snooze
+                        && page.indicator == current.indicator
+                        && !self.cache.iter().flatten().any(|v| v.page == page.page)
+                        && let Some(slot) = self
+                            .cache
+                            .iter_mut()
+                            .find(|s| s.is_none_or(|v| v.page.abs_diff(current.page) != 1))
+                    {
+                        *slot = Some(page);
+                    }
+                }
+            }
             "0" => {
+                self.cache = [None; 2];
+                self.page = 0;
                 self.reopen = false;
                 self.view = Overlay::EMPTY;
                 self.remaining = 0;
@@ -316,6 +334,8 @@ impl Presentation {
                 };
                 if id != self.view.id || self.phase == Phase::Ready {
                     let resume = id == self.view.id;
+                    self.cache = [None; 2];
+                    self.page = item.map_or(0, |v| v.page);
                     self.view = Overlay {
                         id,
                         count,
@@ -345,6 +365,13 @@ impl Presentation {
             }
         }
         Some(Status {
+            cached: self
+                .cache
+                .iter()
+                .flatten()
+                .filter(|v| v.page.abs_diff(self.page) == 1)
+                .count(),
+            page: self.page,
             id: self.view.id,
             status: self.phase.name(),
             remaining_ms: self.remaining,
@@ -389,13 +416,17 @@ impl Presentation {
         let (x, y) = (raw_y, 319 - raw_x);
         if let Some(msg) = self.view.message.as_mut() {
             if msg.navigate && !msg.turning && (48..202).contains(&y) {
-                if msg.page > 1 && (180..324).contains(&x) {
+                let (target, phase) = match x {
+                    180..324 if msg.page > 1 => (msg.page - 1, Phase::Prev),
+                    324..468 if msg.page < msg.total => (msg.page + 1, Phase::Next),
+                    _ => return true,
+                };
+                if let Some(page) = self.cache.iter_mut().flatten().find(|p| p.page == target) {
+                    core::mem::swap(msg, page);
+                    self.page = target;
+                } else {
                     msg.turning = true;
-                    self.phase = Phase::Prev;
-                }
-                if msg.page < msg.total && (324..468).contains(&x) {
-                    msg.turning = true;
-                    self.phase = Phase::Next;
+                    self.phase = phase;
                 }
             } else if (202..260).contains(&y) && (308..468).contains(&x) {
                 self.view.count -= 1;
