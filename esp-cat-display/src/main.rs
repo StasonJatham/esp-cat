@@ -197,24 +197,17 @@ async fn main(spawner: Spawner) -> ! {
     show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
     #[cfg(feature = "debug-api")]
     debug_sync(Instant::now().as_millis(), &view, &engine);
-    let mut touch = esp_hal::i2c::master::I2c::new(
+    let touch = esp_hal::i2c::master::I2c::new(
         p.I2C0,
         esp_hal::i2c::master::Config::default().with_frequency(Rate::from_khz(400)),
     )
     .unwrap()
     .with_sda(p.GPIO4)
     .with_scl(p.GPIO8);
-    let mut irq = Input::new(p.GPIO11, InputConfig::default().with_pull(Pull::Up));
-    let read = |bus: &mut esp_hal::i2c::master::I2c<'_, esp_hal::Blocking>| {
-        let mut b = [0u8; 8];
-        bus.write(0x3bu8, &[0xb5, 0xab, 0xa5, 0x5a, 0, 0, 0, 8, 0, 0, 0])?;
-        bus.read(0x3bu8, &mut b)?;
-        Ok::<_, esp_hal::i2c::master::Error>(b)
-    };
-    let touch_ok = read(&mut touch).is_ok();
-    println!("LCD touch {}", touch_ok);
+    let irq = Input::new(p.GPIO11, InputConfig::default().with_pull(Pull::Up));
+    spawner.spawn(touch_input(touch, irq).unwrap());
     println!("LCD ready");
-    info!("lcd ready touch={}", touch_ok);
+    info!("lcd ready");
     static RES: StaticCell<StackResources<4>> = StaticCell::new();
     let (stack, runner) = embassy_net::new(
         Interface::station(),
@@ -229,16 +222,11 @@ async fn main(spawner: Spawner) -> ! {
     let mut clock_at = Instant::now().as_millis();
     let mut meeting_timer = state::Timer::default();
     let mut last_tap = Instant::now();
-    let mut poll_touch = Instant::now();
-    let mut contact = esp_cat::notice::Touch::default();
     let mut gestures = esp_cat::screen::Gestures::default();
     let mut last_clip = engine.frame.id;
     let mut observed = None;
     loop {
-        let (showing, poll) = net::PRESENTATION.lock(|q| {
-            let p = q.borrow();
-            (p.showing(), p.poll_interval(contact.needs_poll()))
-        });
+        let showing = net::PRESENTATION.lock(|q| q.borrow().showing());
         if showing || view.active || !view.online || lcd.progress.is_some() {
             gestures.cancel();
         }
@@ -246,14 +234,7 @@ async fn main(spawner: Spawner) -> ! {
             net::UPDATES.wait(),
             net::REACTIONS.wait(),
             net::V2_REQUESTS.wait(),
-            async {
-                if poll.is_some() {
-                    let _ =
-                        embassy_time::with_deadline(poll_touch, irq.wait_for_falling_edge()).await;
-                } else {
-                    irq.wait_for_falling_edge().await;
-                }
-            },
+            TOUCH.receive(),
             visitor::CHANGED.wait(),
         );
         let now = Instant::now().as_millis();
@@ -455,19 +436,21 @@ async fn main(spawner: Spawner) -> ! {
                 }
                 net::ack_v2(net::V2Ack { id, outcome });
             }
-            Either5::Fourth(()) => {
+            Either5::Fourth((input, captured)) => {
                 #[cfg(feature = "debug-api")]
                 let event_start = Instant::now();
-                poll_touch = Instant::now() + Duration::from_millis(poll.unwrap_or(25));
-                let Ok(b) = read(&mut touch) else {
+                if captured.elapsed().as_millis() > 200 {
                     gestures.cancel();
-                    contact = esp_cat::notice::Touch::default();
                     continue;
-                };
-                let input = contact.sample(b);
+                }
                 if let Contact::Down(x, y) = input {
                     if net::PRESENTATION.lock(|q| q.borrow_mut().tap(x, y)) {
-                        println!("LCD notice tap {} {}", y, 319 - x);
+                        println!(
+                            "LCD notice tap {} {} queue {}",
+                            y,
+                            319 - x,
+                            captured.elapsed().as_millis()
+                        );
                         gestures.cancel();
                         last_tap = Instant::now();
                         show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
@@ -522,6 +505,54 @@ async fn main(spawner: Spawner) -> ! {
                     debug_show(now, &view, &engine, event_start);
                 }
             }
+        }
+    }
+}
+
+static TOUCH: embassy_sync::channel::Channel<
+    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
+    (Contact, Instant),
+    4,
+> = embassy_sync::channel::Channel::new();
+
+#[embassy_executor::task]
+async fn touch_input(
+    mut touch: esp_hal::i2c::master::I2c<'static, esp_hal::Blocking>,
+    mut irq: Input<'static>,
+) {
+    let read = |bus: &mut esp_hal::i2c::master::I2c<'_, esp_hal::Blocking>| {
+        let mut b = [0u8; 8];
+        bus.write(0x3bu8, &[0xb5, 0xab, 0xa5, 0x5a, 0, 0, 0, 8, 0, 0, 0])?;
+        bus.read(0x3bu8, &mut b)?;
+        Ok::<_, esp_hal::i2c::master::Error>(b)
+    };
+
+    println!("LCD touch {}", read(&mut touch).is_ok());
+    let mut contact = esp_cat::notice::Touch::default();
+    loop {
+        let held = contact.needs_poll();
+        let poll = net::PRESENTATION.lock(|q| q.borrow().poll_interval(held));
+        let delay = Duration::from_millis(poll.unwrap_or(80));
+        if with_timeout(delay, irq.wait_for_falling_edge())
+            .await
+            .is_err()
+            && poll.is_none()
+        {
+            continue;
+        }
+        let captured = Instant::now();
+        let input = match read(&mut touch) {
+            Ok(data) => contact.sample(data),
+            Err(_) => {
+                if !held {
+                    continue;
+                }
+                contact = esp_cat::notice::Touch::default();
+                Contact::Cancel
+            }
+        };
+        if held || matches!(input, Contact::Down(..)) {
+            TOUCH.send((input, captured)).await;
         }
     }
 }

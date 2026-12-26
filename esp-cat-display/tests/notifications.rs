@@ -202,7 +202,7 @@ fn short_tap_after_redraw_and_ok_while_previous_page_is_pending() {
     panel.command("1|1|0|0|", 0).unwrap();
     assert_eq!(panel.poll_interval(false), Some(100));
     panel.command("2|1|30000|p12:2:2:0:0|Second", 1).unwrap();
-    assert_eq!(panel.poll_interval(false), Some(25));
+    assert_eq!(panel.poll_interval(false), Some(12));
     let mut touch = esp_cat::notice::Touch::default();
     let Contact::Down(x, y) = touch.sample([0, 1, 128, 138, 0, 225, 0, 0]) else {
         panic!()
@@ -217,4 +217,20 @@ fn short_tap_after_redraw_and_ok_while_previous_page_is_pending() {
     assert!(panel.tap(x, y));
     assert_eq!(panel.command("?", 75).unwrap().status, "read");
     assert!(panel.update(76, false).message.is_none());
+}
+
+#[test]
+fn page_text_is_an_extended_target_but_never_acknowledges() {
+    for (x, y, expected) in [
+        (202, 75, "prev"),
+        (445, 120, "next"),
+        (291, 185, "prev"),
+        (360, 181, "next"),
+        (383, 235, "read"),
+    ] {
+        let mut panel = Presentation::new();
+        panel.command("1|1|30000|p12:2:3:0:0|Test", 0).unwrap();
+        assert!(panel.tap(319 - y, x));
+        assert_eq!(panel.command("?", 1).unwrap().status, expected);
+    }
 }

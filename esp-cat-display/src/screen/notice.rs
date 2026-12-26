@@ -192,12 +192,12 @@ pub fn notice_column(
                 }
             }
             if msg.navigate && !msg.turning && msg.page > 1 {
-                block(col, x, (195, 164, 258, 198), rgb565(0xffb451));
-                text(col, x, (221, 174), b"<", rgb565(0x301b10));
+                block(col, x, (190, 163, 274, 200), rgb565(0xffb451));
+                text(col, x, (226, 174), b"<", rgb565(0x301b10));
             }
             if msg.navigate && !msg.turning && msg.page < msg.total {
-                block(col, x, (390, 164, 453, 198), rgb565(0xffb451));
-                text(col, x, (416, 174), b">", rgb565(0x301b10));
+                block(col, x, (374, 163, 458, 200), rgb565(0xffb451));
+                text(col, x, (410, 174), b">", rgb565(0x301b10));
             }
         }
         if msg.snooze {

@@ -371,7 +371,9 @@ impl Presentation {
     }
 
     pub fn poll_interval(&self, held: bool) -> Option<u64> {
-        if held || self.showing() {
+        if self.showing() {
+            Some(12)
+        } else if held {
             Some(25)
         } else if self.phase == Phase::Badge {
             Some(100)
@@ -386,19 +388,19 @@ impl Presentation {
         }
         let (x, y) = (raw_y, 319 - raw_x);
         if let Some(msg) = self.view.message.as_mut() {
-            if msg.navigate && !msg.turning && (158..200).contains(&y) {
-                if msg.page > 1 && (185..270).contains(&x) {
+            if msg.navigate && !msg.turning && (48..202).contains(&y) {
+                if msg.page > 1 && (180..324).contains(&x) {
                     msg.turning = true;
                     self.phase = Phase::Prev;
                 }
-                if msg.page < msg.total && (378..463).contains(&x) {
+                if msg.page < msg.total && (324..468).contains(&x) {
                     msg.turning = true;
                     self.phase = Phase::Next;
                 }
-            } else if (200..=255).contains(&y) && (313..=457).contains(&x) {
+            } else if (202..260).contains(&y) && (308..468).contains(&x) {
                 self.view.count -= 1;
                 self.hide(Phase::Read);
-            } else if msg.snooze && (200..=255).contains(&y) && (190..=303).contains(&x) {
+            } else if msg.snooze && (202..260).contains(&y) && (180..308).contains(&x) {
                 self.hide(Phase::Later);
             }
             return (40..264).contains(&y);

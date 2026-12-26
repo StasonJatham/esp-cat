@@ -407,7 +407,7 @@ class Inbox:
             if current.pending:
                 poll_seconds = 2.0
             elif current.touch_navigation and current.advanced() and len(current.pages) > 1:
-                poll_seconds = 0.25
+                poll_seconds = 0.09
         self._schedule(self._retry or poll_seconds)
 
     async def stop(self) -> None:
