@@ -28,18 +28,21 @@ def _reply(content: str) -> tuple[int, str]:
 
 
 async def _prepare(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, *, widget: bool = False
 ) -> tuple[str, AsyncMock, AsyncMock]:
     hass.states.async_set("binary_sensor.meeting", "off")
     entry = await _add_entry(
         hass,
         options=_flat_options(
             ai_base_url="http://localhost:11434/v1",
+            room_theme="berlin" if widget else "classic",
             ai_model="cat-model",
             ai_api_key="private-provider-key",
         ),
     )
     caps = _caps_payload()
+    if widget:
+        caps["features"].extend(["rooms_v1", "idle_v1", "text_widget_v1"])
     caps.update(
         actions=["dance", "wave"],
         motions=[{"target": "body", "motion": "bounce"}, {"target": "tail", "motion": "wag"}],
@@ -408,3 +411,52 @@ async def test_sensor_focus_and_raw_events(
         assert context["input"][0]["state"] == "cleaning"
     state.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+async def test_widget_is_independent_and_ai_repairs_unknown_numbers(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, push, state = await _prepare(hass, monkeypatch, widget=True)
+    push.reset_mock()
+    await hass.services.async_call(
+        DOMAIN,
+        "react",
+        {"widget": "# Bahn\nFährt wieder", "preview": True},
+        blocking=True,
+        return_response=True,
+    )
+    push.assert_not_awaited()
+    await hass.services.async_call(
+        DOMAIN, "react", {"widget": "# Bahn\nFährt wieder"}, blocking=True, return_response=True
+    )
+    assert ",X1,Bahn@Faehrt,_wieder," in str(push.await_args)
+    state.assert_not_awaited()
+    post = AsyncMock(
+        side_effect=[
+            _reply(
+                json.dumps(
+                    {
+                        "action": "wave",
+                        "widget": f"**{n} W**",
+                        "bubble": {"type": "speech", "text": "Gut, süß!"},
+                    }
+                )
+            )
+            for n in (99, 42)
+        ]
+    )
+    with patch.object(AiClient, "_post", post):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": {"power": 42}, "fallback": False},
+            blocking=True,
+            return_response=True,
+        )
+    assert result and post.await_count == 2
+    assert isinstance(result["state"], dict)
+    bubble = result["state"]["bubble"]
+    assert isinstance(bubble, dict) and bubble["text"] == "Gut suess!"
+    assert ",X1,42_W,_," in str(push.await_args)
+    state.assert_awaited_once()

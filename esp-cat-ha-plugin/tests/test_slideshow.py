@@ -65,10 +65,19 @@ def test_loop_and_preemption() -> None:
     assert wire(480).startswith(",E")
     snap["sensor.status"] = "running"
     assert wire(481).startswith(",E")
+    timers.bulletin = ",X1,Paul,_,"
+    timers.bulletin_until = NOW.timestamp() + 488
+    assert wire(487) == timers.bulletin
+    assert timers.next_slide == timers.bulletin_until
+    assert wire(488).startswith(",E")
+    assert timers.next_slide == timers.slide_until
+    timers.bulletin = ",X1,Paul,_,"
+    timers.bulletin_until = NOW.timestamp() + 520
     snap["binary_sensor.meeting"] = "on"
     build_panel_url(
         config, snap, NOW + timedelta(seconds=490), timers, rooms=True, idle_widgets=True
     )
+    assert not timers.bulletin and not timers.next_slide
     assert not timers.slide_until and not timers.slide_name
     assert wire(650).startswith(",E")
     assert wire(710).startswith(",T")

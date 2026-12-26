@@ -34,6 +34,7 @@ from .ai_protocol import (
     redact_context,
 )
 from .api import PanelClient, PanelError
+from .bulletin import widget_segment
 from .capabilities import caps_supports_state_wire
 from .const import (
     ATTR_ACTION,
@@ -146,6 +147,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_PRIORITY): vol.Any(int, float, str, None),
                 vol.Optional(ATTR_DURATION_MS): vol.Any(int, float, str, None),
                 vol.Optional(ATTR_COOLDOWN_MS): vol.Any(int, float, str, None),
+                vol.Optional("widget"): str,
                 vol.Optional("text"): optional_token,
                 vol.Optional(ATTR_HAT): optional_token,
                 vol.Optional(ATTR_GLASSES): optional_token,
@@ -157,8 +159,57 @@ def _async_register_services(hass: HomeAssistant) -> None:
             }
         )
 
+        async def show_widget(
+            call: ServiceCall, text: str, duration: int, preview: bool
+        ) -> dict[str, Any]:
+            coordinator = resolve_entry(hass, call.data.get(ATTR_ENTRY_ID)).runtime_data
+            if coordinator.config.get("room_theme") not in (
+                "berlin",
+                "mountains",
+            ) or "text_widget_v1" not in coordinator.capabilities.get("features", ()):
+                raise ServiceValidationError(
+                    "Text widgets require City or Mountains with text_widget_v1"
+                )
+            try:
+                segment = widget_segment(text)
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+            if not preview and coordinator.meeting_active():
+                return {"dispatched": False, "reason": "meeting"}
+            if not preview:
+                timers = coordinator.timers
+                deadline = dt_util.now().timestamp() + duration / 1000
+                timers.bulletin = segment
+                timers.bulletin_until = deadline
+                try:
+                    await coordinator.async_push(raise_errors=True)
+                except Exception:
+                    if timers.bulletin_until == deadline:
+                        timers.bulletin_until = 0
+                        timers.bulletin = ""
+                    raise
+                if timers.bulletin_until != deadline:
+                    return {"dispatched": False, "reason": "superseded"}
+            return {
+                "widget": text,
+                "duration_ms": duration,
+                "preview": preview,
+                "dispatched": not preview,
+            }
+
         async def _handle_react(call: ServiceCall) -> dict[str, Any]:
             data = call.data
+            if "widget" in data:
+                duration = data.get(ATTR_DURATION_MS, 15000)
+                if (
+                    set(data) - {"widget", ATTR_ENTRY_ID, ATTR_DURATION_MS, ATTR_PREVIEW}
+                    or type(duration) is not int
+                    or not 1000 <= duration <= 600000
+                ):
+                    raise ServiceValidationError(
+                        "Use widget alone, optionally with duration_ms (1000-600000)"
+                    )
+                return await show_widget(call, data["widget"], duration, data[ATTR_PREVIEW])
             ai = any(key in data for key in (ATTR_INPUT, ATTR_CONTEXT, ATTR_ENTITIES))
             manual = any(key in data for key in (ATTR_REACTION, *REACTION_FLAT_FIELDS))
             overrides = any(
@@ -348,6 +399,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 ) from err
             binding_values = collect_binding_values(context["entities"])
             caps = coordinator.capabilities
+            if coordinator.config.get("room_theme") not in ("berlin", "mountains"):
+                caps = {
+                    **caps,
+                    "features": tuple(f for f in caps.get("features", ()) if f != "text_widget_v1"),
+                }
+            widget_enabled = "text_widget_v1" in caps.get("features", ())
             provider_key = (
                 f"{settings['base_url']}|{settings['model']}|{settings['thinking']}|"
                 f"caps:{','.join(caps.get('animations', ()))}"
@@ -359,7 +416,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="invalid_step_count"
                 )
-            fingerprint = context_fingerprint(context, f"{provider_key}|wire:{state_wire}")
+            fingerprint = context_fingerprint(
+                context, f"{provider_key}|wire:{state_wire}|widget:{widget_enabled}"
+            )
             cache_enabled = not preview and ATTR_API_KEY not in call.data
             cache_status: str = "miss"
             cached_decision: dict[str, Any] | None = None
@@ -518,6 +577,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
                         translation_key="ai_invalid_reaction",
                         translation_placeholders={"error": str(err)},
                     ) from err
+            if "widget" in decision and (preview or result.get("dispatched")):
+                duration = decision["state"].get("duration_ms") or 15000
+                result["widget"] = await show_widget(
+                    call, decision["widget"], max(1000, duration), preview
+                )
             if cache_enabled and result.get("dispatched"):
                 coordinator.director_cache.mark_dispatched(fingerprint, time.monotonic())
             status = result.get("status")

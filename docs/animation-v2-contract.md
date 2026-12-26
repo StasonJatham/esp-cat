@@ -214,3 +214,34 @@ selection removes the flag. The environment layer moves the robot independently 
 and behind Paul. A passing robot occasionally invites a paw strike during work or a
 morning idle pose. Video, urgent warnings, notices and meetings take precedence. No commands are
 sent to the appliance and no model call is required.
+
+## Temporary text in the main widget
+
+City and Mountains support the negotiated `text_widget_v1` feature. Call `esp_cat.react` from an HA automation or POST the same data as JSON to the authenticated HA endpoint `/api/services/esp_cat/react?return_response`. Example action:
+
+```yaml
+action: esp_cat.react
+data:
+  widget: |-
+    # Bahn
+    Fährt wieder
+    **Ab 18:30**
+  duration_ms: 15000
+```
+
+Use 1–600 seconds in milliseconds (default 15000 ms). A new card replaces the old one.
+HA wraps up to three lines of 16 characters, 33 including breaks after transliteration.
+Use plain text, a leading # and space, or ** around a whole line for emphasis.
+No HTML, links or executable content. Letters, digits, spaces and .,:!+%/- are supported.
+HA rejects overflow. Set preview to true to validate without transmitting.
+
+The temporary override stays in HA memory. Expiry restores normal rotation on the next
+successful dashboard push. A meeting cancels it. During disconnection an old screen
+can remain until reconnection. Delivery confirms a dashboard push, not LCD visibility.
+Keep private content out of the dashboard URL, logs and unencrypted local traffic.
+
+For AI, use input instead of widget. Send a news title, a question or structured event,
+optionally with entities. A single generated action can include widget alongside a
+speech bubble. HA checks numeric tokens against the input, context or requested entity
+states, but cannot verify the interpretation or units. Sequences and older firmware
+use existing animation channels. Notifications requiring acknowledgement remain separate.

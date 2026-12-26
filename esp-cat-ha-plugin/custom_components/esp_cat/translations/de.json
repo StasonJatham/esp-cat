@@ -691,6 +691,10 @@
           "name": "KI-Eingabe",
           "description": "Text, Ereignis oder Liste von Rohdaten. Paul wählt die Reaktion. Erfordert Administratorrechte."
         },
+        "widget": {
+          "name": "Temporäres Text-Widget",
+          "description": "City oder Berge. Allein mit optionaler duration_ms. Max. 3 Zeilen mit je 16 Zeichen, insgesamt 33. # Titel oder **Fett** als eigene Zeile."
+        },
         "reaction": {
           "name": "Reaktion",
           "description": "Einzelne Reaktion oder sequence mit 2–5 Aktionen auf einem v2-Panel. Höchstens 10 Sekunden je Schritt und 30 Sekunden insgesamt."

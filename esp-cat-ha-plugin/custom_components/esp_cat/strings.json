@@ -691,6 +691,10 @@
           "name": "AI input",
           "description": "Supply text, an event object or a list of records. Paul chooses a reaction. Requires administrator access."
         },
+        "widget": {
+          "name": "Temporary text widget",
+          "description": "City or Mountains. Use alone with optional duration_ms. Max 3 lines, 16 characters each, 33 total. Use # title or **bold** on a separate line."
+        },
         "reaction": {
           "name": "Reaction",
           "description": "One reaction or a sequence of 2–5 actions on a v2 panel. Each step can last up to 10 seconds, with 30 seconds total."

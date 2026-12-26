@@ -110,3 +110,25 @@ fn vacuum_moves_without_replacing_work_or_guard_and_clears_on_stop() {
         }
     }
 }
+
+#[test]
+fn bulletin_replaces_slide_and_restores_room() {
+    let (mut v, _) = setup();
+    let mut pet = LivePet::EMPTY;
+    let mut pixels = vec![0; FRAME_BYTES];
+    let mut baseline = Vec::new();
+    for (i, wire) in ["E0,42,123,", "X1,Bahn@Faehrt,_wieder,", "E0,42,123,"]
+        .iter()
+        .enumerate()
+    {
+        v.data.idle = Some(state::Idle::parse(wire).unwrap().0);
+        let mut dirty = DirtyColumns::all();
+        pet.prepare(&v, None, &mut dirty);
+        pet.update_room(&v, dirty, &mut pixels, &mut [0; 320], false);
+        if i == 0 {
+            baseline.clone_from(&pixels);
+        } else {
+            assert_eq!(baseline == pixels, i == 2);
+        }
+    }
+}

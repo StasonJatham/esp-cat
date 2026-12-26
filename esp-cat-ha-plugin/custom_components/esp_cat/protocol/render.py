@@ -507,6 +507,8 @@ def build_panel_url(
     cfg = config if normalized else normalize_config(config)
     active = truthy(snapshot_state(snapshot, cfg["meeting_entity"]))
     if active or not idle_widgets or not rooms:
+        timers.bulletin_until = 0.0
+        timers.bulletin = ""
         timers.slide_until = 0
         timers.slide_name = ""
     session, total_minutes = meeting_fields(cfg, snapshot, now, timers, active)

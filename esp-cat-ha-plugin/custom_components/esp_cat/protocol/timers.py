@@ -25,6 +25,10 @@ def normalize_coffee_kind(value: object) -> str:
 class PanelTimers:
     VERSION = 1
 
+    @property
+    def next_slide(self) -> float:
+        return self.bulletin_until or self.slide_until
+
     def __init__(
         self,
         meeting_start: float | None = None,
@@ -34,6 +38,8 @@ class PanelTimers:
         coffee_made_at: float = 0.0,
         coffee_kind: str = COFFEE_KIND_COFFEE,
     ) -> None:
+        self.bulletin = ""
+        self.bulletin_until = 0.0
         self.slide_index = 0
         self.slide_until = 0.0
         self.slide_name = ""

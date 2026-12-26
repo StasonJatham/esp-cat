@@ -342,7 +342,7 @@ class ESPCatCoordinator:
     @callback
     def async_start(self) -> None:
         self._stopped = False
-        self._slide_timer.schedule(self.timers.slide_until, self._request_push)
+        self._slide_timer.schedule(self.timers.next_slide, self._request_push)
         self.visitor.refresh()
         entity_ids = self._entity_ids
         if entity_ids:
@@ -614,7 +614,7 @@ class ESPCatCoordinator:
             normalized=True,
         )
         if self._unsubs and not self._stopped:
-            self._slide_timer.schedule(self.timers.slide_until, self._request_push)
+            self._slide_timer.schedule(self.timers.next_slide, self._request_push)
         await self._save_timers_if_changed()
         return path
 

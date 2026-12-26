@@ -37,6 +37,10 @@ def _duration(minutes: int) -> str:
 def idle_segment(
     cfg: Mapping[str, Any], snapshot: Mapping[str, object], now: datetime, timers: PanelTimers
 ) -> str:
+    if timers.bulletin_until > now.timestamp():
+        return timers.bulletin
+    timers.bulletin_until = 0.0
+    timers.bulletin = ""
     if cfg["idle_widget"] != "slideshow":
         return _card(cfg["idle_widget"], cfg, snapshot, now, timers)
     slides = selected_slides(cfg)

@@ -377,6 +377,7 @@ fn theme(day: bool) -> (u16, u16, u16, u16, u16, u16, u16) {
 
 #[cfg(any(feature = "firmware", test))]
 pub mod activity;
+mod bulletin;
 mod composed;
 mod gestures;
 pub use gestures::Gestures;

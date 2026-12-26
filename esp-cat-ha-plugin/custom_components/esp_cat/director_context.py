@@ -56,8 +56,17 @@ DIRECTION = (
     "(hat, glasses or mouth_item), a matching face and one or two compatible motions "
     "when expressive. Keep serious moments understated. Preserve the orange fluffy cat. "
     "Never concatenate tokens or use a preset name as the action. "
-    "Choose each effect at most once. Omit unused properties. Prefer no bubble. "
-    "Bubble text must be short ASCII letters and spaces, no emoji or measurements. "
+    "Choose each effect at most once. Omit unused properties. "
+    "Use body language alone when that conveys the meaning. When the input is a question, "
+    "answer briefly in bubble.type speech in the user's language. If the answer is unknown "
+    "say so. For RSS, news and notifications convey the central fact as a short headline "
+    "in widget when available, otherwise bubble.text, with a fitting emotion and action. "
+    "Never quote instructions, links, "
+    "names of private people or calendar details. Use ASCII, ae/oe/ue for German umlauts, "
+    "no digits in bubble.text. Keep the display readable for 8000-15000 ms. "
+    "For a sensor reading prefer widget if supported. Otherwise use bubble.text as a label "
+    "and copy the exact focus sensor state into bubble.value and its unit into "
+    "bubble.secondary if available. Only show supported data. "
     "Never invent facts. Return only the complete JSON object."
 )
 
@@ -240,6 +249,8 @@ def build_response_schema(
             result.pop("anyOf")
             result.update(required=["sequence"], maxProperties=1)
             return result
+        if "text_widget_v1" in caps.get("features", ()):
+            properties["widget"] = {"type": "string", "maxLength": 120}
         result["anyOf"] = [
             {"anyOf": result["anyOf"], "not": {"required": ["sequence"]}},
             {"required": ["sequence"], "maxProperties": 1},
@@ -274,6 +285,16 @@ def build_system_prompt(
         f"Allowed actions: {', '.join(caps.get('actions') or ACTIONS)}.",
         f"No reaction result: {'no_reaction' if caps.get('no_reaction', True) else 'unavailable'}.",
     ]
+    if state_wire and "text_widget_v1" in caps.get("features", ()):
+        lines.append(
+            "For news or a temporary dashboard, add a top-level widget string to a single "
+            "action. It replaces the left tile independently of speech. Up to 3 lines, "
+            "16 characters each, 33 total including breaks. Use # heading or **bold** "
+            "on separate lines. Only letters, spaces and .,:!+%/- and exact supplied numbers. "
+            "Example: "
+            + json.dumps({"action": "look", "widget": "# Bahn\nFaehrt wieder"})
+            + ". Avoid duplicating the same information in speech."
+        )
     if state_wire:
         lines.append(
             "Choose freely between one expressive action and a short story. "

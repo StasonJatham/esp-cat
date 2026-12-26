@@ -53,7 +53,9 @@ pub(super) fn panel(d: &Data, info: &Idle, x: usize, out: &mut [u16]) {
         _ => 6,
     };
     IDLE_TILE.column(false, title, x).decode(&mut out[103..230]);
-    if title >= 7 {
+    if info.kind == b'X' {
+        bulletin::column(info, x, out);
+    } else if title >= 7 {
         office::render(info, d.epoch_ms, x, out);
     } else {
         if x < 150 {
@@ -67,7 +69,7 @@ pub(super) fn panel(d: &Data, info: &Idle, x: usize, out: &mut [u16]) {
     } else {
         text(IDLE_SMALL, b"Kein Eintrag", x, 102, 205, out);
     }
-    if title >= 7 {
+    if title >= 7 || info.kind == b'X' {
         return;
     }
     if info.kind == b'P' && (97..147).contains(&x) && (x - 97) % 5 < 4 && info.main[0] != b'-' {

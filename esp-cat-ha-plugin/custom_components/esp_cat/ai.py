@@ -16,6 +16,7 @@ from .ai_protocol import (
     normalize_completions_url,
     parse_json_object,
 )
+from .bulletin import speech_text, verify_widget
 from .capabilities import AnimationValidationError, encode_normalized_state
 from .director import DirectorError, parse_ai_decision, state_to_reaction
 from .director_context import DIRECTION
@@ -234,7 +235,28 @@ class AiClient:
                         )
                 if state_wire and context.get("stock_entity"):
                     _bind_stock(raw, context)
-                decision = parse_ai_decision(raw, caps, binding_values, state_wire=state_wire)
+                bubble = raw.get("bubble")
+                if isinstance(bubble, dict) and isinstance(bubble.get("text"), str):
+                    bubble["text"] = speech_text(bubble["text"])
+                widget = raw.get("widget")
+                payload = raw
+                if "widget" in raw:
+                    if (
+                        not state_wire
+                        or "text_widget_v1" not in caps.get("features", ())
+                        or not isinstance(widget, str)
+                        or "sequence" in raw
+                        or raw.get("no_reaction")
+                    ):
+                        raise DirectorError("invalid_widget", "Remove widget")
+                    try:
+                        verify_widget(widget, context)
+                    except ValueError as err:
+                        raise DirectorError("invalid_widget", str(err)) from err
+                    payload = {k: v for k, v in raw.items() if k != "widget"}
+                decision = parse_ai_decision(payload, caps, binding_values, state_wire=state_wire)
+                if widget is not None:
+                    decision["widget"] = widget
                 if not decision["no_reaction"] and "sequence" not in decision["state"]:
                     state = decision["state"]
                     if state_wire:

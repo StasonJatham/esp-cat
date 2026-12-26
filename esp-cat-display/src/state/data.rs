@@ -420,12 +420,14 @@ pub struct Idle {
 }
 impl Idle {
     pub fn parse(input: &str) -> Option<(Self, &str)> {
-        fn field<const N: usize>(s: &str) -> Option<[u8; N]> {
+        fn field<const N: usize>(s: &str, bulletin: bool) -> Option<[u8; N]> {
             if s.is_empty()
                 || s.len() > N
-                || !s
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_.:-!~@".contains(&c))
+                || !s.bytes().all(|c| {
+                    c.is_ascii_alphanumeric()
+                        || b"_.:-!~@".contains(&c)
+                        || (bulletin && b"=+$".contains(&c))
+                })
             {
                 return None;
             }
@@ -436,7 +438,7 @@ impl Idle {
         let (key, rest) = input.split_once(',')?;
         let [
             kind @ (b'W' | b'B' | b'P' | b'S' | b'N' | b'C' | b'E' | b'F' | b'R' | b'U' | b'H'
-            | b'A' | b'T'),
+            | b'A' | b'T' | b'X'),
             level @ b'0'..=b'9',
         ] = *key.as_bytes()
         else {
@@ -444,12 +446,15 @@ impl Idle {
         };
         let (main, rest) = rest.split_once(',')?;
         let (detail, rest) = rest.split_once(',')?;
+        if kind == b'X' && (level > b'7' || (main.len() < 11 && detail != "_")) {
+            return None;
+        }
         Some((
             Self {
                 kind,
                 level: level - b'0',
-                main: field(main)?,
-                detail: field(detail)?,
+                main: field(main, kind == b'X')?,
+                detail: field(detail, kind == b'X')?,
             },
             rest,
         ))

@@ -38,6 +38,12 @@ react:
       selector:
         text:
           multiline: true
+    widget:
+      name: Temporary text widget
+      description: City or Mountains. Use alone with optional duration_ms. Up to three lines, 16 characters each, 33 total. Use a heading or bold on a separate line.
+      selector:
+        text:
+          multiline: true
     reaction:
       name: Reaction
       description: One reaction or a sequence of 2–5 actions on a v2 panel. Each step can last up to 10 seconds, with 30 seconds total.
