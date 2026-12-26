@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .bulletin import display_text
+from .bulletin import display_text, reading_ms
 from .capabilities import encode_normalized_state, normalize_runtime_state
 from .inbox import notice_pages
 from .presentation_layout import compile_widget
@@ -74,8 +74,6 @@ def speech_pages(data: dict[str, Any]) -> list[tuple[str, int]]:
     def fits(s: str) -> bool:
         return len(s.encode()) <= 24 and len(s) <= 16
 
-    if not fits(text) and policy == "reject":
-        raise ValueError("speech.text: max 16 cells and 24 bytes")
     if not fits(text) and policy == "ellipsis":
         while not fits(text + "..."):
             text = text[:-1]
@@ -88,6 +86,8 @@ def speech_pages(data: dict[str, Any]) -> list[tuple[str, int]]:
             mid = min(cuts, key=lambda i: abs(2 * i - len(text)))
             pages.append(text[:mid] + "\n" + text[mid + 1 :])
             text = ""
+    if policy == "reject" and not fits(text):
+        raise ValueError("speech.text: exceeds one bubble")
     numbered = not fits(text) and opts.get("show_indicator", True) and not scroll
     while text:
         if len(pages) == 255:
@@ -105,7 +105,7 @@ def speech_pages(data: dict[str, Any]) -> list[tuple[str, int]]:
     flag = int(data.get("type") == "thought") + 2 * touch
     frames = []
     for i, page in enumerate(pages):
-        delay = max(3000, 1200 + 60000 * len(page.split()) // opts.get("reading_speed_wpm", 180))
+        delay = reading_ms(page, opts.get("reading_speed_wpm", 180))
         marker = f"Seite {i + 1}/{len(pages)}" if len(pages) < 10 else f"{i + 1}/{len(pages)}"
         label = page + "\n" + marker if numbered else page
         frames.append(
@@ -184,14 +184,6 @@ def compile_document(
         raise ValueError("widget requires City or Mountains")
     widget = compile_widget(doc["widget"]) if "widget" in doc else []
     speech = speech_pages(doc["speech"]) if "speech" in doc else []
-    if (
-        source
-        and widget
-        and len(speech) > 1
-        and set(doc["speech"].get("pagination", {})) <= {"reading_speed_wpm"}
-        and "overflow" not in doc["speech"]
-    ):
-        raise ValueError("speech: omit long commentary next to a widget or keep it under 16 cells")
     for key, frames in (("widget", widget), ("speech", speech)):
         if not frames:
             continue
@@ -219,18 +211,22 @@ def compile_document(
         if n.get("overflow") == "reject" and count > 1:
             raise ValueError("notification: exceeds page")
         if n.get("overflow") == "ellipsis" and count > 1:
-            content = pages[0].text[:-3] + "..."
-            count = 1
+            lines = pages[0].text.splitlines()
+            lines[-1] = lines[-1][:18].rstrip() + "..."
+            content = "\n".join(lines)
+            pages = notice_pages(content)
+            count = len(pages)
         if n.get("overflow") in ("summarize", "scroll"):
             raise ValueError("notification: use paginate")
         auto = opts.get("automatic", False)
         if count > 1 and not auto and not opts.get("touch_navigation", True):
             raise ValueError("notification navigation disabled")
-        needed = (
-            sum(page.reading_ms(opts.get("reading_speed_wpm", 180)) + 500 for page in pages)
-            if auto
-            else 1000
+        needed = sum(
+            page.reading_ms(opts.get("reading_speed_wpm", 180)) + (500 if auto else 0)
+            for page in pages
         )
+        if n.get("require_ack", False) and not auto:
+            needed = pages[0].reading_ms(opts.get("reading_speed_wpm", 180))
         duration = n.get("duration_ms", life.get("duration_ms", max(60000, needed)))
         if duration < needed:
             raise ValueError(f"notification: minimum {needed}ms")

@@ -76,3 +76,17 @@ def verify_widget(text: str, context: Mapping[str, object], unicode_text: bool) 
     known = re.findall(numbers, json.dumps(sources, ensure_ascii=False))
     if any(n not in known for n in re.findall(numbers, text)):
         raise ValueError("Widget numbers must match input")
+
+
+def reading_ms(text: str, speed: int) -> int:
+    words = len(text.split())
+    pause = 1000 if words <= 3 else 3000
+    return min(20000, max(3000, pause + words * 60000 // speed))
+
+
+def content_lines(text: str, width: int) -> list[str]:
+    return wrap(text, width, break_on_hyphens=False)
+
+
+def sentence_end(line: str) -> bool:
+    return line.rstrip('"”’)').endswith((".", "!", "?"))

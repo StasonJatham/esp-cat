@@ -80,3 +80,61 @@ def test_device_label_and_state_are_bound_to_actual_contact() -> None:
     assert "speech" not in doc
     bind_contact(doc, {"input": {"device": "Kellerfenster West", "state": "closed"}}, "de")
     assert doc["widget"]["content"] == "# Kellerfenster West\n**Zu**"
+
+
+async def test_summary_corrects_invented_values_and_rejects_bad_schema_before_ai(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _add_entry(
+        hass,
+        options=_flat_options(
+            room_theme="berlin", ai_base_url="http://localhost:11434/v1", ai_model="test"
+        ),
+    )
+    caps = _caps_payload()
+    caps["features"].extend(["rooms_v1", "idle_v1", "presentation_v3"])
+    await _setup_with_caps(hass, entry, monkeypatch, caps)
+    doc = {"version": 3, "widget": {"content": "Der Zug kommt später.", "overflow": "summarize"}}
+    responses = AsyncMock(
+        side_effect=[{"text": "10 Minuten!"}, {"text": "Unbekannt 🛸"}, {"text": "Zug verspätet"}]
+    )
+    with (
+        patch.object(AiClient, "async_generate_object", responses),
+        patch("custom_components.esp_cat.presentation_service._LOGGER.warning") as rejected,
+    ):
+        bad = await hass.services.async_call(
+            DOMAIN,
+            "present",
+            {"document": {**doc, "service": "bad"}, "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+        rejected.assert_called_once()
+        assert bad and not bad["valid"]
+        errors = bad["errors"]
+        assert isinstance(errors, list) and isinstance(errors[0], dict)
+        assert errors[0]["path"] == "document.service"
+        responses.assert_not_awaited()
+        result = await hass.services.async_call(
+            DOMAIN,
+            "present",
+            {"document": doc, "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+        assert result and result["valid"]
+        diag, document = result["diagnostics"], result["document"]
+        assert isinstance(diag, dict) and diag["repairs"] == 2
+        assert isinstance(document, dict) and isinstance(document["widget"], dict)
+        assert document["widget"]["content"] == "Zug verspätet"
+        assert responses.await_count == 3
+
+
+def test_manual_pages_poll_only_while_active() -> None:
+    channel = Channel.create(
+        [("a", 3000), ("b", 3000)], {"pagination": {"automatic": False}}, 0, 9000
+    )
+    assert channel.frame(0, 0) == ("a", 0.18)
+    assert channel.frame(1, 1)[0] == "b"
+    assert channel.frame(2, -1)[0] == "a"
+    assert channel.frame(9, 1) == ("", float("inf"))

@@ -100,3 +100,26 @@ def test_short_sentence_stays_on_one_bubble() -> None:
         "Die Bahn",
         "fährt wieder!",
     ]
+
+
+def test_multi_channel_parity_time_and_ellipsis() -> None:
+    text = "Nach dem Sturm fahren die Züge wieder planmäßig. " * 60
+    doc: dict[str, Any] = {
+        "version": 3,
+        "widget": {"content": "# Nach Sturm\n**Züge fahren**"},
+        "speech": {"text": "Endlich kann ich wieder mit der Bahn fahren!"},
+        "notification": {"content": text, "require_ack": True},
+    }
+    api = compile_document(doc, _caps(), "berlin")
+    assert api == compile_document(doc, _caps(), "berlin", {"input": text})
+    assert api.count > 10 and api.notice["pending"] and len(api.speech) > 1
+    doc["notification"] = {"content": text, "duration_ms": 1000}
+    with pytest.raises(ValueError, match="notification: minimum"):
+        compile_document(doc, _caps(), "berlin")
+    doc["notification"].update(
+        overflow="ellipsis", duration_ms=20000, pagination={"automatic": True}
+    )
+    single = compile_document(doc, _caps(), "berlin")
+    assert single.count == 1 and single.notice["message"].endswith("...")
+    doc["speech"] = {"text": "Die Bahn fährt wieder!", "overflow": "reject"}
+    assert len(compile_document(doc, _caps(), "berlin").speech) == 1

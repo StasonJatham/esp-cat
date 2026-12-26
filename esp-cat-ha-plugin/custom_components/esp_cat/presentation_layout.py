@@ -3,13 +3,12 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from textwrap import wrap
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING or __package__:
-    from .bulletin import display_text
+    from .bulletin import content_lines, display_text, reading_ms, sentence_end
 else:
-    from bulletin import display_text
+    from bulletin import content_lines, display_text, reading_ms, sentence_end
 
 WIDTH = 16
 CELLS = 29
@@ -76,9 +75,7 @@ def _pages(rows: Page, policy: str) -> list[Page]:
         if len(line) > WIDTH + MAX_PAGES - 1:
             raise LayoutError("overflow", "Use pagination for long text")
         return [[(style, line[i : i + WIDTH])] for i in range(max(1, len(line) - WIDTH + 1))]
-    wrapped = [
-        (style, line) for style, text in rows for line in wrap(text, WIDTH, break_on_hyphens=False)
-    ]
+    wrapped = [(style, line) for style, text in rows for line in content_lines(text, WIDTH)]
     current: Page = []
     for i, row in enumerate(wrapped):
         group = [row]
@@ -102,8 +99,16 @@ def _pages(rows: Page, policy: str) -> list[Page]:
                         current.append((style, text[: min(WIDTH, budget) - 3].rstrip() + "..."))
                         break
                 return [current]
-            pages.append(current)
-            current = []
+            split = len(current)
+            if (
+                len(current) > 1
+                and sentence_end(current[-2][1])
+                and not sentence_end(current[-1][1])
+                and _fits([current[-1], *group])
+            ):
+                split -= 1
+            pages.append(current[:split])
+            current = current[split:]
         current.append(row)
     if current:
         pages.append(current)
@@ -233,7 +238,7 @@ def compile_widget(widget: dict[str, Any]) -> list[tuple[str, int]]:
         styles = sum(style << (2 * n) for n, (style, _) in enumerate(page))
         header = bytes([flags, styles, i, len(pages)])
         wire = ",Z" + (header + graph + text.encode()).hex() + ","
-        delay = min(20000, max(3000, 1200 + 60000 * len(text.split()) // wpm))
+        delay = reading_ms(text, wpm)
         if kind == "countdown":
             seconds = widget["seconds"]
             stride = math.ceil(seconds / (MAX_PAGES - 1))

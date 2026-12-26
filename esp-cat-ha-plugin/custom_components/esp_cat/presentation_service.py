@@ -18,10 +18,11 @@ from .ai import AiClient
 from .ai_context import _collect_context_entities, _effective_ai_settings
 from .ai_protocol import AiError, AiResponseError, build_context, redact_context
 from .api import PanelError
+from .bulletin import display_text
 from .const import DOMAIN
 from .coordinator import ESPCatCoordinator
 from .panel_services import panel_error, resolve_entry
-from .presentation_compile import Plan, compile_document
+from .presentation_compile import Plan, compile_document, validate
 from .presentation_layout import CELLS, LayoutError
 from .presentation_schema import prompt, schema
 from .validation import vol
@@ -124,7 +125,11 @@ def bind_contact(doc: dict[str, Any], source: dict[str, Any], language: str) -> 
 def error_detail(err: Exception) -> dict[str, Any]:
     if isinstance(err, LayoutError):
         return err.detail
-    return {"code": "INVALID_PRESENTATION", "path": "document", "suggestion": str(err)[:384]}
+    message = str(err)[:384]
+    path, _, detail = message.partition(": ")
+    if not path.startswith(("document.", "widget", "speech", "notification")):
+        path, detail = "document", message
+    return {"code": "INVALID_PRESENTATION", "path": path, "suggestion": detail or message}
 
 
 def client_for(c: ESPCatCoordinator, summary: bool) -> AiClient:
@@ -160,6 +165,36 @@ def client_for(c: ESPCatCoordinator, summary: bool) -> AiClient:
     )
 
 
+async def summarize(c: ESPCatCoordinator, text: str, diag: dict[str, Any]) -> str:
+    client = client_for(c, True)
+    repair = ""
+    for attempt in range(3):
+        try:
+            if c.meeting_active():
+                raise ValueError("meeting")
+            result = await client.async_generate_object(
+                {"input": text}, repair=repair, meeting_active=c.meeting_active
+            )
+            diag["tokens"] = diag.get("tokens", 0) + client.last_usage.get("total_tokens", 0)
+            value = result.get("text")
+            if (
+                set(result) != {"text"}
+                or not isinstance(value, str)
+                or not 1 <= len(value.strip()) <= 80
+            ):
+                raise ValueError("Return only text, 1-80 characters")
+            numbers = r"[+-]?[0-9]+(?:[.,][0-9]+)?"
+            if set(re.findall(numbers, value)) - set(re.findall(numbers, text)):
+                raise ValueError("Do not invent numbers")
+            return display_text(" ".join(value.split()))
+        except (ValueError, AiResponseError) as err:
+            if attempt == 2 or c.meeting_active():
+                raise
+            diag["repairs"] += 1
+            repair = str(err)[:200]
+    raise ValueError("Invalid summary")
+
+
 async def prepare(
     c: ESPCatCoordinator, data: dict[str, Any], diag: dict[str, Any]
 ) -> tuple[dict[str, Any], Plan]:
@@ -183,7 +218,11 @@ async def prepare(
             raise ValueError("Input exceeds 12000 characters")
         client = client_for(c, False)
     else:
-        doc = json.loads(json.dumps(doc, allow_nan=False))
+        raw = json.dumps(doc, ensure_ascii=False, allow_nan=False)
+        if len(raw.encode()) > 32768:
+            raise ValueError("document too large")
+        doc = json.loads(raw)
+        validate(doc, schema(c.capabilities))
         for key in ("widget", "speech", "notification"):
             channel = doc.get(key)
             if isinstance(channel, dict) and channel.get("overflow") == "summarize":
@@ -191,12 +230,7 @@ async def prepare(
                 original = channel.get(field)
                 if not isinstance(original, str) or not 1 <= len(original) <= 6000:
                     raise ValueError("Invalid summary input")
-                summary = await client_for(c, True).async_generate_object(
-                    {"input": redact_context(original)}, meeting_active=c.meeting_active
-                )
-                if not isinstance(summary.get("text"), str) or not 1 <= len(summary["text"]) <= 80:
-                    raise ValueError("Invalid summary")
-                channel[field] = summary["text"]
+                channel[field] = await summarize(c, original, diag)
                 channel["overflow"] = "paginate"
     repair = previous = ""
     for attempt in range(3):
@@ -226,8 +260,8 @@ async def prepare(
             previous = json.dumps(doc, ensure_ascii=False)[:3000]
             repair = (
                 json.dumps(error_detail(err))[:400]
-                + " Return minimal version 3. Use only character and widget.type "
-                "rich_text with content in the input language. Retain the source location."
+                + " Repair the invalid fields in version 3. Preserve requested channels, "
+                "formatting, source location, language and timeline. Do not invent data."
             )
     raise ValueError("Invalid presentation")
 

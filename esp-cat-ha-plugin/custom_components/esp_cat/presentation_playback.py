@@ -60,7 +60,7 @@ class Channel:
         if self.automatic and self.index + 1 < len(self.pages):
             deadline = min(deadline, self.due)
         if self.interactive:
-            deadline = min(deadline, now + 0.75)
+            deadline = min(deadline, now + 0.18)
         return self.pages[self.index][0], deadline
 
 
@@ -167,7 +167,13 @@ class Playback:
                 if previous != (c.timers.bulletin, c.timers.speech, c.timers.vacuum):
                     await c.async_push()
                 await asyncio.sleep(max(0.01, due - time.monotonic()))
-                if w.interactive or s.interactive:
+                now = time.monotonic()
+                if any(
+                    ch.interactive
+                    and now < ch.end
+                    and (not ch.automatic or now < ch.due or ch.index + 1 == len(ch.pages))
+                    for ch in (w, s)
+                ):
                     await c.async_push()
         finally:
             if self.task is asyncio.current_task():

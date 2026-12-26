@@ -45,3 +45,24 @@ When combined with a widget or speech, an acknowledgement-required notification
 starts behind the badge. Tap the badge to open, then navigate, defer or mark
 read. HA stores progress. The panel only needs current pages. Meeting takes
 precedence. Temporary content does not change the slideshow configuration.
+
+## Reading and navigation
+
+Set reading_speed_wpm in Home Assistant or override it in channel pagination.
+All channels use the same word-based estimate with a 3–20 second range per
+page. A manually paged acknowledgement can time out back to the badge, with
+its last page preserved. Automatic pages must fit within the requested time.
+For a long article, send the original as notification.content with require_ack
+and the excerpt as widget.content. To ask the configured model for the excerpt,
+use overflow **summarize** on the widget only. This sends that field to the
+provider even in preview. An invalid summary can be corrected twice. Check
+the diagnostics repairs field. Unsupported characters or invented numeric
+tokens in the summary trigger correction.
+
+Tap the left or right half to go back or forward. The widget and speech use
+the dashboard response for navigation. During interactive pages HA requests
+feedback at 180 ms intervals plus network time. Open paged notices use a
+separate 90 ms timer, the badge uses 450 ms. These are polling intervals,
+not guarantees of touch-to-display latency. Notification scrolling is
+unsupported. Use pagination for a notification and scroll for a single
+widget or speech line.

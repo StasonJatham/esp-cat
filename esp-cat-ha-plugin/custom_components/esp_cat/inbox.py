@@ -5,7 +5,6 @@ import logging
 import secrets
 from dataclasses import asdict, dataclass
 from functools import cached_property
-from textwrap import wrap
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -19,7 +18,7 @@ from .api import (
     PanelError,
     PanelResponseError,
 )
-from .bulletin import display_text
+from .bulletin import content_lines, display_text, reading_ms, sentence_end
 from .const import DOMAIN
 from .validation import vol
 
@@ -47,7 +46,7 @@ class NoticePage:
     secondary: int
 
     def reading_ms(self, speed: int) -> int:
-        return max(3000, min(20000, len(self.text.split()) * 60000 // speed + 1000))
+        return reading_ms(self.text, speed)
 
 
 def notice_pages(message: str) -> list[NoticePage]:
@@ -56,7 +55,7 @@ def notice_pages(message: str) -> list[NoticePage]:
     pages: list[NoticePage] = []
     lines: list[str] = []
     title = secondary = 0
-    for raw in message.split("\n"):
+    for raw in message.splitlines():
         text = display_text(raw).strip()
         if not text:
             continue
@@ -72,10 +71,12 @@ def notice_pages(message: str) -> list[NoticePage]:
         elif text == "---":
             text = "-" * 21
             light = True
-        for line in wrap(text, width=21, break_on_hyphens=False):
+        wrapped = content_lines(text, 21)
+        for index, line in enumerate(wrapped):
             if (
                 len(lines) == 6
-                or (heading and len(lines) == 5)
+                or (heading and lines and index == 0 and len(lines) + len(wrapped) >= 6)
+                or (len(lines) == 5 and index + 1 < len(wrapped) and sentence_end(lines[-1]))
                 or len("\n".join([*lines, line]).encode()) > 420
             ):
                 pages.append(NoticePage("\n".join(lines), title, secondary))
@@ -405,7 +406,7 @@ class Inbox:
         if self._items and not self._blocked:
             current = self._items[0]
             if current.pending:
-                poll_seconds = 2.0
+                poll_seconds = 0.45
             elif current.touch_navigation and current.advanced() and len(current.pages) > 1:
                 poll_seconds = 0.09
         self._schedule(self._retry or poll_seconds)

@@ -121,3 +121,11 @@ def test_10000_display_page_contracts() -> None:
             page = packet[5:].decode()
             assert 0 < len(page) <= 29
             assert all(1 <= len(row) <= 16 for row in page.splitlines())
+
+
+def test_sentence_break_before_split() -> None:
+    pages = compile_widget({"content": "Der Zug fährt.\nNach dem\nSturm wieder."})
+    assert [_bytes(wire)[5:].decode() for wire, _ in pages] == [
+        "Der Zug fährt.",
+        "Nach dem\nSturm wieder.",
+    ]

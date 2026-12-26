@@ -99,7 +99,7 @@ def prompt(caps: Mapping[str, Any]) -> str:
         "emoji from this exact list: ❤ ☕ 🚀 😺. Prefer no emoji. Avoid ellipsis glyphs. "
         "Use only type, content and accent for rich_text, title/value/unit/type for metric, "
         "title/value/type for progress. Never combine fields of different widget types. "
-        "For a small news event do not repeat it in notification. Use only one or two channels. "
+        "For a small event prefer one or two channels. Honor explicitly requested channels. "
         "Choose a fitting action, emotion and optionally outfit. For news, metrics and events "
         "design a beautiful left widget yourself: use rich_text content with # heading, "
         "**large highlight**, *secondary* on separate lines, or a suitable specialized type. "
@@ -114,7 +114,8 @@ def prompt(caps: Mapping[str, Any]) -> str:
         "Never guess which device or location if missing. Preserve negations. "
         "For a status prefer a precise widget alone. Only add speech if it adds meaning, "
         "one complete phrase <=16 characters, never repeat the widget or pad with emoji. "
-        "Avoid duplication. Use timeline for stories. Each step needs an action. "
+        "Never set overflow=summarize. Avoid duplication. Use timeline for stories. "
+        "Each step needs an action. "
         "Example: "
         + json.dumps(
             {
