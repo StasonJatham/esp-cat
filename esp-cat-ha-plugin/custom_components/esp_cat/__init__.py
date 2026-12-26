@@ -71,6 +71,7 @@ from .const import (
 from .coordinator import ESPCatConfigEntry, ESPCatCoordinator, entry_stores
 from .credentials import resolve_key
 from .director import (
+    MAX_CONTEXT_ENTITIES,
     RUNTIME_ONLY_KEYS,
     DirectorError,
     bound_context,
@@ -88,6 +89,7 @@ from .panel_services import panel_error, register_panel_services, resolve_entry
 from .personality import METRIC_NAMES
 from .protocol import migrate_entry, normalize_config
 from .reaction import LOOK_KEYS, ReactionValidationError
+from .story import requested_steps
 from .validation import vol
 from .visitor import VisitorView
 
@@ -129,8 +131,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
         react_schema = vol.Schema(
             {
                 vol.Optional(ATTR_ENTRY_ID): cv.string,
-                vol.Optional(ATTR_INPUT): vol.Any(dict, str),
-                vol.Optional(ATTR_CONTEXT): vol.Any(dict, str),
+                vol.Optional(ATTR_INPUT): vol.Any(dict, list, str),
+                vol.Optional(ATTR_CONTEXT): vol.Any(dict, list, str),
                 vol.Optional(ATTR_ENTITIES): vol.All(cv.ensure_list, [cv.entity_id]),
                 vol.Optional(ATTR_BASE_URL): str,
                 vol.Optional(ATTR_MODEL): str,
@@ -252,7 +254,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
             entry = resolve_entry(hass, call.data.get(ATTR_ENTRY_ID))
             coordinator = entry.runtime_data
             preview = bool(call.data.get(ATTR_PREVIEW, False))
-            allow_fallback = bool(call.data.get(ATTR_FALLBACK, True))
+            try:
+                steps = requested_steps(call.data.get(ATTR_INPUT))
+            except ValueError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="invalid_step_count"
+                ) from err
+            allow_fallback = steps is None and bool(call.data.get(ATTR_FALLBACK, True))
             now = dt_util.now()
             facts = coordinator.personality_facts(now)
             await coordinator.async_evolve_personality(now, facts)
@@ -321,6 +329,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 entities,
                 call.data.get(ATTR_CONTEXT),
             )
+            if isinstance(requested, list) and requested:
+                context["focus_entities"] = list(dict.fromkeys(requested))[:MAX_CONTEXT_ENTITIES]
+            if isinstance(requested, list) and len(requested) == 1:
+                attrs = context["entities"].get(requested[0], {}).get("attributes", {})
+                if "symbol" in attrs and "change_pct" in attrs:
+                    context["stock_entity"] = requested[0]
+                    allow_fallback = False
             raw_input = call.data.get(ATTR_INPUT)
             if raw_input is not None and raw_input != "":
                 context["input"] = redact_context(raw_input)
@@ -340,6 +355,10 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 else f"fallback|caps:{','.join(caps.get('animations', ()))}"
             )
             state_wire = caps_supports_state_wire(caps, coordinator.capabilities_negotiated)
+            if steps and not state_wire:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="invalid_step_count"
+                )
             fingerprint = context_fingerprint(context, f"{provider_key}|wire:{state_wire}")
             cache_enabled = not preview and ATTR_API_KEY not in call.data
             cache_status: str = "miss"
@@ -371,8 +390,16 @@ def _async_register_services(hass: HomeAssistant) -> None:
                         coordinator.personality,
                         str(settings.get("system_prompt") or ""),
                         state_wire=state_wire,
+                        steps=steps,
                     )
-                    response_schema = build_response_schema(caps, state_wire=state_wire)
+                    if "stock_entity" in context:
+                        system_prompt += (
+                            " Stock event: express the user's mood through action and emotion. "
+                            "HA displays the selected sensor price and change. Omit bubble."
+                        )
+                    response_schema = build_response_schema(
+                        caps, state_wire=state_wire, steps=steps
+                    )
                     client = AiClient(
                         async_get_clientsession(hass),
                         base_url=str(settings["base_url"]),

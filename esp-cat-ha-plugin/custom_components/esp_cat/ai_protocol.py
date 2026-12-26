@@ -20,6 +20,10 @@ SECRET_KEY_PARTS: tuple[str, ...] = (
     "secret",
     "authorization",
     "credential",
+    "access_code",
+    "passcode",
+    "access_key",
+    "auth_token",
 )
 MAX_ATTRIBUTE_STRING = 200
 AI_TIMEOUT_MIN = 5
@@ -175,6 +179,8 @@ def extract_chat_content(payload: object) -> str:
     first = choices[0]
     if not isinstance(first, Mapping):
         raise AiResponseError("invalid_choice")
+    if first.get("finish_reason") == "length":
+        raise AiResponseError("output_token_limit: shorten JSON, omit optional fields")
     message = first.get("message")
     if not isinstance(message, Mapping):
         raise AiResponseError("missing_message")

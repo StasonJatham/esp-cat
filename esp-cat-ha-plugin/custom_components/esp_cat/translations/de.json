@@ -626,6 +626,7 @@
     "panel_auth_failed": {"message": "Das ESP-Cat-Panel unter {host} hat Schlüssel oder HA-Quelladresse abgelehnt."},
     "panel_unreachable": {"message": "Das ESP-Cat-Panel unter {host} ist nicht erreichbar."},
     "panel_bad_response": {"message": "Das ESP-Cat-Panel unter {host} hat unerwartet geantwortet."},
+    "invalid_step_count": {"message": "Eine Geschichte benötigt 2 bis 5 Schritte und ein v2-Panel."},
     "ai_context_too_large": {"message": "KI-Eingabe und Kontext überschreiten das Limit von 6000 Zeichen einschließlich JSON."},
     "reaction_mode": {"message": "Nutze für KI-Aufrufe input, context oder entities statt manueller Animationsfelder. KI-Optionen erfordern eine KI-Eingabe."},
     "invalid_reaction": {"message": "Ungültige Reaktion: {error}"},
@@ -686,7 +687,7 @@
         },
         "input": {
           "name": "KI-Eingabe",
-          "description": "Freitext oder Ereignis als YAML-Objekt. Erfordert Administratorrechte."
+          "description": "Text, Ereignis oder Liste von Rohdaten. Paul wählt die Reaktion. Erfordert Administratorrechte."
         },
         "reaction": {
           "name": "Reaktion",
@@ -754,11 +755,11 @@
         },
         "entities": {
           "name": "Zusätzliche Entitäten",
-          "description": "Zusätzliche Entitäten für den Kontext; konfigurierte Rollen-Entitäten sind immer enthalten."
+          "description": "Diese Entitäten haben Vorrang. Eine feste Zuordnung ist nicht nötig."
         },
         "context": {
           "name": "Zusätzlicher Kontext",
-          "description": "Optionales freies Mapping oder Text, das zum Kontext hinzugefügt wird."
+          "description": "Text, Objekt oder Liste mit zusätzlichen Daten für die KI."
         },
         "base_url": {
           "name": "Basis-URL-Überschreibung",

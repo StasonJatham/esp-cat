@@ -626,6 +626,7 @@
     "panel_auth_failed": {"message": "The ESP Cat panel at {host} rejected the panel key or Home Assistant's source address."},
     "panel_unreachable": {"message": "Could not reach the ESP Cat panel at {host}."},
     "panel_bad_response": {"message": "The ESP Cat panel at {host} returned an unexpected response."},
+    "invalid_step_count": {"message": "Stories require 2 to 5 steps and a v2 panel."},
     "ai_context_too_large": {"message": "AI input and context exceed the 6000-character limit including JSON."},
     "reaction_mode": {"message": "Use input, context or entities instead of manual animation fields for AI. Provider options require AI input."},
     "invalid_reaction": {"message": "Invalid reaction: {error}"},
@@ -686,7 +687,7 @@
         },
         "input": {
           "name": "AI input",
-          "description": "Describe a reaction in words, or supply an event object in YAML. Requires administrator access."
+          "description": "Supply text, an event object or a list of records. Paul chooses a reaction. Requires administrator access."
         },
         "reaction": {
           "name": "Reaction",
@@ -754,11 +755,11 @@
         },
         "entities": {
           "name": "Extra entities",
-          "description": "Additional entities to include in the context; configured role entities are always included."
+          "description": "Prioritize these entities. No permanent mapping is required."
         },
         "context": {
           "name": "Extra context",
-          "description": "Optional free-form mapping or text added to the context."
+          "description": "Optional text, object or list of records sent to the AI."
         },
         "base_url": {
           "name": "Base URL override",

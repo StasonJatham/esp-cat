@@ -33,7 +33,7 @@ react:
         text:
     input:
       name: AI input
-      description: Describe a reaction in words, or supply an event object in YAML. Requires administrator access.
+      description: Supply text, an event object or a list of records. Paul chooses a reaction. Requires administrator access.
       required: false
       selector:
         text:
@@ -227,14 +227,14 @@ react:
         boolean:
     entities:
       name: Extra entities
-      description: Additional entities to include in the context; configured role entities are always included.
+      description: Prioritize these entities. No permanent mapping is required.
       required: false
       selector:
         entity:
           multiple: true
     context:
       name: Extra context
-      description: Optional free-form mapping or text added to the context.
+      description: Optional text, object or list of records sent to the AI.
       required: false
       selector:
         object:

@@ -776,12 +776,9 @@ def summarize_input(context: Mapping[str, Any]) -> dict[str, Any]:
         "entity_count": len(entities) if isinstance(entities, Mapping) else 0,
         "entity_ids": sorted(entities)[:24] if isinstance(entities, Mapping) else [],
     }
-    extra = context.get("context")
-    if extra is not None:
-        summary["context"] = extra
-    raw_input = context.get("input")
-    if raw_input is not None:
-        summary["input"] = raw_input
+    for field in ("context", "input"):
+        if field in context:
+            summary[field] = type(context[field]).__name__
     environment = context.get("environment")
     if environment is not None:
         summary["environment"] = environment

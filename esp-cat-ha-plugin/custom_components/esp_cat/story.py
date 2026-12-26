@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -47,3 +48,44 @@ def normalize_sequence(raw: object, caps: Mapping[str, object]) -> list[dict[str
             raise AnimationValidationError({"sequence": "story_too_long"})
         steps.append(state)
     return steps
+
+
+_COUNTS = {
+    "two": 2,
+    "zwei": 2,
+    "three": 3,
+    "drei": 3,
+    "four": 4,
+    "vier": 4,
+    "five": 5,
+    "fünf": 5,
+    "fuenf": 5,
+    "six": 6,
+    "sechs": 6,
+}
+_COUNT = re.compile(
+    r"\b(\d+|" + "|".join(_COUNTS) + r")[\s-]+"
+    r"(?:(?:kurz\w*|klein\w*|aufeinanderfolgend\w*|verschieden\w*|short|different|consecutive)\s+){0,3}"
+    r"(?:schritt(?:e|en)?|szenen?|aktionen|animationen|steps?|scenes?|beats?|actions?|animations?)\b"
+)
+
+
+def requested_steps(value: object) -> int | None:
+    if not isinstance(value, str):
+        return None
+    text = value.casefold()
+    for match in _COUNT.finditer(text):
+        if (
+            text[: match.start()]
+            .rstrip()
+            .endswith(
+                ("bis zu", "höchstens", "mindestens", "maximal", "at most", "at least", "up to")
+            )
+        ):
+            continue
+        token = match[1]
+        number = int(token) if token.isdecimal() else _COUNTS[token]
+        if not 2 <= number <= MAX_STEPS:
+            raise ValueError("invalid_step_count")
+        return number
+    return None

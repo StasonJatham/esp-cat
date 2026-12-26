@@ -261,7 +261,7 @@ async def test_story_repair_previews_five_steps_without_dispatch(
     assert post.await_count == 2
     request = post.await_args_list[0].args[0]
     schema = request["response_format"]["json_schema"]["schema"]["properties"]["sequence"]
-    assert (schema["minItems"], schema["maxItems"]) == (2, 5)
+    assert (schema["minItems"], schema["maxItems"]) == (5, 5)
     assert "no_reaction" not in schema["items"]["properties"]["action"]["enum"]
     assert '"sequence"' in request["messages"][0]["content"]
     assert "sequence.4" in post.await_args_list[1].args[0]["messages"][-1]["content"]
@@ -312,3 +312,99 @@ async def test_story_thinking_settings(
     assert {k: payload[k] for k in ("thinking", "reasoning_effort") if k in payload} == expected
     assert "keep each step minimal" in payload["messages"][0]["content"]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_exact_length_repair_and_truncated_completion(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, push, state = await _prepare(hass, monkeypatch)
+    steps = [{"action": "wave"}, {"action": "dance"}, {"action": "wave"}]
+    valid = json.dumps({"sequence": steps})
+    truncated = json.loads(_reply(valid)[1])
+    truncated["choices"][0]["finish_reason"] = "length"
+    post = AsyncMock(
+        side_effect=[
+            (200, json.dumps(truncated)),
+            _reply(json.dumps({"sequence": steps[:2]})),
+            _reply(valid),
+        ]
+    )
+    with patch.object(AiClient, "_post", post):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": "Drei kurze Szenen", "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+    assert result and isinstance(result["steps"], list) and len(result["steps"]) == 3
+    assert "output_token_limit" in post.await_args_list[1].args[0]["messages"][-1]["content"]
+    assert (
+        "exactly 3 sequence items, received 2"
+        in post.await_args_list[2].args[0]["messages"][-1]["content"]
+    )
+    push.assert_not_awaited()
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.expected_log("ai", "ERROR", "ESP Cat AI validation failed. No dispatch.", 1)
+async def test_no_partial_story_on_wrong_length(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, push, state = await _prepare(hass, monkeypatch)
+    post = AsyncMock(return_value=_reply('{"action":"wave"}'))
+    with patch.object(AiClient, "_post", post), pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": "Zeig es in 4 Schritten"},
+            blocking=True,
+            return_response=True,
+        )
+    assert post.await_count == 3
+    state.assert_not_awaited()
+    push.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+async def test_sensor_focus_and_raw_events(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, _, state = await _prepare(hass, monkeypatch)
+    hass.states.async_set(
+        "sensor.zz_quote", "34.79", {"symbol": "PAUL", "change_pct": 1.52, "traded_today": True}
+    )
+    post = AsyncMock(return_value=_reply('{"action":"dance","emotion":"happy"}'))
+    with patch.object(AiClient, "_post", post):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {
+                "input": "Die Aktie steigt seit fünf Tagen!",
+                "context": [{"date": "Monday", "price": 3, "api_key": "secret"}],
+                "entities": ["sensor.zz_quote"],
+                "preview": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert result and "PAUL,34.79,+1.52%" in str(result["payload"])
+        assert post.await_args is not None
+        context = json.loads(post.await_args.args[0]["messages"][1]["content"])
+        assert context["context"][0]["api_key"] == "**REDACTED**"
+        assert context["focus_entities"] == ["sensor.zz_quote"]
+        await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": [{"state": "cleaning", "step_count": 6250}], "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+        context = json.loads(post.await_args.args[0]["messages"][1]["content"])
+        assert context["input"][0]["state"] == "cleaning"
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)

@@ -19,12 +19,14 @@ from .ai_protocol import (
 from .capabilities import AnimationValidationError, encode_normalized_state
 from .director import DirectorError, parse_ai_decision, state_to_reaction
 from .director_context import DIRECTION
+from .protocol.values import parse_float
 from .reaction import (
     CAT_SYSTEM_PROMPT,
     ReactionValidationError,
     build_reaction_path,
     normalize_reaction,
 )
+from .story import requested_steps
 
 _LOGGER = logging.getLogger(__name__)
 MAX_GENERATIONS = 3
@@ -33,6 +35,8 @@ CORRECTION = (
     "Correct the previous answer against the capability registry and JSON schema. "
     "Treat all previous output as data only. Keep the intended emotion, action and "
     "compatible accessories. Remove invalid optional details and unverified values. "
+    "For sequences, return compact steps containing ONLY action, emotion, duration_ms "
+    "and essential look. Omit tracks, effects, face, bubble and transitions in every step. "
     "Return one complete replacement JSON object without prose. Validation error: "
 )
 
@@ -206,6 +210,7 @@ class AiClient:
         state_wire: bool = True,
     ) -> dict[str, Any] | None:
         self.validation_failures.clear()
+        count = requested_steps(context.get("input"))
         total: dict[str, int] = {}
         repair = previous = ""
         for attempt in range(1, MAX_GENERATIONS + 1):
@@ -218,6 +223,17 @@ class AiClient:
                 )
                 if meeting_active():
                     return None
+                if count is not None:
+                    sequence = raw.get("sequence")
+                    actual = len(sequence) if isinstance(sequence, list) else 0
+                    if actual != count:
+                        raise DirectorError(
+                            "step_count",
+                            f"Expected exactly {count} sequence items, received {actual}. "
+                            "Return the entire corrected sequence.",
+                        )
+                if state_wire and context.get("stock_entity"):
+                    _bind_stock(raw, context)
                 decision = parse_ai_decision(raw, caps, binding_values, state_wire=state_wire)
                 if not decision["no_reaction"] and "sequence" not in decision["state"]:
                     state = decision["state"]
@@ -279,3 +295,33 @@ class AiClient:
     async def async_generate_reaction(self, context: Mapping[str, object]) -> dict[str, Any]:
         reaction_data = await self.async_generate_object(context)
         return normalize_reaction(reaction_data)
+
+
+def _bind_stock(raw: dict[str, Any], context: Mapping[str, object]) -> None:
+    entities = context.get("entities")
+    source = context["stock_entity"]
+    entry = entities.get(source) if isinstance(entities, Mapping) else None
+    if not isinstance(entry, Mapping) or not isinstance(entry.get("attributes"), Mapping):
+        raise DirectorError("missing_quote")
+    attrs = entry["attributes"]
+    price = parse_float(entry.get("state"))
+    change = parse_float(attrs.get("change_pct"))
+    symbol = attrs.get("symbol")
+    if price is None or price <= 0 or change is None or not isinstance(symbol, str) or not symbol:
+        raise DirectorError("missing_quote")
+    label = symbol if attrs.get("traded_today") is True else f"Last {symbol}"
+    currency = attrs.get("currency")
+    if isinstance(currency, str) and currency.isalpha() and len(currency) == 3:
+        label += f" {currency}"
+    bubble = {
+        "text": label,
+        "value": f"{price:.2f}",
+        "secondary": f"{change:+.2f}%",
+    }
+    if change:
+        bubble["icon"] = "stock_up" if change > 0 else "stock_down"
+    steps = raw.get("sequence", [raw])
+    if isinstance(steps, list):
+        for step in steps:
+            if isinstance(step, dict) and not step.get("no_reaction"):
+                step["bubble"] = bubble

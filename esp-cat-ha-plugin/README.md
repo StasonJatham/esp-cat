@@ -740,3 +740,34 @@ For `deepseek-v4.1-flash`, the AI options offer **Thinking mode**. Off (fast) is
 Low requests reduced reasoning effort. Provider default omits both parameters. Other model IDs
 always use their provider defaults. Story prompts request compact steps and leave defaults to HA.
 No additional token cap is imposed.
+
+### Let Paul react to an event
+
+Send text, an object or a list in `input` or `context`. An automation can use the current
+state of a device without adding a permanent role. For example, on a state change to
+cleaning, use the following action with your own vacuum entity.
+
+```yaml
+action: esp_cat.react
+data:
+  entities: [vacuum.office]
+  context:
+    previous: "{{ trigger.from_state.state if trigger.from_state else 'unknown' }}"
+  preview: true
+```
+
+Remove preview to play. The AI chooses a single reaction, a short story or no reaction.
+A phrase such as “in drei Schritten” or “in five steps” in the input text requests an
+exact length (2–5). Invalid replies get two correction attempts before failure.
+Dates and measurements in raw records do not specify a story length. For precise
+choreography use a manual sequence.
+
+Explicitly requested entities take priority within the 24-entity budget. The serialized
+context is limited to 6,000 characters, separate from the provider token budget. Send
+compact samples for long histories. If you select one quote sensor with symbol and
+change_pct, HA supplies its price and percentage to the bubble. Without confirmed
+trading today, the label says Last. Background market automations remain unchanged.
+
+Selected states, supporting context and input are sent to the configured model provider.
+Remove private calendar details, credentials and personal information before sending.
+Use state-change triggers instead of sending every measurement.
