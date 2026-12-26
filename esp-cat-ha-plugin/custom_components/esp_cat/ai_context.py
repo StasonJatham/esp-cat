@@ -85,6 +85,7 @@ def _context_entity_ids(config: Mapping[str, Any], requested: list[str] | None) 
             "visitor_camera_entity",
             "visitor_entity",
             "visitor_property_entity",
+            "gate_person_entity",
             "doorbell_entity",
         ):
             continue

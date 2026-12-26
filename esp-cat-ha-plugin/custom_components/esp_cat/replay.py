@@ -249,10 +249,9 @@ async def ffmpeg_binary() -> str:
     return await asyncio.to_thread(lambda: shutil.which("ffmpeg")) or "/usr/bin/ffmpeg"
 
 
-async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
+async def _decode(mp4: bytes, rate: int, *, gate: bool = False) -> bytes:
     if len(mp4) > MAX_BYTES or mp4[4:8] != b"ftyp":
-        return
-    rate = 6 if smooth else FPS
+        return b""
     process = await asyncio.create_subprocess_exec(
         await ffmpeg_binary(),
         "-nostdin",
@@ -271,12 +270,14 @@ async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
         "-filter_threads",
         "1",
         "-vf",
-        f"fps={rate}:round=up,scale=192:128:force_original_aspect_ratio=decrease,"
+        "scale=160:90"
+        if gate
+        else f"fps={rate}:round=up,scale=192:128:force_original_aspect_ratio=decrease,"
         "pad=192:128:(ow-iw)/2:(oh-ih)/2",
         "-pix_fmt",
-        "yuv410p",
+        "gray" if gate else "yuv410p",
         "-frames:v",
-        str(rate * DURATION_SECONDS),
+        "48" if gate else str(rate * DURATION_SECONDS),
         "-threads:v",
         "1",
         "-f",
@@ -293,7 +294,54 @@ async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
         if process.returncode is None:
             process.kill()
             await process.communicate()
-    if process.returncode or not video or len(video) % FRAME_BYTES:
+    if process.returncode:
+        return b""
+    return video
+
+
+def crossed(video: bytes, rect: tuple[int, int, int, int]) -> bool:
+    x, y, r, b = rect
+    left, top, right, bottom = x * 160 // 100, y * 90 // 100, r * 160 // 100, b * 90 // 100
+    size = 160 * 90
+    if len(video) % size or len(video) < 3 * size:
+        return False
+    needed = max(8, (right - left) * (bottom - top) // 15)
+    prior = False
+    for offset in range(size, len(video), size):
+        if sum(abs(video[j] - video[j - size]) > 25 for j in range(offset, offset + size, 71)) > 32:
+            prior = False
+            continue
+        moved = (
+            sum(
+                abs(video[j] - video[j - size]) > 25
+                for row in range(top, bottom)
+                for j in range(offset + row * 160 + left, offset + row * 160 + right)
+            )
+            >= needed
+        )
+        if prior and moved:
+            return True
+        prior = moved
+    return False
+
+
+async def gate_preview(
+    hass: HomeAssistant, camera: str, stamp: int, rect: tuple[int, int, int, int]
+) -> bytes | None:
+    clip = await preview(hass, camera, stamp - 7, stamp + 5)
+    if not clip:
+        raise OSError("Preview not ready")
+    video = await _decode(clip, 1, gate=True)
+    if len(video) < 3 * 160 * 90:
+        raise OSError("Incomplete passage preview")
+    match = await asyncio.to_thread(crossed, video, rect)
+    return clip if match else None
+
+
+async def frames(mp4: bytes, *, smooth: bool = False) -> AsyncIterator[bytes]:
+    rate = 6 if smooth else FPS
+    video = await _decode(mp4, rate)
+    if not video or len(video) % FRAME_BYTES:
         return
     loop = asyncio.get_running_loop()
     frames: tuple[bytes, ...] = ()

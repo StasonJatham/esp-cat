@@ -23,6 +23,7 @@ ENTITY_ROLES: tuple[EntityRole, ...] = (
     EntityRole("coffee_program_entity", "coffee"),
     EntityRole("door_entity", "security"),
     EntityRole("visitor_entity", "security"),
+    EntityRole("gate_person_entity", "security"),
     EntityRole("visitor_property_entity", "security"),
     EntityRole("doorbell_entity", "security"),
     EntityRole("visitor_camera_entity", "security"),
@@ -144,7 +145,7 @@ def selected_slides(config: Mapping[str, object]) -> tuple[str, ...]:
 
 
 ROOM_THEMES: Final = ("classic", *ROOM_PREFIXES)
-REPLAY_FIELDS: Final = ("replay_camera", "replay_zone", "replay_topic")
+REPLAY_FIELDS: Final = ("replay_camera", "replay_zone", "replay_topic", "replay_gate")
 
 
 DEFAULTS: dict[str, Any] = {
@@ -167,6 +168,7 @@ DEFAULTS: dict[str, Any] = {
     "visitor_framing": "fit",
     "replay_camera": "",
     "replay_zone": "",
+    "replay_gate": "",
     "replay_topic": "frigate/reviews",
     "sun_entity": "sun.sun",
     "learn_habits": False,

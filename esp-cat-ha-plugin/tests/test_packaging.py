@@ -303,6 +303,8 @@ class PackagingTests(unittest.TestCase):
             "visitor_framing",
             "visitor_entity",
             "visitor_property_entity",
+            "gate_person_entity",
+            "replay_gate",
             "doorbell_entity",
             "replay_camera",
             "replay_zone",
@@ -441,4 +443,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.29.3")
+        self.assertEqual(manifest["version"], "2.29.4")

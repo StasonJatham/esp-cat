@@ -184,7 +184,28 @@ def coffee_kind_for_state(config: Mapping[str, object], state: object) -> str:
     return match_coffee_kind(config, state) or COFFEE_KIND_COFFEE
 
 
+def gate_rect(value: object) -> tuple[int, int, int, int] | None:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{1,3}){3}", value):
+        return None
+    x, y, r, b = map(int, value.split(","))
+    if (
+        0 <= x < r <= 100
+        and 0 <= y < b <= 100
+        and r - x >= 4
+        and b - y >= 4
+        and (r - x) * (b - y) <= 2000
+    ):
+        return x, y, r, b
+    return None
+
+
 def replay_errors(config: Mapping[str, object]) -> dict[str, str]:
+    if (config.get("gate_person_entity") or config.get("replay_gate")) and not (
+        config.get("gate_person_entity")
+        and config.get("replay_camera")
+        and gate_rect(config.get("replay_gate"))
+    ):
+        return {"replay_gate": "invalid_replay"}
     if not config.get("replay_camera"):
         return {}
     errors: dict[str, str] = {}
@@ -221,6 +242,7 @@ def validate_entities_settings(config: Mapping[str, object]) -> dict[str, str]:
     for key, domain in (
         ("visitor_entity", "binary_sensor."),
         ("visitor_property_entity", "binary_sensor."),
+        ("gate_person_entity", "binary_sensor."),
         ("doorbell_entity", "binary_sensor."),
         ("visitor_camera_entity", "camera."),
         ("room_weather_entity", "weather."),

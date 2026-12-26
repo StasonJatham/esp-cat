@@ -183,3 +183,53 @@ async def test_completed_review_starts_and_expires_panel_session(
             assert visitor.clip is None and not visitor.authorized(token)
             fetch.assert_awaited_once_with(hass, "front", 98, 103)
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_person_needs_local_motion_on_private_side_of_gate() -> None:
+    rect = (50, 70, 70, 90)
+    still = bytes(160 * 90)
+
+    def motion(y: int) -> bytes:
+        frame = bytearray(still)
+        for row in range(y, y + 8):
+            frame[row * 160 + 82 : row * 160 + 94] = bytes([90]) * 12
+        return bytes(frame)
+
+    assert replay.crossed(still + motion(66) + still, rect)
+    assert not replay.crossed(still + motion(45) + still, rect)
+    assert not replay.crossed(still + bytes([120]) * len(still) + still, rect)
+    assert not replay.crossed(still + motion(66) + motion(66), rect)
+    assert not replay.crossed(b"bad", rect)
+    cfg = {**SETTINGS, "gate_person_entity": "binary_sensor.camera", "replay_gate": "50,70,70,90"}
+    assert not replay_errors(cfg)
+    for bad in ("", "5,5,4,0", "0,0,100,100", "5,40,50,101", "55,0;bad"):
+        assert "replay_gate" in replay_errors({**cfg, "replay_gate": bad})
+
+
+async def test_passage_fallback_after_late_person_detection(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    camera = "binary_sensor.camera_person"
+    hass.config.components.add("http")
+    hass.http = HomeAssistantHTTP(hass, None, None, None, None, 8123, [], "modern")
+    hass.states.async_set(camera, "off")
+    hass.states.async_set("binary_sensor.meeting", "off")
+    entry = await _add_entry(
+        hass,
+        options=_flat_options(**SETTINGS, gate_person_entity=camera, replay_gate="50,70,70,90"),
+    )
+    commands: asyncio.Queue[bytes] = asyncio.Queue()
+    with (
+        patch.object(PanelClient, "async_visitor", side_effect=commands.put),
+        patch.object(replay, "gate_preview", return_value=CLIP) as detect,
+    ):
+        await _setup_with_push(hass, entry, monkeypatch)
+        hass.states.async_set(camera, "on")
+        event = hass.states.get(camera)
+        assert event is not None
+        stamp = int(event.last_changed.timestamp())
+        async with asyncio.timeout(11):
+            assert await commands.get()
+        detect.assert_awaited_once_with(hass, "front", stamp, (50, 70, 70, 90))
+        assert entry.runtime_data.visitor.covered(stamp - 5, stamp + 1)
+        await hass.config_entries.async_unload(entry.entry_id)

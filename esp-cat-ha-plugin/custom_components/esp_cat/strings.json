@@ -118,6 +118,8 @@
             "data": {
               "door_entity": "Door entity",
               "visitor_entity": "Visitor at the door",
+              "gate_person_entity": "Person anywhere in camera",
+              "replay_gate": "Passage in image (%)",
               "visitor_property_entity": "Person on the property",
               "doorbell_entity": "Doorbell",
               "replay_camera": "Frigate replay camera",
@@ -131,6 +133,8 @@
             "data_description": {
               "door_entity": "Any entity whose truthy state means the door is open.",
               "visitor_entity": "Show live video for at least 60 seconds from detection. Meetings take priority.",
+              "gate_person_entity": "Camera-wide person occupancy. Set together with the passage.",
+              "replay_gate": "Left,top,right,bottom as percentages. Mark only the private passage, e.g. 40,75,60,95.",
               "visitor_property_entity": "Person detection requests the configured Frigate camera preview even without a review.",
               "doorbell_entity": "When this sensor switches from off to on, the cat rings a bell and shows the previous minute from the Frigate replay camera.",
               "replay_camera": "Frigate camera slug. Leave blank to turn replays off.",

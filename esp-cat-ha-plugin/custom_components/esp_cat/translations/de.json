@@ -118,6 +118,8 @@
             "data": {
               "door_entity": "Tür-Entität",
               "visitor_entity": "Besuch an der Tür",
+              "gate_person_entity": "Person im Kamerabild",
+              "replay_gate": "Durchgang im Bild (%)",
               "visitor_property_entity": "Person auf dem Grundstück",
               "doorbell_entity": "Türklingel",
               "replay_camera": "Frigate-Kamera für Rückblick",
@@ -131,6 +133,8 @@
             "data_description": {
               "door_entity": "Entität, deren truthy-Zustand eine offene Tür bedeutet.",
               "visitor_entity": "Livebild ab Erkennung mindestens 60 Sekunden anzeigen. Meetings haben Vorrang.",
+              "gate_person_entity": "Personensensor der gesamten Kamera. Nur zusammen mit dem Durchgang verwenden.",
+              "replay_gate": "Links,oben,rechts,unten in Prozent. Nur den privaten Durchgang markieren, z. B. 40,75,60,95.",
               "visitor_property_entity": "Bei Personenerkennung spielt das Panel die Frigate-Vorschau der eingestellten Kamera ab, auch ohne Review.",
               "doorbell_entity": "Beim Wechsel von Aus auf Ein läutet die Katze und zeigt die letzte Minute der Frigate-Kamera im Zeitraffer.",
               "replay_camera": "Kameraname in Frigate. Leer lassen, um die Wiedergabe zu deaktivieren.",

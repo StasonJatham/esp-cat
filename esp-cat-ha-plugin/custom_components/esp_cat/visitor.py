@@ -19,6 +19,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from . import replay
 from .api import PanelClient, PanelError
+from .protocol.config import gate_rect
 
 _LOGGER = logging.getLogger(__name__)
 WIDTH, HEIGHT = 240, 216
@@ -129,6 +130,8 @@ class VisitorStream:
         self._ring_playing = False
         self._property_task: asyncio.Task[None] | None = None
         self._played_edge = 0
+        self.gate_sensor = str(config.get("gate_person_entity") or "")
+        self.gate = gate_rect(config.get("replay_gate"))
         self.property_sensor = str(config.get("visitor_property_entity", ""))
         self.camera = str(config.get("visitor_camera_entity", ""))
         self.framing = str(config.get("visitor_framing", "fit"))
@@ -309,6 +312,27 @@ class VisitorStream:
             self._expiry = asyncio.get_running_loop().call_later(60, self._expire)
         self.refresh()
         if (
+            self.gate
+            and self.replay_camera
+            and self.gate_sensor
+            and data.get("entity_id") == self.gate_sensor
+            and old is not None
+            and old.state == STATE_OFF
+            and new is not None
+            and new.state == STATE_ON
+            and self.hass.is_running
+            and not self.meeting()
+            and not self._active()
+            and not self._property_task
+            and not self._ring_task
+        ):
+            self._property_task = self._track(
+                self.hass.async_create_background_task(
+                    self._perimeter(int(new.last_changed.timestamp()), gate=True), "ESP Cat passage"
+                ),
+                "passage",
+            )
+        if (
             data.get("entity_id") == self.property_sensor
             and self.property_sensor != self.sensor
             and old is not None
@@ -336,9 +360,9 @@ class VisitorStream:
     def covered(self, start: int, end: int) -> bool:
         return bool(self._played_edge and start <= self._played_edge <= end)
 
-    async def _perimeter(self, stamp: int) -> None:
+    async def _perimeter(self, stamp: int, *, gate: bool = False) -> None:
         try:
-            for wait in (5, 4, 8, 15):
+            for wait in (7, 4) if gate else (5, 4, 8, 15):
                 await asyncio.sleep(wait)
                 if (
                     self.stopped
@@ -349,7 +373,14 @@ class VisitorStream:
                 ):
                     return
                 try:
-                    clip = await replay.perimeter_preview(self.hass, self.replay_camera, stamp)
+                    if gate and self.gate:
+                        clip = await replay.gate_preview(
+                            self.hass, self.replay_camera, stamp, self.gate
+                        )
+                        if not clip:
+                            return
+                    else:
+                        clip = await replay.perimeter_preview(self.hass, self.replay_camera, stamp)
                 except TimeoutError, OSError, ClientError:
                     continue
                 if clip:
@@ -357,7 +388,7 @@ class VisitorStream:
                     if self.clip is clip:
                         self._played_edge = stamp
                     return
-            _LOGGER.warning("ESP Cat perimeter preview unavailable after four attempts")
+            _LOGGER.warning("ESP Cat perimeter preview unavailable after retries")
         finally:
             if self._property_task is asyncio.current_task():
                 self._property_task = None
