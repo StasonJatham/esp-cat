@@ -534,6 +534,7 @@ def build_panel_url(
             and cfg["room_theme"] in ("berlin", "mountains")
             else ""
         )
+        + (timers.speech if not active else "")
         + (
             "!"
             if internet_status
@@ -554,8 +555,13 @@ def build_panel_url(
             "v"
             if vacuum
             and not active
-            and cfg["vacuum_entity"]
-            and snapshot_state(snapshot, cfg["vacuum_entity"]) == "cleaning"
+            and (
+                timers.vacuum
+                or (
+                    cfg["vacuum_entity"]
+                    and snapshot_state(snapshot, cfg["vacuum_entity"]) == "cleaning"
+                )
+            )
             else ""
         )
         + _signals(cfg, snapshot, now, timers),

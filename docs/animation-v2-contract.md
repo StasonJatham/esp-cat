@@ -245,3 +245,5 @@ optionally with entities. A single generated action can include widget alongside
 speech bubble. HA checks numeric tokens against the input, context or requested entity
 states, but cannot verify the interpretation or units. Sequences and older firmware
 use existing animation channels. Notifications requiring acknowledgement remain separate.
+
+See [V3 presentations](presentation-v3.md) for combined content and character actions.

@@ -2,6 +2,8 @@ mod auth;
 mod data;
 pub mod framing;
 mod parse;
+mod speech;
+pub use speech::Speech;
 mod timer;
 pub mod visitor;
 pub(crate) use parse::value;

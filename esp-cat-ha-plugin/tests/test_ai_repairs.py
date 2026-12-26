@@ -42,7 +42,7 @@ async def _prepare(
     )
     caps = _caps_payload()
     if widget:
-        caps["features"].extend(["rooms_v1", "idle_v1", "text_widget_v1"])
+        caps["features"].extend(["rooms_v1", "idle_v1", "text_widget_v1", "bubble_hex_v1"])
     caps.update(
         actions=["dance", "wave"],
         motions=[{"target": "body", "motion": "bounce"}, {"target": "tail", "motion": "wag"}],
@@ -430,7 +430,7 @@ async def test_widget_is_independent_and_ai_repairs_unknown_numbers(
     await hass.services.async_call(
         DOMAIN, "react", {"widget": "# Bahn\nFährt wieder"}, blocking=True, return_response=True
     )
-    assert ",X1,Bahn@Faehrt,_wieder," in str(push.await_args)
+    assert ",Y1,4261686e0a46c3a468727420776965646572," in str(push.await_args)
     state.assert_not_awaited()
     post = AsyncMock(
         side_effect=[
@@ -457,6 +457,6 @@ async def test_widget_is_independent_and_ai_repairs_unknown_numbers(
     assert result and post.await_count == 2
     assert isinstance(result["state"], dict)
     bubble = result["state"]["bubble"]
-    assert isinstance(bubble, dict) and bubble["text"] == "Gut suess!"
-    assert ",X1,42_W,_," in str(push.await_args)
+    assert isinstance(bubble, dict) and bubble["text"] == "Gut, süß!"
+    assert ",Y1,34322057," in str(push.await_args)
     state.assert_awaited_once()

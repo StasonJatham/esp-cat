@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING or __package__:
+    from .bulletin import display_text
     from .capability_schema import (
         BUBBLE_KEYS,
         CAPS_SCHEMA_VERSION,
@@ -37,6 +38,7 @@ if TYPE_CHECKING or __package__:
     )
     from .reaction import LOOK_DEFAULTS, LOOK_KEYS, LOOK_TOKENS
 else:
+    from bulletin import display_text
     from capability_schema import (
         BUBBLE_KEYS,
         CAPS_SCHEMA_VERSION,
@@ -112,6 +114,16 @@ def _safe_text(
         errors[field] = "invalid_text"
         return ""
     text = " ".join(value.strip().split())
+    if allow_delimiters:
+        try:
+            clean = display_text(text)
+        except ValueError as err:
+            errors[field] = str(err)
+            return ""
+        if len(clean.encode()) > max_length:
+            errors[field] = f"Use at most {max_length} UTF-8 bytes"
+            return ""
+        return clean
     if len(text) > max_length:
         errors[field] = "text_too_long"
         return ""
@@ -124,7 +136,10 @@ def _safe_text(
     if not SAFE_TEXT_RE.fullmatch(text):
         errors[field] = "invalid_text"
         return ""
-    if not allow_delimiters and any(ch in WIRE_DELIMITERS for ch in text):
+    if field.startswith("bubble.") and (":" in text or text == "-"):
+        errors[field] = "requires_bubble_hex_v1"
+        return ""
+    if any(ch in WIRE_DELIMITERS for ch in text):
         errors[field] = "invalid_text"
         return ""
     return text
@@ -286,20 +301,23 @@ def _bubble(
                     errors,
                 )
                 bubble_icon = resolved_icon or ""
-            bubble_text = _safe_text(raw_bubble.get("text"), max_text, "bubble.text", errors)
+            escaped = "bubble_hex_v1" in token_list(caps.get("features"))
+            bubble_text = _safe_text(
+                raw_bubble.get("text"), max_text, "bubble.text", errors, allow_delimiters=escaped
+            )
             bubble_value = _safe_text(
                 raw_bubble.get("value"),
                 max_value,
                 "bubble.value",
                 errors,
-                allow_delimiters=False,
+                allow_delimiters=escaped,
             )
             bubble_secondary = _safe_text(
                 raw_bubble.get("secondary"),
                 max_secondary,
                 "bubble.secondary",
                 errors,
-                allow_delimiters=False,
+                allow_delimiters=escaped,
             )
             if not any((bubble_icon, bubble_text, bubble_value, bubble_secondary)):
                 errors["bubble"] = "empty_bubble"

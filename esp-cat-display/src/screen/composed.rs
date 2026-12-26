@@ -153,8 +153,9 @@ impl LivePet {
             self.actor = actor;
         }
         let ordinary = composition.is_none();
-        let base =
-            (ordinary && actor.is_some() && !view.frame.id.compact()).then(Composition::base);
+        let base = (ordinary
+            && (view.data.speech.is_some() || (actor.is_some() && !view.frame.id.compact())))
+        .then(Composition::base);
         let current = composition.or(base.as_ref()).filter(|_| {
             view.data.online
                 && !view.data.active
@@ -163,7 +164,12 @@ impl LivePet {
         });
         let changed = match current {
             Some(c) => {
-                let full = !self.active || self.bubble != c.bubble || self.day != view.day;
+                let bubble = view
+                    .data
+                    .speech
+                    .map_or(c.bubble, crate::state::Speech::bubble);
+                let full = !self.active || self.bubble != bubble || self.day != view.day;
+                self.bubble = bubble;
                 let hat = seasonal_hat(&view.data);
                 let local = ((ordinary || c.idle_scene.is_some() || c.gesture.is_some())
                     && c.effect_count == 0
@@ -251,7 +257,6 @@ impl LivePet {
         ordinary: bool,
     ) -> u64 {
         self.day = view.day;
-        self.bubble = c.bubble;
         let mut pose = if let Some(scene) = c.idle_scene {
             scene.pose(view.frame, hat != 0)
         } else if let Some(gesture) = c.gesture {
@@ -474,14 +479,18 @@ impl LivePet {
                 return accent;
             }
         }
-        let text = |bytes: &[u8], center: usize, top: usize, width: usize, color: u16| {
-            let scale = if bytes.len() * 12 <= width { 2 } else { 1 };
-            let left = center.saturating_sub(bytes.len() * 3 * scale);
+        let text = |s: &str, center: usize, top: usize, width: usize, color: u16| {
+            if y < top || y >= top + 14 {
+                return fill;
+            }
+            let len = s.chars().count();
+            let scale = if len * 12 <= width { 2 } else { 1 };
+            let left = center.saturating_sub(len * 3 * scale);
             if x >= left && y >= top && y < top + 7 * scale {
                 let dx = (x - left) / scale;
-                if let Some(&c) = bytes.get(dx / 6)
+                if let Some(c) = s.chars().nth(dx / 6).and_then(crate::notice::glyph_id)
                     && dx % 6 < 5
-                    && glyph(c)[(y - top) / scale] & (16 >> (dx % 6)) != 0
+                    && notice::letter(c)[(y - top) / scale] & (16 >> (dx % 6)) != 0
                 {
                     return color;
                 }
@@ -489,13 +498,16 @@ impl LivePet {
             fill
         };
         if both && y >= 25 {
-            if x < 120 {
-                return text(b.value.as_bytes(), 64 + offset, 28, 110 - offset * 2, ink);
+            if b.value.is_empty() {
+                return text(b.secondary.as_str(), 120, 28, 208, accent);
             }
-            text(b.secondary.as_bytes(), 176, 28, 110, accent)
+            if x < 120 {
+                return text(b.value.as_str(), 64 + offset, 28, 110 - offset * 2, ink);
+            }
+            text(b.secondary.as_str(), 176, 28, 110, accent)
         } else {
             text(
-                b.text.as_bytes(),
+                b.text.as_str(),
                 120 + offset,
                 if both { 8 } else { 18 },
                 208 - offset * 2,

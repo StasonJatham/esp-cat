@@ -1,0 +1,47 @@
+# Presenting information with Paul
+
+Use the administrator action `esp_cat.present` or send an authenticated POST to
+`/api/services/esp_cat/present?return_response` on Home Assistant. Include
+`entry_id` for installations with multiple panels. The authenticated OpenAPI
+document is at `/api/esp_cat/v3/openapi.json`. V2 actions remain available.
+
+```json
+{
+  "preview": true,
+  "document": {
+    "version": 3,
+    "widget": {"type":"rich_text","content":"# Werkstatt\n**Fertig**","accent":"success"},
+    "speech": {"text":"Geschafft! 😺"},
+    "notification": {"content":"Der Druck ist abgekühlt. Bitte das Druckbett reinigen.","require_ack":true,"duration_ms":60000}
+  }
+}
+```
+
+For AI, replace document with input. To use a live contact, supply its ID in
+both input.entity_id and the explicit entities allowlist. HA uses the actual
+contact status and label for single structured opening events. Unstructured
+news cannot identify an unspecified location. Include room and device details
+at the source. Only send data you intend to share with the configured provider.
+
+```json
+{"preview":true,"input":{"entity_id":"binary_sensor.office_window"},"entities":["binary_sensor.office_window"]}
+```
+
+Preview validates and returns the presentation, page counts and diagnostics.
+Set preview to false for delivery. AI can retry twice. HA templates belong in
+trusted automations. Model output never runs as a template. Sensor numbers are
+checked against the supplied context. This does not prove factual correctness
+of arbitrary generated prose.
+
+City and Mountains support rich_text, metric, key_value, progress, sparkline,
+headline and countdown. Use whole lines for # headings, **emphasis**, *secondary*
+and --- rules. Pagination supports automatic, reading_speed_wpm (60–600),
+show_indicator and touch_navigation. The default is automatic pagination for
+widget and speech. Explicit scroll is for single lines. Summarization requires
+an explicit request. Unknown glyphs and impossible durations return validation
+errors. See [transport measurements](presentation-transport.md).
+
+When combined with a widget or speech, an acknowledgement-required notification
+starts behind the badge. Tap the badge to open, then navigate, defer or mark
+read. HA stores progress. The panel only needs current pages. Meeting takes
+precedence. Temporary content does not change the slideshow configuration.

@@ -83,6 +83,8 @@ class PanelClient:
         self.activity = Activity()
         self._pet_counts: tuple[int, int, int] | None = None
         self._pet_delta: tuple[int, int, int] | None = None
+        self._page_counts: tuple[int, ...] | None = None
+        self._page_delta = (0, 0)
         self._session = session
         self._host = host
         self._port = port
@@ -113,6 +115,31 @@ class PanelClient:
         events = self._pet_delta
         self._pet_delta = None
         return events
+
+    def _read_page_events(self, raw: object) -> None:
+        if not isinstance(raw, str) or not re.fullmatch(r"[0-9a-f]{32}", raw):
+            self._page_counts = None
+            self._page_delta = (0, 0)
+            return
+        current = tuple(int(raw[i : i + 8], 16) for i in range(0, 32, 8))
+        previous = self._page_counts
+        self._page_counts = current
+        if previous is None or previous == current:
+            return
+        changes = [new - old for new, old in zip(current, previous, strict=True)]
+        if min(changes) < 0 or sum(changes) > 64:
+            self._page_delta = (0, 0)
+            return
+        back, forward, speech_back, speech_forward = changes
+        self._page_delta = (
+            self._page_delta[0] + forward - back,
+            self._page_delta[1] + speech_forward - speech_back,
+        )
+
+    def take_page_events(self) -> tuple[int, int]:
+        delta = self._page_delta
+        self._page_delta = (0, 0)
+        return delta
 
     async def _request(
         self,
@@ -152,6 +179,8 @@ class PanelClient:
                 if response.status == 204:
                     headers = getattr(response, "headers", {})
                     self._read_pet_events(headers.get("X-Paul-Events"))
+                    if "X-Paul-Pages" in headers or "X-Paul-Events" in headers:
+                        self._read_page_events(headers.get("X-Paul-Pages"))
                     self.activity.read(headers.get("X-Paul-Activity"))
                 return response.status, body
         except UnicodeError:
@@ -249,6 +278,8 @@ class PanelClient:
                 "later",
                 "read",
                 "expired",
+                "next",
+                "prev",
             )
             or (identifier == 0) != (state == "empty")
         ):

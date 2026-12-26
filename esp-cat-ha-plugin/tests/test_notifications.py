@@ -10,7 +10,7 @@ from homeassistant.util.yaml import load_yaml_dict
 
 from custom_components.esp_cat.api import PanelClient, PanelConnectionError, PanelResponseError
 from custom_components.esp_cat.const import CONF_API_KEY, CONF_HOST, DOMAIN
-from custom_components.esp_cat.inbox import Inbox, inbox_store
+from custom_components.esp_cat.inbox import Inbox, inbox_store, notice_pages
 from custom_components.esp_cat.validation import vol
 
 from .integration_support import VALID_DATA, _add_entry, _FakeRequestSession, _setup_with_push
@@ -68,7 +68,7 @@ async def test_invalid_notification_never_sent(
     ]
     bad.extend(
         {"message": message, "duration_seconds": 1}
-        for message in ("", " ", "Ä" * 151, "Hi\n", "😺", 5)
+        for message in ("", " ", "Ä" * 151, "Hi\n", "🛸", "😺" * 113, 5)
     )
     bad.extend(
         {"message": "ok", "duration_seconds": duration} for duration in (0, 86401, 1.5, True, "2")
@@ -246,3 +246,61 @@ async def test_max_notice_and_permanent_rejection(hass: HomeAssistant) -> None:
         await inbox.sync()
         assert send.call_args.kwargs["data"] == b"1|1|5000|0|next"
     await inbox.stop()
+
+
+def test_long_pages_preserve_content_and_bound_every_frame() -> None:
+    text = ("Grüße, Paul! ❤️ 📰 🚀 😸 | ;: " * 200).strip()
+    pages = notice_pages(text)
+    assert len(pages) > 20
+    assert " ".join(page.text.replace("\n", " ") for page in pages) == text.replace("\ufe0f", "")
+    for page in pages:
+        assert len(page.text.encode()) <= 420
+        assert 1 <= len(page.text.splitlines()) <= 6
+        assert all(len(line) <= 21 for line in page.text.splitlines())
+    with pytest.raises(ValueError, match="6000"):
+        notice_pages("x" * 6001)
+
+
+@pytest.mark.asyncio
+async def test_page_turn_persists_through_later_restart_and_automatic_advance(
+    hass: HomeAssistant,
+) -> None:
+    client = PanelClient(_FakeRequestSession(), "panel", 8080, "test")
+    inbox = Inbox(hass, "paged", client)
+    replies = AsyncMock(
+        side_effect=[
+            (7, "showing", 60000),
+            (7, "next", 59000),
+            (8, "showing", 59000),
+            (8, "later", 58000),
+            (9, "badge", 0),
+            (9, "open", 0),
+            (10, "showing", 60000),
+            (10, "prev", 58500),
+            (11, "showing", 58500),
+            (11, "showing", 35000),
+            (12, "showing", 35000),
+            (12, "read", 33000),
+            (0, "empty", 0),
+        ]
+    )
+    text = "# News\n**Paul**\n*Bahn*\nD\nE\nF\nSecond"
+    with patch.object(client, "async_notify", replies), patch("secrets.randbelow", return_value=6):
+        await inbox.enqueue(text, 60, True, automatic=True)
+        assert replies.call_args == call("7|1|60000|p15:1:2:3:4|News\nPaul\nBahn\nD\nE\nF")
+        await inbox.sync()
+        assert replies.call_args == call("8|1|59000|p15:2:2:0:0|Second")
+        await inbox.sync()
+        assert replies.call_args == call("9|1|0|0|")
+        await inbox.stop()
+        restored = Inbox(hass, "paged", client)
+        await restored.load()
+        await restored.sync()
+        assert replies.call_args == call("10|1|60000|p15:2:2:0:0|Second")
+        await restored.sync()
+        assert replies.call_args == call("11|1|58500|p15:1:2:3:4|News\nPaul\nBahn\nD\nE\nF")
+        await restored.sync()
+        assert replies.call_args == call("12|1|35000|p15:2:2:0:0|Second")
+        await restored.sync()
+        assert replies.call_args == call("0")
+        await restored.stop()

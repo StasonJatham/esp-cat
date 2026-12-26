@@ -287,11 +287,13 @@
             "description": "Changes are sent immediately regardless of the interval.",
             "data": {
               "firmware_auto_update": "Install firmware automatically",
+              "reading_speed_wpm": "Reading speed",
               "bonus_seconds": "Minimum duration for random animations",
               "push_interval": "Push interval"
             },
             "data_description": {
               "firmware_auto_update": "Install signed local updates outside meetings. The display restarts during installation. Off by default.",
+              "reading_speed_wpm": "60 to 600 words per minute for multi-page text. Defaults to 180. Lower values leave each page on screen longer.",
               "bonus_seconds": "Seconds per weather, holiday or other random scene (1–900, default 60). Meetings and alerts take priority.",
               "push_interval": "Seconds between updates (2–300). The panel gets a heartbeat at least every 20 seconds to keep it online."
             }
@@ -544,6 +546,7 @@
       "idle_source_required": "Assign the selected panel’s sensors. The printer requires progress and end time.",
       "invalid_entity": "Enter a valid Home Assistant entity ID like sensor.room_temperature, or leave the field empty.",
       "invalid_trigger": "Enter at least one coffee trigger state.",
+      "invalid_reading_speed_wpm": "Choose 60 to 600 words per minute.",
       "invalid_bonus_seconds": "Choose 1 to 900 seconds.",
       "invalid_window": "Enter a coffee window between 1 and 1440 minutes.",
       "invalid_door_delay": "Enter a door delay between 0 and 1440 minutes.",

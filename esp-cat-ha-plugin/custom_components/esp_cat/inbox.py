@@ -4,6 +4,8 @@ import asyncio
 import logging
 import secrets
 from dataclasses import asdict, dataclass
+from functools import cached_property
+from textwrap import wrap
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -17,6 +19,7 @@ from .api import (
     PanelError,
     PanelResponseError,
 )
+from .bulletin import display_text
 from .const import DOMAIN
 from .validation import vol
 
@@ -26,14 +29,68 @@ MAX_ID = 2**32 - 1
 
 
 def message_text(value: object) -> str:
-    if (
-        not isinstance(value, str)
-        or not 1 <= len(value) <= 150
-        or not value.strip()
-        or any(not (" " <= c <= "~" or c in "äöüÄÖÜß°€") for c in value)
-    ):
-        raise vol.Invalid("Expected 1-150 printable ASCII characters or äöüÄÖÜß°€")
+    if not isinstance(value, str) or not value.strip() or len(value) > 600:
+        raise vol.Invalid("Expected 1-150 printable characters")
+    try:
+        value = display_text(value)
+    except ValueError as err:
+        raise vol.Invalid(str(err)) from err
+    if not value.strip() or len(value) > 150 or len(value.encode()) > 450:
+        raise vol.Invalid("Expected 1-150 printable characters, up to 450 UTF-8 bytes")
     return value
+
+
+@dataclass(frozen=True, slots=True)
+class NoticePage:
+    text: str
+    emphasis: int
+    secondary: int
+
+    def reading_ms(self, speed: int) -> int:
+        return max(3000, min(20000, len(self.text.split()) * 60000 // speed + 1000))
+
+
+def notice_pages(message: str) -> list[NoticePage]:
+    if not isinstance(message, str) or not message.strip() or len(message) > 6000:
+        raise ValueError("Expected 1-6000 characters")
+    pages: list[NoticePage] = []
+    lines: list[str] = []
+    title = secondary = 0
+    for raw in message.split("\n"):
+        text = display_text(raw).strip()
+        if not text:
+            continue
+        heading = text.startswith("# ")
+        strong = text.startswith("**") and text.endswith("**") and len(text) > 4
+        light = not strong and text.startswith("*") and text.endswith("*") and len(text) > 2
+        if heading:
+            text = text[2:]
+        elif strong:
+            text = text[2:-2]
+        elif light:
+            text = text[1:-1]
+        elif text == "---":
+            text = "-" * 21
+            light = True
+        for line in wrap(text, width=21, break_on_hyphens=False):
+            if (
+                len(lines) == 6
+                or (heading and len(lines) == 5)
+                or len("\n".join([*lines, line]).encode()) > 420
+            ):
+                pages.append(NoticePage("\n".join(lines), title, secondary))
+                lines = []
+                title = secondary = 0
+            if heading or strong:
+                title |= 1 << len(lines)
+            elif light:
+                secondary |= 1 << len(lines)
+            lines.append(line)
+    if lines:
+        pages.append(NoticePage("\n".join(lines), title, secondary))
+    if not 1 <= len(pages) <= 255:
+        raise ValueError("Expected 1-255 readable pages")
+    return pages
 
 
 def duration_seconds(value: object) -> int:
@@ -46,24 +103,71 @@ def inbox_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, 1, f"{DOMAIN}.notifications.{entry_id}", private=True, atomic_writes=True)
 
 
-@dataclass(slots=True)
+@dataclass
 class Notice:
     message: str
     duration_seconds: int
     require_ack: bool
     remaining_ms: int
     pending: bool = False
+    page: int = 0
+    page_start_ms: int = 0
+    allow_snooze: bool = True
+    automatic: bool = False
+    reading_speed_wpm: int = 180
+    touch_navigation: bool = True
+    show_indicator: bool = True
+
+    rich: bool = False
+
+    @cached_property
+    def pages(self) -> list[NoticePage]:
+        return notice_pages(self.message)
+
+    def advanced(self) -> bool:
+        return (
+            (self.rich and len(self.pages) > 1)
+            or len(self.message) > 150
+            or len(self.message.encode()) > 450
+            or "\n" in self.message
+            or not self.allow_snooze
+            or (self.rich and self.message.startswith(("# ", "*", "---")))
+        )
 
     def __post_init__(self) -> None:
-        message_text(self.message)
+        if not self.advanced():
+            self.message = message_text(self.message)
         duration_seconds(self.duration_seconds)
         if (
-            type(self.remaining_ms) is not int
+            type(self.page) is not int
+            or not 0 <= self.page < (len(self.pages) if self.advanced() else 1)
+            or type(self.page_start_ms) is not int
+            or not 0 <= self.page_start_ms <= self.duration_seconds * 1000
+            or type(self.reading_speed_wpm) is not int
+            or not 1 <= self.reading_speed_wpm <= 1000
+            or any(
+                type(v) is not bool
+                for v in (
+                    self.rich,
+                    self.allow_snooze,
+                    self.automatic,
+                    self.touch_navigation,
+                    self.show_indicator,
+                )
+            )
+            or (
+                self.advanced()
+                and len(self.pages) > 1
+                and not (self.automatic or self.touch_navigation)
+            )
+            or type(self.remaining_ms) is not int
             or not 1 <= self.remaining_ms <= self.duration_seconds * 1000
             or not isinstance(self.pending, bool)
             or not isinstance(self.require_ack, bool)
         ):
             raise ValueError("Invalid stored notification")
+        if not self.page_start_ms:
+            self.page_start_ms = self.remaining_ms
 
 
 class Inbox:
@@ -114,9 +218,33 @@ class Inbox:
         prefix = f"{self._id}|{len(self._items)}|"
         if item.pending:
             return prefix + "0|0|"
+        if item.advanced():
+            pages = item.pages
+            page = pages[item.page]
+            flags = (
+                int(item.require_ack)
+                + 2 * item.allow_snooze
+                + 4 * item.touch_navigation
+                + 8 * item.show_indicator
+            )
+            meta = f"p{flags}:{item.page + 1}:{len(pages)}:{page.emphasis}:{page.secondary}"
+            return f"{prefix}{item.remaining_ms}|{meta}|{page.text}"
         return f"{prefix}{item.remaining_ms}|{int(item.require_ack)}|{item.message}"
 
-    async def enqueue(self, message: str, duration: int, require_ack: bool) -> None:
+    async def enqueue(
+        self,
+        message: str,
+        duration_seconds: int,
+        require_ack: bool,
+        *,
+        pending: bool = False,
+        rich: bool | None = None,
+        allow_snooze: bool = True,
+        automatic: bool = False,
+        reading_speed_wpm: int = 180,
+        touch_navigation: bool = True,
+        show_indicator: bool = True,
+    ) -> None:
         async with self._lock:
             if self._stopped.is_set():
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
@@ -126,7 +254,20 @@ class Inbox:
                 (i for i, item in enumerate(self._items) if item.pending), len(self._items)
             )
             self._items.insert(
-                first_pending, Notice(message, duration, require_ack, duration * 1000)
+                first_pending,
+                Notice(
+                    message,
+                    duration_seconds,
+                    require_ack,
+                    duration_seconds * 1000,
+                    pending=pending,
+                    rich=message.startswith(("# ", "*", "---")) if rich is None else rich,
+                    allow_snooze=allow_snooze,
+                    automatic=automatic,
+                    reading_speed_wpm=reading_speed_wpm,
+                    touch_navigation=touch_navigation,
+                    show_indicator=show_indicator,
+                ),
             )
             if first_pending == 0:
                 self._next_id()
@@ -208,7 +349,7 @@ class Inbox:
                     command = self._command()
                     continue
                 item = self._items[0]
-                if status in ("showing", "blocked", "ready") and remaining:
+                if status in ("showing", "blocked", "ready", "prev", "next") and remaining:
                     item.remaining_ms = min(item.remaining_ms, remaining)
                     self._unsaved = True
                 was_blocked = self._blocked
@@ -220,6 +361,22 @@ class Inbox:
                 if status == "ready":
                     command = self._command()
                     continue
+                if not item.pending and item.advanced() and status in ("showing", "prev", "next"):
+                    pages = item.pages
+                    if status == "showing" and item.automatic and item.page + 1 < len(pages):
+                        delay = pages[item.page].reading_ms(item.reading_speed_wpm)
+                        if item.page_start_ms - item.remaining_ms >= delay:
+                            status = "next"
+                    if status in ("prev", "next"):
+                        page = item.page + (1 if status == "next" else -1)
+                        if not 0 <= page < len(pages):
+                            raise PanelResponseError("invalid_notice_page")
+                        item.page = page
+                        item.page_start_ms = item.remaining_ms
+                        self._next_id()
+                        await self._save()
+                        command = self._command()
+                        continue
                 if status in ("showing", "badge"):
                     break
                 if status == "open" and item.pending:
@@ -229,6 +386,7 @@ class Inbox:
                     if status == "later" or (status == "expired" and item.require_ack):
                         item.pending = True
                         item.remaining_ms = item.duration_seconds * 1000
+                        item.page_start_ms = item.remaining_ms
                         self._items.append(item)
                 else:
                     raise PanelResponseError("notification_status_mismatch")

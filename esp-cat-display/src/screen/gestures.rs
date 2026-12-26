@@ -5,7 +5,57 @@ use crate::{
     state::Theme,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PageTurn {
+    WidgetBack,
+    WidgetNext,
+    SpeechBack,
+    SpeechNext,
+}
+
 impl ViewState {
+    pub fn page_turn(&self, contact: Contact) -> Option<PageTurn> {
+        let Contact::Down(raw_x, raw_y) = contact else {
+            return None;
+        };
+        if raw_x >= 320
+            || raw_y >= 480
+            || self.data.active
+            || !self.data.online
+            || self.frame.id.is_visitor()
+        {
+            return None;
+        }
+        let (x, y) = (usize::from(raw_y), usize::from(319 - raw_x));
+        let room = self.displayed_room();
+        if room.is_some_and(|r| !r.theme.custom())
+            && x < 216
+            && (94..187).contains(&y)
+            && self
+                .data
+                .idle
+                .is_some_and(|tile| tile.kind == b'Z' && tile.level & 128 != 0)
+        {
+            return Some(if x < 108 {
+                PageTurn::WidgetBack
+            } else {
+                PageTurn::WidgetNext
+            });
+        }
+        if !self.data.speech.is_some_and(|s| s.touch) || room.is_some_and(|r| r.warning != 0) {
+            return None;
+        }
+        let (dx, dy, w, h) = self.pet_hit(x, y)?;
+        if dy * 224 >= 48 * h {
+            return None;
+        }
+        Some(if dx < w / 2 {
+            PageTurn::SpeechBack
+        } else {
+            PageTurn::SpeechNext
+        })
+    }
+
     fn window(&self, x: usize, y: usize) -> Option<Gesture> {
         let scene = self.displayed_room()?;
         let (left, top, right, bottom) = match scene.theme {
@@ -25,7 +75,7 @@ impl ViewState {
         })
     }
 
-    fn target(&self, engine: &Engine, now: u64, x: usize, y: usize) -> Option<Gesture> {
+    fn pet_hit(&self, x: usize, y: usize) -> Option<(usize, usize, usize, usize)> {
         for (i, slot) in self.widgets.slots.iter().enumerate() {
             if !slot.enabled || slot.kind != WidgetKind::Pet {
                 continue;
@@ -44,8 +94,15 @@ impl ViewState {
             if !(left..left + w).contains(&x) || !(top..top + h).contains(&y) {
                 continue;
             }
-            let u = (x - left) * 48 / w;
-            let v = (y - top) * 45 / h;
+            return Some((x - left, y - top, w, h));
+        }
+        None
+    }
+
+    fn target(&self, engine: &Engine, now: u64, x: usize, y: usize) -> Option<Gesture> {
+        if let Some((dx, dy, w, h)) = self.pet_hit(x, y) {
+            let u = dx * 48 / w;
+            let v = dy * 45 / h;
             if (34..=46).contains(&u) && (13..=40).contains(&v) {
                 return Some(Gesture::Tail);
             }

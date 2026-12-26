@@ -117,9 +117,13 @@ fn bulletin_replaces_slide_and_restores_room() {
     let mut pet = LivePet::EMPTY;
     let mut pixels = vec![0; FRAME_BYTES];
     let mut baseline = Vec::new();
-    for (i, wire) in ["E0,42,123,", "X1,Bahn@Faehrt,_wieder,", "E0,42,123,"]
-        .iter()
-        .enumerate()
+    for (i, wire) in [
+        "E0,42,123,",
+        "Y1,4261686e0a46c3a46872742077696564657220f09f98ba,",
+        "E0,42,123,",
+    ]
+    .iter()
+    .enumerate()
     {
         v.data.idle = Some(state::Idle::parse(wire).unwrap().0);
         let mut dirty = DirtyColumns::all();

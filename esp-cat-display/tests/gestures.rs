@@ -4,7 +4,7 @@ use esp_cat::{
         Engine, Gesture, Id,
         art::{Dish, Eyes, Prop},
     },
-    screen::{DirtyColumns, Gestures, LivePet, ViewState},
+    screen::{DirtyColumns, Gestures, LivePet, PageTurn, ViewState},
     state::{self, Data, Room, Theme, Weather},
 };
 
@@ -240,4 +240,34 @@ fn interruption_cancels_the_press_instead_of_deferring_it() {
     assert_eq!(g.sample(down(330, 147), &d, &engine, 900), None);
     g.cancel();
     assert_eq!(g.sample(Contact::Up, &d, &engine, 970), None);
+}
+
+#[test]
+fn page_navigation_follows_visible_regions_and_only_fires_on_press() {
+    let path = "POST /21/off/42/151923122026/below_horizon/34/7/disabled/-/69/n/@1S,Z80000002004869,$24869./1798095000 HTTP/1.1\r\nX-Panel-Key: k\r\n";
+    let data = state::parse(path, "k").unwrap().0;
+    let mut view = ViewState::dashboard(data, true, Id::Work.rest());
+    assert_eq!(view.page_turn(down(107, 94)), Some(PageTurn::WidgetBack));
+    assert_eq!(view.page_turn(down(108, 186)), Some(PageTurn::WidgetNext));
+    assert_eq!(view.page_turn(down(108, 187)), None);
+    assert_eq!(view.page_turn(down(260, 105)), Some(PageTurn::SpeechBack));
+    assert_eq!(view.page_turn(down(390, 105)), Some(PageTurn::SpeechNext));
+    assert_eq!(view.page_turn(down(390, 155)), None);
+    assert_eq!(view.page_turn(Contact::Move(210, 390)), None);
+    assert_eq!(view.page_turn(Contact::Up), None);
+    for id in [Id::Visitor, Id::Doorbell] {
+        view.frame = id.rest();
+        assert_eq!(view.page_turn(down(110, 100)), None);
+        assert_eq!(view.page_turn(down(390, 105)), None);
+    }
+    view.frame = Id::Work.rest();
+    view.data.active = true;
+    assert_eq!(view.page_turn(down(110, 100)), None);
+    assert_eq!(view.page_turn(down(390, 105)), None);
+    view.data.active = false;
+    view.data.room = None;
+    assert_eq!(view.page_turn(down(110, 100)), None);
+    assert_eq!(view.page_turn(down(160, 65)), Some(PageTurn::SpeechNext));
+    view.data.speech.as_mut().unwrap().touch = false;
+    assert_eq!(view.page_turn(down(160, 65)), None);
 }

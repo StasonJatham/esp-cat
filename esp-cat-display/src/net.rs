@@ -36,6 +36,7 @@ pub(crate) struct V2Ack {
 
 pub(crate) static V2_REQUESTS: Signal<CriticalSectionRawMutex, V2Request> = Signal::new();
 static V2_ACK: Signal<CriticalSectionRawMutex, V2Ack> = Signal::new();
+pub(crate) static PAGE_TURNS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 pub(crate) static TAPS: AtomicU32 = AtomicU32::new(0);
 pub(crate) static MEALS: AtomicU32 = AtomicU32::new(0);
 pub(crate) static NAPS: AtomicU32 = AtomicU32::new(0);
@@ -480,6 +481,17 @@ pub(crate) async fn receive(stack: embassy_net::Stack<'static>, mut device: Opti
                 Some(Request::State(mut data, keep_rates)) => {
                     let mut response = Buf::<768>::new();
                     let _ = response.write_str("HTTP/1.1 204 No Content\r\nConnection: close\r\n");
+                    if data.speech.is_some_and(|s| s.touch)
+                        || data
+                            .idle
+                            .is_some_and(|tile| tile.kind == b'Z' && tile.level & 128 != 0)
+                    {
+                        let _ = response.write_str("X-Paul-Pages: ");
+                        for counter in &PAGE_TURNS {
+                            let _ = write!(response, "{:08x}", counter.load(Relaxed));
+                        }
+                        let _ = response.write_str("\r\n");
+                    }
                     let mut sent = None;
                     if data.needs.is_some() {
                         let _ = write!(

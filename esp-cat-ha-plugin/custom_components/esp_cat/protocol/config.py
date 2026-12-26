@@ -36,6 +36,9 @@ def normalize_config(*mappings: Mapping[str, object] | object) -> dict[str, Any]
         merged["room_theme"] = DEFAULTS["room_theme"]
     if merged["idle_widget"] not in IDLE_WIDGETS:
         merged["idle_widget"] = "default"
+    merged["reading_speed_wpm"] = _cfg_int(
+        merged["reading_speed_wpm"], DEFAULTS["reading_speed_wpm"], 60, 600
+    )
     duration = parse_int(merged["slide_seconds"])
     merged["slide_seconds"] = duration if duration is not None and 5 <= duration <= 3600 else 60
     host = merged.get("host")
@@ -234,6 +237,9 @@ def validate_entities_settings(config: Mapping[str, object]) -> dict[str, str]:
     duration = parse_int(config.get("bonus_seconds", DEFAULTS["bonus_seconds"]))
     if duration is None or not 1 <= duration <= 900:
         errors["bonus_seconds"] = "invalid_bonus_seconds"
+    speed = parse_int(config.get("reading_speed_wpm", DEFAULTS["reading_speed_wpm"]))
+    if speed is None or not 60 <= speed <= 600:
+        errors["reading_speed_wpm"] = "invalid_reading_speed_wpm"
     window = parse_int(config.get("coffee_window_minutes"))
     if window is None or not 1 <= window <= 1440:
         errors["coffee_window_minutes"] = "invalid_window"

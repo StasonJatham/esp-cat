@@ -112,15 +112,33 @@ fn main() -> Result<(), String> {
         if scene == "notice" {
             panel.data.room = None;
         }
-        inbox
-            .command(&format!("1|1|60000|1|{text}"), 0)
-            .ok_or("Invalid notification")?;
+        let command = std::env::var("ESP_CAT_PREVIEW_NOTICE")
+            .unwrap_or_else(|_| format!("1|1|60000|1|{text}"));
+        inbox.command(&command, 0).ok_or("Invalid notification")?;
     }
     let overlay = inbox.update(0, scene == "badge");
     let mut img = vec![0u8; 960 * 320 * 3];
     for day in [false, true] {
         panel.day = day;
         let mut pet = screen::LivePet::EMPTY;
+        if let Ok(payload) = std::env::var("ESP_CAT_PREVIEW_STATE") {
+            let state = esp_cat::animation::parse_pipe_state(&payload)
+                .map_err(|_| "Invalid preview state")?;
+            let context = panel.data.context();
+            let mut engine = esp_cat::pet::Engine::new(context, 0);
+            if engine.react_v2(state, 0) != esp_cat::animation::V2Outcome::Accepted {
+                return Err("Rejected preview state".into());
+            }
+            engine.advance(context, 400, 42);
+            panel.frame = engine.frame;
+            pet.prepare(
+                &panel,
+                engine.v2_composition(400).as_ref(),
+                &mut screen::DirtyColumns::all(),
+            );
+        } else if panel.data.speech.is_some() {
+            pet.prepare(&panel, None, &mut screen::DirtyColumns::all());
+        }
         if let Ok(ms) = std::env::var("ESP_CAT_VACUUM_MS") {
             panel.data.signals |= esp_cat::pet::Context::VACUUM;
             pet.prepare_at(

@@ -85,8 +85,15 @@ def register_panel_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="not_loaded"
                 )
+            if "bubble_hex_v1" not in entry.runtime_data.capabilities.get("features", ()) and any(
+                not (" " <= c <= "~" or c in "äöüÄÖÜß°€") for c in call.data["message"]
+            ):
+                raise ServiceValidationError("Update the panel for extended symbols")
             await entry.runtime_data.inbox.enqueue(
-                call.data["message"], call.data["duration_seconds"], call.data["require_ack"]
+                call.data["message"],
+                call.data["duration_seconds"],
+                call.data["require_ack"],
+                rich=False,
             )
 
         hass.services.async_register(

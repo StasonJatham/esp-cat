@@ -1,5 +1,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Data {
+    pub speech: Option<super::Speech>,
     pub idle: Option<Idle>,
     pub room: Option<Room>,
     pub accessories: [u8; 3],
@@ -31,6 +32,7 @@ pub const MISSING: [u8; 6] = *b" --,- ";
 
 impl Data {
     pub const OFF: Self = Self {
+        speech: None,
         idle: None,
         room: None,
         accessories: [0; 3],
@@ -419,6 +421,68 @@ pub struct Idle {
     pub detail: [u8; 22],
 }
 impl Idle {
+    fn extended(input: &str) -> Option<(Self, &str)> {
+        let (hex, rest) = input.split_once(',')?;
+        let (bytes, n) = crate::notice::decode_hex::<121>(hex)?;
+        let [level, styles, page, pages, graph, tail @ ..] = &bytes[..n] else {
+            return None;
+        };
+        if level & 3 == 3
+            || (level >> 2) & 3 == 3
+            || *styles >= 64
+            || page >= pages
+            || !matches!(*graph, 0..=101 | 255)
+        {
+            return None;
+        }
+        let mut cells = [0u8; 33];
+        cells[..4].copy_from_slice(&[*styles, *page, *pages, *graph]);
+        let (capacity, body) = if *graph == 255 {
+            let (&len, tail) = tail.split_first()?;
+            if !(2..=12).contains(&len) {
+                return None;
+            }
+            let (bins, body) = tail.split_at_checked(usize::from(len))?;
+            if bins.iter().any(|&v| v > 26) {
+                return None;
+            }
+            cells[20] = len;
+            cells[21..21 + bins.len()].copy_from_slice(bins);
+            (20, body)
+        } else {
+            (33, tail)
+        };
+        let mut width = 0;
+        let mut lines = 1;
+        for (i, c) in core::str::from_utf8(body).ok()?.chars().enumerate() {
+            *cells[4..capacity].get_mut(i)? = if c == '\n' {
+                if width == 0 || lines == 3 || *graph == 255 || (*graph > 0 && lines == 2) {
+                    return None;
+                }
+                lines += 1;
+                width = 0;
+                10
+            } else {
+                width += 1;
+                if width > 16 {
+                    return None;
+                }
+                crate::notice::glyph_id(c)?
+            };
+        }
+        if width == 0 {
+            return None;
+        }
+        Some((
+            Self {
+                kind: b'Z',
+                level: *level,
+                main: cells[..11].try_into().ok()?,
+                detail: cells[11..].try_into().ok()?,
+            },
+            rest,
+        ))
+    }
     pub fn parse(input: &str) -> Option<(Self, &str)> {
         fn field<const N: usize>(s: &str, bulletin: bool) -> Option<[u8; N]> {
             if s.is_empty()
@@ -434,6 +498,49 @@ impl Idle {
             let mut dst = [0; N];
             dst[..s.len()].copy_from_slice(s.as_bytes());
             Some(dst)
+        }
+        if let Some(raw) = input.strip_prefix('Z') {
+            return Self::extended(raw);
+        }
+        if let Some(raw) = input.strip_prefix('Y') {
+            let (flags, rest) = raw.split_once(',')?;
+            let [level @ b'0'..=b'7'] = *flags.as_bytes() else {
+                return None;
+            };
+            let (hex, rest) = rest.split_once(',')?;
+            let (bytes, len) = crate::notice::decode_hex::<132>(hex)?;
+            let value = core::str::from_utf8(&bytes[..len]).ok()?;
+            let mut cells = [0; 33];
+            let mut width = 0;
+            let mut lines = 1;
+            for (i, c) in value.chars().enumerate() {
+                *cells.get_mut(i)? = if c == '\n' {
+                    if width == 0 || lines == 3 {
+                        return None;
+                    }
+                    lines += 1;
+                    width = 0;
+                    10
+                } else {
+                    width += 1;
+                    if width > 16 {
+                        return None;
+                    }
+                    crate::notice::glyph_id(c)?
+                };
+            }
+            if width == 0 {
+                return None;
+            }
+            return Some((
+                Self {
+                    kind: b'Y',
+                    level: level - b'0',
+                    main: cells[..11].try_into().ok()?,
+                    detail: cells[11..].try_into().ok()?,
+                },
+                rest,
+            ));
         }
         let (key, rest) = input.split_once(',')?;
         let [

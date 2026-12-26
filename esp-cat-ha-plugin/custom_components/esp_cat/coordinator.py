@@ -45,6 +45,7 @@ from .director import DirectorCache
 from .inbox import Inbox
 from .personality import METRIC_NAMES, PersonalityState
 from .pet_context import pet_facts
+from .presentation_playback import Playback
 from .protocol import (
     COFFEE_KIND_COFFEE,
     LAST_SESSION_MAX_AGE,
@@ -104,6 +105,7 @@ class ESPCatCoordinator:
         entity_ids.discard("")
         self._entity_ids = sorted(entity_ids)
         self.timers = PanelTimers()
+        self.playback = Playback(self)
         self.client = PanelClient(
             async_get_clientsession(hass),
             self.config["host"],
@@ -442,6 +444,7 @@ class ESPCatCoordinator:
         if self.config.get("meeting_entity") == entity_id:
             if self.meeting_active():
                 self.story_epoch += 1
+                self.playback.stop()
                 self._rule_queue.clear()
             self._notify_listeners()
             if not sensor_meeting(self.config):
@@ -754,14 +757,6 @@ class ESPCatCoordinator:
             self, reaction, flat=flat, preview=preview, social=social
         )
 
-    async def async_send_reaction(
-        self,
-        reaction: Mapping[str, object] | None = None,
-        *,
-        flat: Mapping[str, object] | None = None,
-    ) -> dict[str, Any]:
-        return await self.async_dispatch_reaction(reaction, flat=flat)
-
     async def async_fetch_logs(self, level: str) -> str:
         return await self.client.async_fetch_logs(level)
 
@@ -773,6 +768,7 @@ class ESPCatCoordinator:
             return
         self._stopped = True
         self._clear_active_reaction()
+        self.playback.stop()
         self._slide_timer.cancel()
         self._push_requested = False
         self._rule_queue.clear()

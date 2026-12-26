@@ -285,12 +285,18 @@ def build_system_prompt(
         f"Allowed actions: {', '.join(caps.get('actions') or ACTIONS)}.",
         f"No reaction result: {'no_reaction' if caps.get('no_reaction', True) else 'unavailable'}.",
     ]
+    if state_wire and "bubble_hex_v1" in caps.get("features", ()):
+        lines.append(
+            "Natural German characters and common punctuation supported. Plain text is enough. "
+            "Never generate Jinja or executable templates. Use at most 24 UTF-8 bytes in "
+            "bubble.text and 16 bytes each in value and secondary."
+        )
     if state_wire and "text_widget_v1" in caps.get("features", ()):
         lines.append(
             "For news or a temporary dashboard, add a top-level widget string to a single "
             "action. It replaces the left tile independently of speech. Up to 3 lines, "
             "16 characters each, 33 total including breaks. Use # heading or **bold** "
-            "on separate lines. Only letters, spaces and .,:!+%/- and exact supplied numbers. "
+            "on separate lines. Use only exact supplied numbers. "
             "Example: "
             + json.dumps({"action": "look", "widget": "# Bahn\nFaehrt wieder"})
             + ". Avoid duplicating the same information in speech."

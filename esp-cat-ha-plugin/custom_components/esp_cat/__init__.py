@@ -88,6 +88,7 @@ from .inbox import inbox_store
 from .ota import attempt_store
 from .panel_services import panel_error, register_panel_services, resolve_entry
 from .personality import METRIC_NAMES
+from .presentation_service import PresentationView, register_present
 from .protocol import migrate_entry, normalize_config
 from .reaction import LOOK_KEYS, ReactionValidationError
 from .story import requested_steps
@@ -110,6 +111,7 @@ REACTION_FLAT_FIELDS: tuple[str, ...] = (
 async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
     if "http" in hass.config.components:
         hass.http.register_view(VisitorView(hass))
+        hass.http.register_view(PresentationView(hass))
     _async_register_services(hass)
     return True
 
@@ -127,6 +129,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 def _async_register_services(hass: HomeAssistant) -> None:
     register_panel_services(hass)
+    register_present(hass)
     if not hass.services.has_service(DOMAIN, SERVICE_REACT):
         optional_token = vol.Any(cv.string, None)
         react_schema = vol.Schema(
@@ -171,7 +174,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     "Text widgets require City or Mountains with text_widget_v1"
                 )
             try:
-                segment = widget_segment(text)
+                segment = widget_segment(
+                    text, "bubble_hex_v1" in coordinator.capabilities.get("features", ())
+                )
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
             if not preview and coordinator.meeting_active():
@@ -416,8 +421,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN, translation_key="invalid_step_count"
                 )
+            rich_text = "bubble_hex_v1" in caps.get("features", ())
             fingerprint = context_fingerprint(
-                context, f"{provider_key}|wire:{state_wire}|widget:{widget_enabled}"
+                context, f"{provider_key}|wire:{state_wire}|widget:{widget_enabled}|utf:{rich_text}"
             )
             cache_enabled = not preview and ATTR_API_KEY not in call.data
             cache_status: str = "miss"

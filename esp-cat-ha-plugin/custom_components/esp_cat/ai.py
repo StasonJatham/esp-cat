@@ -237,7 +237,9 @@ class AiClient:
                     _bind_stock(raw, context)
                 bubble = raw.get("bubble")
                 if isinstance(bubble, dict) and isinstance(bubble.get("text"), str):
-                    bubble["text"] = speech_text(bubble["text"])
+                    bubble["text"] = speech_text(
+                        bubble["text"], "bubble_hex_v1" in caps.get("features", ())
+                    )
                 widget = raw.get("widget")
                 payload = raw
                 if "widget" in raw:
@@ -250,7 +252,7 @@ class AiClient:
                     ):
                         raise DirectorError("invalid_widget", "Remove widget")
                     try:
-                        verify_widget(widget, context)
+                        verify_widget(widget, context, "bubble_hex_v1" in caps.get("features", ()))
                     except ValueError as err:
                         raise DirectorError("invalid_widget", str(err)) from err
                     payload = {k: v for k, v in raw.items() if k != "widget"}

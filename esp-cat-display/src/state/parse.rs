@@ -234,6 +234,16 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
         }
         rem[0] = rest;
     }
+    let mut speech = None;
+    if prefix != 0
+        && let Some(input) = rem[0].strip_prefix('$')
+    {
+        let (info, rest) = super::Speech::parse(input)?;
+        rem[0] = rest;
+        if !active {
+            speech = Some(info);
+        }
+    }
     let internet_down = prefix != 0 && rem[0].starts_with('!');
     if internet_down {
         rem[0] = &rem[0][1..];
@@ -257,6 +267,7 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
     Some((
         Data {
             online: true,
+            speech,
             idle,
             room,
             internet_down,

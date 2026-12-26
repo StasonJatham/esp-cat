@@ -473,16 +473,6 @@ async fn main(spawner: Spawner) -> ! {
                     if last_tap.elapsed().as_millis() < 150 {
                         continue;
                     }
-                    if !showing && state::theme_tap(x, y) {
-                        gestures.cancel();
-                        last_tap = Instant::now();
-                        invert = !invert;
-                        info!("theme invert={}", invert);
-                        show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
-                        #[cfg(feature = "debug-api")]
-                        debug_show(Instant::now().as_millis(), &view, &engine, event_start);
-                        continue;
-                    }
                 }
                 let now = Instant::now().as_millis();
                 if lcd.progress.is_some()
@@ -493,6 +483,29 @@ async fn main(spawner: Spawner) -> ! {
                 {
                     gestures.cancel();
                     continue;
+                }
+                if let Contact::Down(x, y) = input {
+                    if (view.speech.is_some() || view.idle.is_some_and(|v| v.kind == b'Z'))
+                        && let Some(turn) =
+                            esp_cat::screen::ViewState::dashboard(view, view.day, engine.frame)
+                                .page_turn(input)
+                    {
+                        net::PAGE_TURNS[turn as usize]
+                            .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                        gestures.cancel();
+                        last_tap = Instant::now();
+                        continue;
+                    }
+                    if state::theme_tap(x, y) {
+                        gestures.cancel();
+                        last_tap = Instant::now();
+                        invert = !invert;
+                        info!("theme invert={}", invert);
+                        show_view(&mut lcd, &mut dirty, &view, invert, &mut engine).await;
+                        #[cfg(feature = "debug-api")]
+                        debug_show(Instant::now().as_millis(), &view, &engine, event_start);
+                        continue;
+                    }
                 }
                 if let Some(response) = gestures.sample(input, &view, &engine, now)
                     && engine.respond(view.context(), now, response)

@@ -380,7 +380,7 @@ pub mod activity;
 mod bulletin;
 mod composed;
 mod gestures;
-pub use gestures::Gestures;
+pub use gestures::{Gestures, PageTurn};
 mod encounter;
 mod idle;
 mod pollen;

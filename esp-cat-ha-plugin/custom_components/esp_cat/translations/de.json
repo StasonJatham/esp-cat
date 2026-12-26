@@ -287,11 +287,13 @@
             "description": "Änderungen werden unabhängig vom Intervall sofort übertragen.",
             "data": {
               "firmware_auto_update": "Firmware automatisch installieren",
+              "reading_speed_wpm": "Lesegeschwindigkeit",
               "bonus_seconds": "Mindestdauer für Zufallsanimationen",
               "push_interval": "Sendeintervall"
             },
             "data_description": {
               "firmware_auto_update": "Signierte lokale Updates außerhalb von Meetings installieren. Das Display startet dabei neu. Standardmäßig aus.",
+              "reading_speed_wpm": "60 bis 600 Wörter pro Minute für mehrseitige Texte. Standard 180. Kleinere Werte lassen Seiten länger stehen.",
               "bonus_seconds": "Sekunden pro Wetter-, Feiertags- oder anderer Zufallsanimation (1–900, Standard 60). Meetings und Warnungen haben Vorrang.",
               "push_interval": "Intervall in Sekunden (2–300). Damit das Display online bleibt, sendet Home Assistant spätestens alle 20 Sekunden ein Lebenszeichen."
             }
@@ -544,6 +546,7 @@
       "idle_source_required": "Bitte die Sensoren für den gewählten Infobereich zuordnen. Für 3D-Druck sind Fortschritt, Endzeit und im Wechsel auch der Druckstatus erforderlich.",
       "invalid_entity": "Gib eine gültige Home-Assistant-Entitäts-ID wie sensor.raumtemperatur ein oder lasse das Feld leer.",
       "invalid_trigger": "Gib mindestens einen Kaffee-Auslösezustand ein.",
+      "invalid_reading_speed_wpm": "Wähle 60 bis 600 Wörter pro Minute.",
       "invalid_bonus_seconds": "Wähle 1 bis 900 Sekunden.",
       "invalid_window": "Gib ein Kaffee-Zeitfenster zwischen 1 und 1440 Minuten ein.",
       "invalid_door_delay": "Gib eine Tür-Verzögerung zwischen 0 und 1440 Minuten ein.",

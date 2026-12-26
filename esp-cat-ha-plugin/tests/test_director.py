@@ -185,6 +185,19 @@ class CapabilitiesV2Tests(unittest.TestCase):
             capabilities.normalize_capabilities({"schema_version": 2, "animations": ["idle"]}),
         )
 
+    def test_unicode_bubble_wire(self) -> None:
+        caps = capabilities.fallback_capabilities()
+        caps["features"] = ["bubble_hex_v1"]
+        state = {
+            "action": "dance",
+            "bubble": {"text": "Grüße, Paul! ❤️", "value": "18:30", "secondary": ";|"},
+        }
+        wire = capabilities.compile_state_payload(state, caps)
+        self.assertEqual(
+            wire.split("|")[9],
+            "bubblehex:thought,pixel,-,4772c3bcc39f652c205061756c2120e29da4,31383a3330,3b7c",
+        )
+
     def test_rich_runtime_compile_contract(self) -> None:
         caps = capabilities.fallback_capabilities()
         rich: dict[str, Any] = {

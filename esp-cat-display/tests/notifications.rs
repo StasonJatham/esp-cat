@@ -58,7 +58,7 @@ fn interrupted_delivery_and_malformed_commands_never_reveal_text() {
         "8|1|2|2|h",
         "8|1|2|1| ",
         "8|1|2|1|x\ny",
-        "8|1|2|1|😸",
+        "8|1|2|1|🛸",
     ] {
         assert!(panel.command(invalid, 5).is_none());
     }
@@ -153,4 +153,44 @@ fn badge_accepts_touch_without_suspending_background_animation() {
     panel.update(5100, false);
     assert!(panel.watching_touch());
     assert!(!panel.showing());
+}
+
+#[test]
+fn page_navigation_is_bounded_and_defers_to_meeting() {
+    let mut panel = Presentation::new();
+    for invalid in [
+        "p16:1:2:0:0|bad",
+        "p15:0:2:0:0|bad",
+        "p15:3:2:0:0|bad",
+        "p15:1:2:1:1|bad",
+        "p15:1:2:2:0|bad",
+        "p15:1:2:0:0|1234567890123456789012",
+        "p15:1:2:0:0|a\nb\nc\nd\ne\nf\ng",
+    ] {
+        assert!(panel.command(&format!("1|1|30000|{invalid}"), 0).is_none());
+    }
+    let first = "1|1|30000|p15:1:3:1:2|Paul 📰\n😸 🚀 |;:€";
+    panel.command(first, 0).unwrap();
+    let msg = panel.update(0, false).message.unwrap();
+    assert_eq!(
+        (msg.page, msg.total, msg.rows, msg.emphasis, msg.secondary),
+        (1, 3, 2, 1, 2)
+    );
+    assert!(panel.tap(139, 215));
+    assert_eq!(panel.command("?", 1000).unwrap().status, "showing");
+    assert!(panel.tap(139, 418));
+    assert_eq!(panel.command("?", 2000).unwrap().status, "next");
+    assert_eq!(panel.command(first, 2001).unwrap().status, "next");
+    panel.command("2|1|28000|p15:2:3:0:0|Second", 2002).unwrap();
+    assert!(panel.tap(139, 215));
+    assert_eq!(panel.command("?", 2003).unwrap().status, "prev");
+    assert!(panel.update(2004, true).message.is_none());
+    assert_eq!(panel.command("?", 2005).unwrap().status, "blocked");
+    panel.update(2200, false);
+    panel.command("2|1|27000|p1:2:3:0:0|Second", 2200).unwrap();
+    assert!(panel.tap(139, 418));
+    assert!(panel.tap(92, 225));
+    assert_eq!(panel.command("?", 2210).unwrap().status, "showing");
+    assert!(panel.tap(92, 380));
+    assert_eq!(panel.command("?", 2220).unwrap().status, "read");
 }

@@ -107,3 +107,27 @@ def test_vacuum_requires_active_cleaning_and_capability(value: str) -> None:
     legacy = build_panel_url(cfg, snapshot, now, PanelTimers())
     current = build_panel_url(cfg, snapshot, now, PanelTimers(), vacuum=True)
     assert current == (legacy.replace("//", "/v/") if value == "cleaning" else legacy)
+
+
+@pytest.mark.real_panel_api
+async def test_page_counts_are_scoped_to_navigation_and_do_not_replay() -> None:
+    client = PanelClient(_FakeRequestSession(204, ""), "panel", 8080, "test")
+    for raw, expected in [
+        ("00000001000000010000000200000003", (0, 0)),
+        ("00000001000000030000000300000003", (2, -1)),
+        ("00000001000000030000000300000003", (0, 0)),
+        ("0" * 32, (0, 0)),
+        ("00000001000000000000000000000001", (-1, 1)),
+        ("f" * 32, (0, 0)),
+        ("broken", (0, 0)),
+        ("00000011000000000000000000000005", (0, 0)),
+        (None, (0, 0)),
+        ("00000021000000000000000000000006", (0, 0)),
+    ]:
+        headers = {"X-Paul-Events": "0" * 24}
+        if raw is not None:
+            headers["X-Paul-Pages"] = raw
+        with patch.object(_FakeRequestResponse, "headers", headers, create=True):
+            await client.async_push("/21/off")
+        assert client.take_page_events() == expected
+        assert client.take_page_events() == (0, 0)

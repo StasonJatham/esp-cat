@@ -284,6 +284,7 @@ def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
         ("weather", CONF_COLD_THRESHOLD, -50, 50, "°C", 0.1),
         ("weather", CONF_HOT_THRESHOLD, -50, 80, "°C", 0.1),
         ("coffee", CONF_COFFEE_WINDOW_MINUTES, 1, 1440, "min", 1),
+        ("advanced", "reading_speed_wpm", 60, 600, "WPM", 1),
         ("advanced", CONF_BONUS_SECONDS, *PANEL_TIMINGS[CONF_BONUS_SECONDS], 1),
         ("advanced", CONF_PUSH_INTERVAL, *PANEL_TIMINGS[CONF_PUSH_INTERVAL], 1),
     ):
@@ -528,6 +529,7 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
     ):
         cleaned[field] = str(user_input.get(field) or DEFAULTS[field]).strip() or DEFAULTS[field]
     for field in (
+        "reading_speed_wpm",
         CONF_BONUS_SECONDS,
         CONF_COFFEE_WINDOW_MINUTES,
         CONF_DOOR_DELAY_MINUTES,

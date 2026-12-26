@@ -38,6 +38,8 @@ class PanelTimers:
         coffee_made_at: float = 0.0,
         coffee_kind: str = COFFEE_KIND_COFFEE,
     ) -> None:
+        self.speech = ""
+        self.vacuum = False
         self.bulletin = ""
         self.bulletin_until = 0.0
         self.slide_index = 0

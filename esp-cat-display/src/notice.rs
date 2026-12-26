@@ -1,3 +1,44 @@
+pub(crate) fn glyph_id(c: char) -> Option<u8> {
+    Some(match c {
+        ' '..='~' | 'ä' | 'ö' | 'ü' | 'Ä' | 'Ö' | 'Ü' | 'ß' | '°' => c as u8,
+        '€' => 128,
+        '❤' | '♥' | '💛' | '🧡' | '💚' | '💙' | '💜' => 129,
+        '😊' | '🙂' | '😃' | '😀' | '😄' => 130,
+        '😢' | '🙁' | '😔' => 131,
+        '😺' | '🐈' | '🐱' | '😸' => 132,
+        '🚀' => 144,
+        '📰' => 145,
+        '☀' => 133,
+        '☕' => 134,
+        '⚡' => 135,
+        '🔔' => 136,
+        '✅' | '✓' => 137,
+        '⚠' => 138,
+        '→' => 139,
+        '←' => 140,
+        '↑' => 141,
+        '↓' => 142,
+        '★' | '⭐' => 143,
+        '–' | '—' => b'-',
+        '„' | '“' | '”' => b'"',
+        '’' => 39,
+        _ => return None,
+    })
+}
+
+pub(crate) fn decode_hex<const N: usize>(s: &str) -> Option<([u8; N], usize)> {
+    if !s.len().is_multiple_of(2) || s.len() > N * 2 {
+        return None;
+    }
+    let mut bytes = [0; N];
+    for (i, pair) in s.as_bytes().chunks_exact(2).enumerate() {
+        let hi = char::from(pair[0]).to_digit(16)?;
+        let lo = char::from(pair[1]).to_digit(16)?;
+        bytes[i] = (hi * 16 + lo) as u8;
+    }
+    Some((bytes, s.len() / 2))
+}
+
 pub const WIDTH: usize = 21;
 pub const ROWS: usize = 8;
 
@@ -6,6 +47,13 @@ pub struct Notice {
     pub lines: [[u8; WIDTH]; ROWS],
     pub rows: u8,
     pub require_ack: bool,
+    pub page: u8,
+    pub total: u8,
+    pub emphasis: u8,
+    pub secondary: u8,
+    pub snooze: bool,
+    pub navigate: bool,
+    pub indicator: bool,
     duration_ms: u32,
 }
 
@@ -20,31 +68,63 @@ impl Notice {
         if !(1..=86_400_000).contains(&millis) {
             return None;
         }
-        let require_ack = match parts.next()? {
-            "0" => false,
-            "1" => true,
+        let mode = parts.next()?;
+        let mut notice = Self {
+            lines: [[b' '; WIDTH]; ROWS],
+            rows: 0,
+            require_ack: mode == "1",
+            duration_ms: millis,
+            page: 0,
+            total: 0,
+            emphasis: 0,
+            secondary: 0,
+            snooze: true,
+            navigate: false,
+            indicator: false,
+        };
+        if let Some(fields) = mode.strip_prefix('p') {
+            let mut fields = fields.split(':');
+            let flags = fields.next()?.parse::<u8>().ok()?;
+            notice.page = fields.next()?.parse().ok()?;
+            notice.total = fields.next()?.parse().ok()?;
+            notice.emphasis = fields.next()?.parse().ok()?;
+            notice.secondary = fields.next()?.parse().ok()?;
+            if fields.next().is_some()
+                || flags > 15
+                || !(1..=notice.total).contains(&notice.page)
+                || notice.emphasis & notice.secondary != 0
+            {
+                return None;
+            }
+            notice.require_ack = flags & 1 != 0;
+            notice.snooze = flags & 2 != 0;
+            notice.navigate = flags & 4 != 0;
+            notice.indicator = flags & 8 != 0;
+            for (i, s) in parts.next()?.split('\n').enumerate() {
+                if i >= 6 || s.trim().is_empty() {
+                    return None;
+                }
+                for (j, c) in s.chars().enumerate() {
+                    *notice.lines[i].get_mut(j)? = glyph_id(c)?;
+                }
+                notice.rows += 1;
+            }
+            return ((notice.emphasis | notice.secondary) >> notice.rows == 0).then_some(notice);
+        }
+        match mode {
+            "0" | "1" => (),
             _ => return None,
         };
         let mut text = [0; 150];
         let mut len = 0;
         for c in parts.next()?.chars() {
-            *text.get_mut(len)? = match c {
-                ' '..='~' | 'ä' | 'ö' | 'ü' | 'Ä' | 'Ö' | 'Ü' | 'ß' | '°' => c as u8,
-                '€' => 128,
-                _ => return None,
-            };
+            *text.get_mut(len)? = glyph_id(c)?;
             len += 1;
         }
         let mut rest = text[..len].trim_ascii();
         if rest.is_empty() {
             return None;
         }
-        let mut notice = Self {
-            lines: [[b' '; WIDTH]; ROWS],
-            rows: 0,
-            require_ack,
-            duration_ms: millis,
-        };
         for (i, line) in notice.lines.iter_mut().enumerate() {
             let mut end = rest.len().min(WIDTH);
             if rest.len() > WIDTH
@@ -89,6 +169,8 @@ enum Phase {
     Badge,
     Open,
     Later,
+    Next,
+    Prev,
     Read,
     Expired,
 }
@@ -103,6 +185,8 @@ impl Phase {
             Self::Badge => "badge",
             Self::Open => "open",
             Self::Later => "later",
+            Self::Next => "next",
+            Self::Prev => "prev",
             Self::Read => "read",
             Self::Expired => "expired",
         }
@@ -185,7 +269,7 @@ impl Presentation {
     }
 
     pub fn wait_ms(&self, now: u64) -> u64 {
-        if self.phase == Phase::Showing {
+        if self.showing() {
             u64::from(self.remaining).saturating_sub(now.saturating_sub(self.since))
         } else {
             u64::MAX
@@ -193,7 +277,7 @@ impl Presentation {
     }
 
     fn tick(&mut self, now: u64) {
-        if self.phase == Phase::Showing {
+        if self.showing() {
             self.remaining = self.wait_ms(now) as u32;
             self.since = now;
             if self.remaining == 0 {
@@ -268,7 +352,7 @@ impl Presentation {
     pub fn update(&mut self, now: u64, blocked: bool) -> Overlay {
         self.tick(now);
         self.blocked = blocked;
-        if blocked && matches!(self.phase, Phase::Ready | Phase::Showing) {
+        if blocked && (self.phase == Phase::Ready || self.showing()) {
             self.hide(Phase::Blocked);
         } else if !blocked && self.phase == Phase::Blocked {
             self.phase = Phase::Ready;
@@ -289,11 +373,21 @@ impl Presentation {
             return false;
         }
         let (x, y) = (raw_y, 319 - raw_x);
-        if self.phase == Phase::Showing {
-            if (200..=255).contains(&y) && (313..=457).contains(&x) {
+        if let Some(msg) = self.view.message.as_ref() {
+            if self.phase != Phase::Showing {
+                return true;
+            }
+            if msg.navigate && (162..200).contains(&y) {
+                if msg.page > 1 && (185..270).contains(&x) {
+                    self.phase = Phase::Prev;
+                }
+                if msg.page < msg.total && (378..463).contains(&x) {
+                    self.phase = Phase::Next;
+                }
+            } else if (200..=255).contains(&y) && (313..=457).contains(&x) {
                 self.view.count -= 1;
                 self.hide(Phase::Read);
-            } else if (200..=255).contains(&y) && (190..=303).contains(&x) {
+            } else if msg.snooze && (200..=255).contains(&y) && (190..=303).contains(&x) {
                 self.hide(Phase::Later);
             }
             return (40..264).contains(&y);

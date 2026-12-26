@@ -328,6 +328,7 @@ class PackagingTests(unittest.TestCase):
             "idle_widget",
             "idle_slides",
             "slide_seconds",
+            "reading_speed_wpm",
             "print_status_entity",
             "window_entity",
             "print_progress_entity",
@@ -440,4 +441,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.29.1")
+        self.assertEqual(manifest["version"], "2.29.2")

@@ -174,6 +174,7 @@ DEFAULTS: dict[str, Any] = {
     "idle_widget": "default",
     "idle_slides": [],
     "slide_seconds": 60,
+    "reading_speed_wpm": 180,
     "cold_threshold": 19.0,
     "hot_threshold": 26.0,
     "stock_gain_threshold": 1.5,

@@ -244,3 +244,19 @@ fn explicit_latte_and_milk_drink_use_the_same_sip_sequence() {
         assert_eq!(engine.v2_composition(1500).unwrap().look_item(), "latte");
     }
 }
+
+#[test]
+fn utf8_fields_are_decoded_after_framing() {
+    let mut parts = pipe_parts();
+    parts[9] = "bubblehex:thought,pixel,-,4772c3bcc39f652c205061756c2120e29da4,31383a3330,3b7c";
+    let b = parse_pipe_state(&parts.join("|")).unwrap().bubble;
+    assert_eq!(b.text.as_str(), "Grüße, Paul! ❤");
+    assert_eq!(b.value.as_str(), "18:30");
+    assert_eq!(b.secondary.as_str(), ";|");
+    for bad in ["0", "zz", "c3", "0a", "00", "ff", "f09f9bb8"] {
+        let field = format!("bubblehex:thought,pixel,-,{bad},-,-");
+        let mut malformed = pipe_parts();
+        malformed[9] = &field;
+        assert!(parse_pipe_state(&malformed.join("|")).is_err());
+    }
+}

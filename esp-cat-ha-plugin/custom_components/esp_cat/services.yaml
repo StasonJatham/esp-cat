@@ -430,3 +430,34 @@ test_video:
       default: false
       selector:
         boolean:
+
+present:
+  name: Present with Paul
+  description: Show a version 3 document or direct Paul with AI. Choose one input.
+  fields:
+    entry_id:
+      name: Panel entry
+      selector:
+        text:
+    document:
+      name: Presentation document
+      selector:
+        object:
+    input:
+      name: AI input
+      selector:
+        text:
+          multiline: true
+    context:
+      name: Context
+      selector:
+        object:
+    entities:
+      name: Sensor sources
+      selector:
+        entity:
+          multiple: true
+    preview:
+      name: Validate without displaying
+      selector:
+        boolean:

@@ -1,7 +1,7 @@
 use super::*;
 use crate::notice::Overlay;
 
-fn letter(c: u8) -> [u8; 7] {
+pub(super) fn letter(c: u8) -> [u8; 7] {
     match c {
         b'a' => [0, 0, 14, 1, 15, 17, 15],
         b'b' => [16, 16, 30, 17, 17, 17, 30],
@@ -37,6 +37,23 @@ fn letter(c: u8) -> [u8; 7] {
         220 => [10, 0, 17, 17, 17, 17, 14],
         223 => [12, 18, 18, 20, 18, 17, 22],
         176 => [6, 9, 9, 6, 0, 0, 0],
+        129 => [0, 10, 31, 31, 14, 4, 0],
+        130 => [14, 17, 27, 17, 27, 17, 14],
+        131 => [14, 17, 27, 17, 21, 27, 14],
+        132 => [17, 27, 31, 21, 31, 14, 0],
+        133 => [4, 17, 14, 31, 14, 17, 4],
+        134 => [10, 4, 0, 31, 21, 14, 31],
+        135 => [2, 6, 12, 31, 6, 12, 8],
+        136 => [4, 14, 14, 14, 31, 0, 4],
+        137 => [0, 1, 1, 18, 10, 4, 0],
+        138 => [4, 10, 10, 21, 17, 21, 31],
+        139 => [0, 4, 2, 31, 2, 4, 0],
+        140 => [0, 4, 8, 31, 8, 4, 0],
+        141 => [4, 14, 21, 4, 4, 4, 0],
+        142 => [0, 4, 4, 4, 21, 14, 4],
+        143 => [4, 4, 31, 14, 14, 17, 0],
+        144 => [3, 7, 13, 30, 30, 4, 16],
+        145 => [31, 17, 29, 17, 29, 17, 31],
         128 => [7, 8, 30, 8, 30, 8, 7],
         b'"' => [10, 10, 10, 0, 0, 0, 0],
         b'#' => [10, 10, 31, 10, 31, 10, 10],
@@ -141,21 +158,59 @@ pub fn notice_column(
                 col[213..212 + step].fill(paper);
             }
         }
-        let y = 56 + (8 - usize::from(msg.rows)) * 9;
+        let paged = msg.total > 1;
+        let y = 56 + (if paged { 6 } else { 8 } - usize::from(msg.rows)) * 9;
+        let accent = if day {
+            rgb565(0x935100)
+        } else {
+            rgb565(0xffd683)
+        };
+        let secondary = if day {
+            rgb565(0x125681)
+        } else {
+            rgb565(0xbde2ff)
+        };
         for (row, line) in msg.lines[..usize::from(msg.rows)].iter().enumerate() {
-            text(col, x, (199, y + row * 18), line, ink);
-        }
-        block(
-            col,
-            x,
-            (195, 207, 301, 247),
-            if day {
-                rgb565(0xeeeef1)
+            let color = if msg.emphasis & (1 << row) != 0 {
+                accent
+            } else if msg.secondary & (1 << row) != 0 {
+                secondary
             } else {
-                rgb565(0x38393d)
-            },
-        );
-        text(col, x, (213, 220), b"Sp\xe4ter", ink);
+                ink
+            };
+            text(col, x, (199, y + row * 18), line, color);
+        }
+        if paged {
+            if msg.indicator {
+                use core::fmt::Write;
+                let mut label = crate::logbuf::Buf::<8>::new();
+                if write!(label, "{}/{}", msg.page, msg.total).is_ok() {
+                    let bytes = label.as_bytes();
+                    text(col, x, (324 - bytes.len() * 6, 174), bytes, secondary);
+                }
+            }
+            if msg.navigate && msg.page > 1 {
+                block(col, x, (195, 164, 258, 198), rgb565(0xffb451));
+                text(col, x, (221, 174), b"<", rgb565(0x301b10));
+            }
+            if msg.navigate && msg.page < msg.total {
+                block(col, x, (390, 164, 453, 198), rgb565(0xffb451));
+                text(col, x, (416, 174), b">", rgb565(0x301b10));
+            }
+        }
+        if msg.snooze {
+            block(
+                col,
+                x,
+                (195, 207, 301, 247),
+                if day {
+                    rgb565(0xeeeef1)
+                } else {
+                    rgb565(0x38393d)
+                },
+            );
+            text(col, x, (213, 220), b"Sp\xe4ter", ink);
+        }
         block(col, x, (313, 207, 453, 247), rgb565(0xffb451));
         let (left, label) = if msg.require_ack {
             (342, b"Gelesen".as_slice())
@@ -189,7 +244,10 @@ pub fn notice_column(
 
 #[test]
 fn all_message_characters_have_ink() {
-    for c in (b'!'..=b'~').chain([128, 176, 196, 214, 220, 223, 228, 246, 252]) {
+    for c in (b'!'..=b'~')
+        .chain(128..=145)
+        .chain([176, 196, 214, 220, 223, 228, 246, 252])
+    {
         assert_ne!(letter(c), [0; 7], "{c}");
     }
 }

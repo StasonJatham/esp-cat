@@ -201,17 +201,22 @@ def encode_normalized_state(normalized: Mapping[str, Any], caps: Mapping[str, ob
         for track in tracks
     ]
     tracks_segment = ";".join(track_segments) if track_segments else "-"
+    tag = "bubble"
     if bubble is None:
         bubble_segment = "-"
     else:
+        texts = [bubble[k] for k in ("text", "value", "secondary")]
+        if any(not s.isascii() or s == "-" or any(c in "|,;:" for c in s) for s in texts):
+            if "bubble_hex_v1" not in token_list(caps.get("features")):
+                raise AnimationValidationError({"bubble": "requires_bubble_hex_v1"})
+            texts = [s.encode().hex() for s in texts]
+            tag = "bubblehex"
         bubble_segment = ",".join(
             [
                 bubble["type"],
                 bubble["style"],
                 bubble["icon"] or "-",
-                bubble["text"] or "-",
-                bubble["value"] or "-",
-                bubble["secondary"] or "-",
+                *(s or "-" for s in texts),
             ]
         )
     effect_segments = [
@@ -237,7 +242,7 @@ def encode_normalized_state(normalized: Mapping[str, Any], caps: Mapping[str, ob
             f"look:{look_segment}",
             f"face:{face_segment}",
             f"tracks:{tracks_segment}" if tracks_segment != "-" else "-",
-            f"bubble:{bubble_segment}" if bubble_segment != "-" else "-",
+            f"{tag}:{bubble_segment}" if bubble_segment != "-" else "-",
             f"effects:{effects_segment}" if effects_segment != "-" else "-",
             f"transition:{transition_segment}" if transition_segment != "-" else "-",
             str(normalized["priority"]),

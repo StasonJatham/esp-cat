@@ -222,28 +222,32 @@ fn pipe_text_char(b: u8) -> bool {
     (0x20..=0x7e).contains(&b) && !matches!(b, b'|' | b',' | b':' | b';')
 }
 
-fn parse_text_token<const N: usize>(
-    s: &str,
-    max: usize,
-    ctx: &str,
-) -> Result<BoundedText<N>, V2ParseError> {
+fn parse_text_token<const N: usize>(s: &str, hex: bool) -> Result<BoundedText<N>, V2ParseError> {
     if s == "-" {
         return Ok(BoundedText::empty());
     }
-    let b = s.as_bytes();
-    if b.len() > max {
+    let width = if hex { 2 } else { 1 };
+    if s.len() > N * width {
         return Err(V2ParseError::Reject(V2Reason::LimitExceeded));
     }
-    if b.is_empty() {
+    if s.is_empty() || !s.is_ascii() || !s.len().is_multiple_of(width) {
         return Err(V2ParseError::Malformed);
     }
-    for &c in b {
-        if !pipe_text_char(c) {
+    if !hex {
+        if !s.bytes().all(pipe_text_char) {
             return Err(V2ParseError::Malformed);
         }
+        return BoundedText::from_bytes(s.as_bytes()).ok_or(V2ParseError::Malformed);
     }
-    let _ = ctx;
-    BoundedText::from_bytes(b).ok_or(V2ParseError::Reject(V2Reason::LimitExceeded))
+    let (bytes, len) = crate::notice::decode_hex::<N>(s).ok_or(V2ParseError::Malformed)?;
+    let value = core::str::from_utf8(&bytes[..len]).map_err(|_| V2ParseError::Malformed)?;
+    if !value.chars().all(|c| crate::notice::glyph_id(c).is_some()) {
+        return Err(V2ParseError::Malformed);
+    }
+    Ok(BoundedText {
+        bytes,
+        len: len as u8,
+    })
 }
 
 fn parse_track_token(tokens: &[&str], s: &str) -> Result<u8, V2ParseError> {
@@ -582,9 +586,12 @@ pub fn parse_pipe_state(body: &str) -> Result<V2State, V2ParseError> {
         }
     }
     if fields[9] != "-" {
-        let inner = fields[9]
-            .strip_prefix("bubble:")
-            .ok_or(V2ParseError::Malformed)?;
+        let (tag, inner) = fields[9].split_once(':').ok_or(V2ParseError::Malformed)?;
+        let hex = match tag {
+            "bubble" => false,
+            "bubblehex" => true,
+            _ => return Err(V2ParseError::Malformed),
+        };
         if inner != "-" {
             let parts = split_fixed::<6>(inner, b',')?;
             if parts[0] != "-" && parts[0] != "none" {
@@ -596,9 +603,9 @@ pub fn parse_pipe_state(body: &str) -> Result<V2State, V2ParseError> {
                 let icon_s = if parts[2] == "-" { "none" } else { parts[2] };
                 let icon = token_id(V2_BUBBLE_ICON_TOKENS, icon_s)
                     .ok_or(V2ParseError::Reject(V2Reason::UnknownToken))?;
-                let text = parse_text_token::<24>(parts[3], 24, "bubble.text")?;
-                let value = parse_text_token::<16>(parts[4], 16, "bubble.value")?;
-                let secondary = parse_text_token::<16>(parts[5], 16, "bubble.secondary")?;
+                let text = parse_text_token::<24>(parts[3], hex)?;
+                let value = parse_text_token::<16>(parts[4], hex)?;
+                let secondary = parse_text_token::<16>(parts[5], hex)?;
                 st.bubble = BubbleState {
                     kind,
                     style,
