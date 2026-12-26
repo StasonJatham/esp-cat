@@ -687,7 +687,7 @@
         },
         "reaction": {
           "name": "Reaktion",
-          "description": "Strukturiertes Reaktionsobjekt mit emotion, action, intensity, look, priority, duration_ms und cooldown_ms."
+          "description": "Einzelne Reaktion oder sequence mit 2–5 Aktionen auf einem v2-Panel. Höchstens 10 Sekunden je Schritt und 30 Sekunden insgesamt."
         },
         "emotion": {
           "name": "Emotion",

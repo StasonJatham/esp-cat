@@ -11,7 +11,12 @@ from custom_components.esp_cat.ai import AiClient
 from custom_components.esp_cat.ai_protocol import AiJsonError, parse_json_object
 from custom_components.esp_cat.capabilities import normalize_capabilities
 from custom_components.esp_cat.const import DOMAIN
-from custom_components.esp_cat.director import DirectorError, parse_ai_decision
+from custom_components.esp_cat.director import (
+    DirectorError,
+    build_response_schema,
+    build_system_prompt,
+    parse_ai_decision,
+)
 
 from .integration_support import _add_entry, _caps_payload, _flat_options, _setup_with_caps
 
@@ -214,5 +219,58 @@ async def test_binding_excludes_entities_outside_prompt_budget(
     context, _, bindings, _ = generate.await_args.args
     assert entities[-1] not in context["entities"]
     assert "omitted" not in bindings
+    state.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry_id)
+
+
+def test_story_requires_state_wire_and_validates_every_step() -> None:
+    caps = normalize_capabilities(_caps_payload())
+    sequence = [{"action": "look"}, {"action": "jump"}]
+    assert "sequence" not in build_response_schema(caps, state_wire=False)["properties"]
+    assert '"sequence"' not in build_system_prompt(caps, state_wire=False)
+    with pytest.raises(DirectorError, match="unsupported_or_mixed_sequence"):
+        parse_ai_decision({"sequence": sequence}, caps, state_wire=False)
+    with pytest.raises(DirectorError, match="unsupported_or_mixed_sequence"):
+        parse_ai_decision({"sequence": sequence, "action": "jump"}, caps)
+    with pytest.raises(DirectorError, match="expected_integer"):
+        parse_ai_decision({"sequence": [*sequence, {"action": "jump", "intensity": "80"}]}, caps)
+    priced = {"sequence": [*sequence, {"action": "jump", "bubble": {"value": "24.50"}}]}
+    with pytest.raises(DirectorError, match=r"bubble\.value"):
+        parse_ai_decision(priced, caps, set())
+    assert len(parse_ai_decision(priced, caps, {"24.50"})["state"]["sequence"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_story_repair_previews_five_steps_without_dispatch(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry_id, push, state = await _prepare(hass, monkeypatch)
+    actions = ["wave", "dance", "wave", "dance", "wave"]
+    steps = [{"action": action, "duration_ms": 1800} for action in actions]
+    wrong = [*steps[:4], {"action": "teleport"}]
+    post = AsyncMock(side_effect=[_reply(json.dumps({"sequence": s})) for s in (wrong, steps)])
+    with patch.object(AiClient, "_post", post):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": "Tell a five beat story about waving and dancing.", "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+    assert result is not None
+    assert post.await_count == 2
+    request = post.await_args_list[0].args[0]
+    schema = request["response_format"]["json_schema"]["schema"]["properties"]["sequence"]
+    assert (schema["minItems"], schema["maxItems"]) == (2, 5)
+    assert "no_reaction" not in schema["items"]["properties"]["action"]["enum"]
+    assert '"sequence"' in request["messages"][0]["content"]
+    assert "sequence.4" in post.await_args_list[1].args[0]["messages"][-1]["content"]
+    assert isinstance(result["state"], dict)
+    sequence = result["state"]["sequence"]
+    assert isinstance(sequence, list)
+    for step, action in zip(sequence, actions, strict=True):
+        assert isinstance(step, dict) and step["action"] == action
+    assert result["preview"] and not result["dispatched"]
+    push.assert_not_awaited()
     state.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry_id)

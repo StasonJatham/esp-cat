@@ -211,8 +211,8 @@ class AiClient:
                 )
                 if meeting_active():
                     return None
-                decision = parse_ai_decision(raw, caps, binding_values)
-                if not decision["no_reaction"]:
+                decision = parse_ai_decision(raw, caps, binding_values, state_wire=state_wire)
+                if not decision["no_reaction"] and "sequence" not in decision["state"]:
                     state = decision["state"]
                     if state_wire:
                         encode_normalized_state(state, caps)

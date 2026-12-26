@@ -25,8 +25,10 @@ else:
     )
 if TYPE_CHECKING or __package__:
     from .personality import PersonalityState
+    from .story import normalize_sequence
 else:
     from personality import PersonalityState
+    from story import normalize_sequence
 if TYPE_CHECKING or __package__:
     from .capabilities import (
         DEFAULT_FACE,
@@ -75,6 +77,7 @@ RUNTIME_ONLY_KEYS = frozenset(
         "version",
         "face",
         "tracks",
+        "sequence",
         "bubble",
         "effects",
         "transition",
@@ -232,20 +235,52 @@ def _validate_types(value: object, schema: Mapping[str, Any], path: str = "state
         (kind == "boolean" and isinstance(value, bool))
         or (kind == "integer" and isinstance(value, int) and not isinstance(value, bool))
         or (kind == "string" and isinstance(value, str))
-        or "const" in schema
+        or ("const" in schema and isinstance(value, int) and value == schema["const"])
     ):
         return
     else:
         raise DirectorError("invalid_reaction", f"{path}: expected_{kind}")
 
 
+def _validate_bindings(state: Mapping[str, Any], binding_values: set[str] | None) -> None:
+    bubble = state.get("bubble")
+    if isinstance(bubble, Mapping):
+        for key in ("value", "secondary"):
+            text = bubble.get(key)
+            if isinstance(text, str) and text and not _value_is_bound(text, binding_values):
+                raise DirectorError("unverified_value", f"bubble.{key}")
+
+
 def parse_ai_decision(
     raw: object,
     caps: Mapping[str, Any],
     binding_values: set[str] | None = None,
+    *,
+    state_wire: bool = True,
 ) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         raise DirectorError("invalid_reaction", "expected_json_object")
+    if "sequence" in raw:
+        if not state_wire or len(raw) != 1:
+            raise DirectorError("invalid_reaction", "unsupported_or_mixed_sequence")
+        try:
+            steps = normalize_sequence(raw["sequence"], caps)
+        except AnimationValidationError as err:
+            raise DirectorError("invalid_reaction", str(err)) from err
+        schema = build_response_schema(caps, state_wire=False)
+        for index, step in enumerate(steps):
+            item = raw["sequence"][index]
+            if not item.get("action") or "reason" in item or "no_reaction" in item:
+                raise DirectorError("invalid_reaction", f"sequence.{index}: expected_action")
+            _validate_types(item, schema, f"sequence.{index}")
+            _validate_bindings(step, binding_values)
+        return {
+            "source": "ai",
+            "state": {"sequence": steps},
+            "no_reaction": False,
+            "reason": "",
+            "legacy_reaction": None,
+        }
     if set(raw).difference(RUNTIME_KEYS):
         raise DirectorError("invalid_reaction", "unknown_field")
     if "no_reaction" in raw and not isinstance(raw["no_reaction"], bool):
@@ -291,7 +326,7 @@ def parse_ai_decision(
         except AnimationValidationError as err:
             code = "unsupported_schema" if "version" in err.errors else "invalid_reaction"
             raise DirectorError(code, str(err)) from err
-        _validate_types(raw, build_response_schema(caps))
+        _validate_types(raw, build_response_schema(caps, state_wire=False))
         legacy = None
     if state.get("no_reaction"):
         return {
@@ -301,12 +336,7 @@ def parse_ai_decision(
             "legacy_reaction": None,
             "source": "ai",
         }
-    bubble = state.get("bubble")
-    if isinstance(bubble, Mapping):
-        for key in ("value", "secondary"):
-            text = bubble.get(key)
-            if isinstance(text, str) and text and not _value_is_bound(text, binding_values):
-                raise DirectorError("unverified_value", f"bubble.{key}")
+    _validate_bindings(state, binding_values)
     return {
         "no_reaction": False,
         "reason": "",

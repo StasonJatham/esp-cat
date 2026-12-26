@@ -702,3 +702,36 @@ During a meeting only a small silent bell appears beside the clock for 30 second
 With `office_v1` firmware, select Solar & battery, Solar forecast, Presence & headphones, Office time today, Homelab & PC, UPS reserve or Room temperature trend in the City and Mountains info panel. Map the corresponding sensors in Assign sensors. Solar uses combined charge in percent (sum of stored Wh divided by sum of rated Wh times 100), generation and consumption in W or kW. Use a Home Assistant template helper for unequal batteries. Missing inputs must propagate as unavailable. Power updates follow entity changes. Forecast uses remaining energy today and tomorrow's energy in Wh or kWh plus tomorrow's peak timestamp. Presence accepts present/empty or on/off and headphones accept with/without or on/off. Uncertain readings retain the prior indication for up to 30 seconds. Office time and the two-hour temperature history use Recorder. UPS runtime takes seconds or minutes, charge and load take percent. The existing meeting view always takes priority.
 
 Choose **Slideshow** under **Assign sensors → Info panel** to cycle through an ordered list instead of showing one card. Select widgets in playback order and set the duration from 5 to 3600 seconds per card (default 60). Choose a printer status entity as well as progress and completion time for the print slide. Only running, printing, on or active states with valid progress below 100% and an ETA can appear. Unavailable cards are skipped. The timer cancels during meetings and gives the interrupted card a fresh interval on return. The connection diagnostic exposes the most recent successfully sent slide as `last_sent_slide`. This is a delivery confirmation, not a physical screen readback.
+
+### Tell Paul a story with one request
+
+Use the Home Assistant action below or send its data as JSON to
+`POST /api/services/esp_cat/react?return_response` with Home Assistant authentication.
+Select an entry with `entry_id` if you have multiple panels.
+
+```yaml
+action: esp_cat.react
+data:
+  reaction:
+    sequence:
+      - {action: look, duration_ms: 1500}
+      - {action: wave, emotion: happy, duration_ms: 2000}
+      - {action: jump, duration_ms: 1200}
+      - {action: dance, duration_ms: 3500}
+      - {action: sleep, duration_ms: 4000}
+```
+
+For AI direction replace the entire data object with
+`{"input":"Tell a five-step story. Look around, wave, jump, dance, then sleep.","fallback":false}`.
+Use `preview: true` in data to inspect the plan without playing it. AI may also choose a single
+action. For exact choreography use the explicit sequence.
+
+HA checks all 2–5 steps against the negotiated v2 state capabilities before sending any.
+Each needs an action. Omitted durations use the panel defaults. Maximum 10 seconds per step
+and 30 seconds total. Nested stories and no-reaction steps are invalid.
+HA sends one ordinary state per step and waits between steps without locking the connection.
+Allow time for inference, playback and network overhead in your client timeout.
+The response includes the plan in `state.sequence` and individual confirmations in `steps`.
+A successful response confirms the last step started. It does not certify its full duration.
+A meeting, panel rejection, hidden frame, unload or superseding reaction stops continuation.
+Connection errors fail the service. Paul’s panel history records individual API actions.

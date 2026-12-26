@@ -40,7 +40,7 @@ react:
           multiline: true
     reaction:
       name: Reaction
-      description: Structured reaction object with emotion, action, intensity, look, priority, duration_ms and cooldown_ms.
+      description: One reaction or a sequence of 2–5 actions on a v2 panel. Each step can last up to 10 seconds, with 30 seconds total.
       required: false
       selector:
         object:

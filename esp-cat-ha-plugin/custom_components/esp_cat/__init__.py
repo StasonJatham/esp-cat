@@ -339,7 +339,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 if settings is not None
                 else f"fallback|caps:{','.join(caps.get('animations', ()))}"
             )
-            fingerprint = context_fingerprint(context, provider_key)
+            state_wire = caps_supports_state_wire(caps, coordinator.capabilities_negotiated)
+            fingerprint = context_fingerprint(context, f"{provider_key}|wire:{state_wire}")
             cache_enabled = not preview and ATTR_API_KEY not in call.data
             cache_status: str = "miss"
             cached_decision: dict[str, Any] | None = None
@@ -369,8 +370,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
                         caps,
                         coordinator.personality,
                         str(settings.get("system_prompt") or ""),
+                        state_wire=state_wire,
                     )
-                    response_schema = build_response_schema(caps)
+                    response_schema = build_response_schema(caps, state_wire=state_wire)
                     client = AiClient(
                         async_get_clientsession(hass),
                         base_url=str(settings["base_url"]),
@@ -390,9 +392,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                             caps,
                             binding_values,
                             coordinator.meeting_active,
-                            state_wire=caps_supports_state_wire(
-                                caps, coordinator.capabilities_negotiated
-                            ),
+                            state_wire=state_wire,
                         )
                         if generated_decision is None:
                             return await meeting_result()

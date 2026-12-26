@@ -123,6 +123,7 @@ class ESPCatCoordinator:
         self.last_director: dict[str, Any] = {}
         self._last_personality_saved: dict[str, object] | None = None
         self._lock = asyncio.Lock()
+        self.story_epoch = 0
         self._last_dashboard: str | None = None
         self.sent_slide = ""
         self._slide_timer = idle_history.SlideTimer()
@@ -440,6 +441,7 @@ class ESPCatCoordinator:
         self.visitor.state_changed(event.data)
         if self.config.get("meeting_entity") == entity_id:
             if self.meeting_active():
+                self.story_epoch += 1
                 self._rule_queue.clear()
             self._notify_listeners()
             if not sensor_meeting(self.config):

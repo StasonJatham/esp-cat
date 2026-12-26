@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from asyncio import sleep
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +38,7 @@ from .reaction import (
     normalize_reaction,
     reaction_signature,
 )
+from .story import normalize_sequence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -150,6 +152,7 @@ def _record_active_window(
     if coordinator._stopped:
         return
     active_ms = duration_ms if duration_ms > 0 else DEFAULT_ACTIVE_WINDOW_MS
+    coordinator.story_epoch += 1
     coordinator._active_priority = priority
     coordinator._active_until = sent_at + active_ms / 1000
     coordinator._schedule_active_clear(active_ms / 1000)
@@ -191,6 +194,7 @@ async def _dispatch_state_v2(
     *,
     social: bool,
     preview: bool = False,
+    epoch: int | None = None,
 ) -> dict[str, Any]:
     caps = coordinator.capabilities
     reaction = state_to_reaction(normalized, caps)
@@ -224,6 +228,15 @@ async def _dispatch_state_v2(
             "payload": payload,
         }
     async with coordinator._lock:
+        if epoch is not None and (epoch != coordinator.story_epoch or coordinator._stopped):
+            return _suppressed_result(
+                coordinator,
+                "interrupted",
+                reaction=reaction,
+                state=normalized,
+                path=path,
+                protocol="v2-state",
+            )
         now = time.monotonic()
         if coordinator._active_until is not None and now >= coordinator._active_until:
             coordinator._clear_active_reaction()
@@ -404,6 +417,15 @@ async def async_dispatch_state(
     social: bool = False,
 ) -> dict[str, Any]:
     try:
+        if "sequence" in state_input:
+            if len(state_input) != 1:
+                raise AnimationValidationError({"sequence": "mixed_fields"})
+            if not caps_supports_state_wire(
+                coordinator.capabilities, coordinator.capabilities_negotiated
+            ):
+                raise AnimationValidationError({"sequence": "requires_state_wire"})
+            steps = normalize_sequence(state_input["sequence"], coordinator.capabilities)
+            return await _dispatch_sequence(coordinator, steps, preview=preview, social=social)
         normalized = normalize_runtime_state(state_input, coordinator.capabilities)
     except AnimationValidationError as err:
         raise ReactionValidationError(err.errors) from err
@@ -472,3 +494,36 @@ async def async_dispatch_reaction(
             raise ReactionValidationError(err.errors) from err
         return await _dispatch_state_v2(coordinator, state, preview=preview, social=social)
     return await _dispatch_reaction_v1(coordinator, normalized, preview=preview, social=social)
+
+
+async def _dispatch_sequence(
+    coordinator: ESPCatCoordinator,
+    steps: list[dict[str, Any]],
+    *,
+    preview: bool,
+    social: bool,
+) -> dict[str, Any]:
+    epoch = coordinator.story_epoch
+    result: dict[str, Any] = {}
+    results = []
+    for index, step in enumerate(steps):
+        result = await _dispatch_state_v2(
+            coordinator, step, preview=preview, social=social, epoch=epoch
+        )
+        results.append(
+            {k: result[k] for k in ("reason", "played", "accepted", "status", "outcome")}
+        )
+        if preview and result["reason"] == "preview":
+            continue
+        if not result["played"]:
+            break
+        epoch += 1
+        if index + 1 < len(steps):
+            await sleep(runtime_duration_ms(step, coordinator.capabilities) / 1000)
+    return {
+        **result,
+        "state": {"sequence": steps},
+        "steps": results,
+        "reaction": None,
+        "payload": None,
+    }
