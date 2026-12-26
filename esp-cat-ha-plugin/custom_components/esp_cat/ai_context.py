@@ -23,6 +23,7 @@ from .const import (
     CONF_AI_MODEL,
     CONF_AI_SYSTEM_PROMPT,
     CONF_AI_TEMPERATURE,
+    CONF_AI_THINKING,
     CONF_AI_TIMEOUT_SECONDS,
     DOMAIN,
     ENTITY_FIELDS,
@@ -71,6 +72,7 @@ def _effective_ai_settings(
         "timeout_seconds": timeout_seconds,
         "temperature": max(0.0, min(2.0, temperature)),
         "max_tokens": max(0, max_tokens),
+        "thinking": str(config.get(CONF_AI_THINKING, "disabled")),
         "json_schema": json_schema if isinstance(json_schema, bool) else True,
         "system_prompt": str(config.get(CONF_AI_SYSTEM_PROMPT) or "").strip(),
     }

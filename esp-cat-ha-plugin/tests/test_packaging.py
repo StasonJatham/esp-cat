@@ -268,6 +268,7 @@ class PackagingTests(unittest.TestCase):
                 "ai_temperature",
                 "ai_max_tokens",
                 "ai_json_schema",
+                "ai_thinking",
             },
         )
         self.assertEqual(ai_data, set(de["options"]["step"]["ai"]["data"]))
@@ -438,4 +439,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.28.0")
+        self.assertEqual(manifest["version"], "2.28.1")

@@ -16,6 +16,7 @@ from .const import (
     CONF_AI_MODEL,
     CONF_AI_SYSTEM_PROMPT,
     CONF_AI_TEMPERATURE,
+    CONF_AI_THINKING,
     CONF_AI_TIMEOUT_SECONDS,
     CONF_API_KEY,
     CONF_BONUS_SECONDS,
@@ -328,6 +329,16 @@ def ai_schema(values: Mapping[str, Any]) -> vol.Schema:
                 selector.NumberSelectorConfig(min=0, step=1, mode=selector.NumberSelectorMode.BOX)
             ),
             vol.Optional(
+                CONF_AI_THINKING,
+                description=suggested(values.get(CONF_AI_THINKING, DEFAULTS[CONF_AI_THINKING])),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["disabled", "low", "provider"],
+                    translation_key="ai_thinking",
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
                 CONF_AI_JSON_SCHEMA, description=suggested(bool(json_schema))
             ): selector.BooleanSelector(),
             vol.Optional(
@@ -552,6 +563,7 @@ def clean_entities(user_input: Mapping[str, Any]) -> dict[str, Any]:
     cleaned[CONF_AI_MAX_TOKENS] = (
         max_tokens if max_tokens is not None and max_tokens >= 0 else DEFAULTS[CONF_AI_MAX_TOKENS]
     )
+    cleaned[CONF_AI_THINKING] = user_input.get(CONF_AI_THINKING, DEFAULTS[CONF_AI_THINKING])
     raw_json_schema = user_input.get(CONF_AI_JSON_SCHEMA)
     cleaned[CONF_AI_JSON_SCHEMA] = (
         raw_json_schema

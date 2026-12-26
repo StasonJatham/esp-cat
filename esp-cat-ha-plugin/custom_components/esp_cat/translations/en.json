@@ -333,6 +333,7 @@
           "ai_system_prompt": "Custom cat system prompt",
           "ai_temperature": "AI temperature",
           "ai_max_tokens": "AI max tokens",
+          "ai_thinking": "Thinking mode",
           "ai_json_schema": "Use JSON Schema output"
         },
         "data_description": {
@@ -343,6 +344,7 @@
           "ai_system_prompt": "Optional system prompt override; empty uses the built-in cat reaction prompt.",
           "ai_temperature": "Sampling temperature 0.0-2.0 (default 0.4).",
           "ai_max_tokens": "Leave at 0 to use the provider’s default. A positive number sets your own response budget, including reasoning tokens where applicable.",
+          "ai_thinking": "Only affects DeepSeek V4.1 Flash. Other models keep their own defaults.",
           "ai_json_schema": "Prefer structured JSON Schema output when the provider supports it; validated JSON parsing is used as fallback."
         }
       },
@@ -577,6 +579,7 @@
       "invalid_coffee_states": "Enter at least one comma-separated coffee program state.",
       "invalid_ai_temperature": "Enter an AI temperature between 0.0 and 2.0.",
       "invalid_ai_max_tokens": "Enter 0 for the provider default or a positive whole number.",
+      "invalid_ai_thinking": "Choose a valid thinking mode.",
       "invalid_ai_json_schema": "Use JSON Schema output must be true or false.",
       "invalid_widget_type": "Select a valid widget type.",
       "invalid_widget_enabled": "Enabled must be true or false.",
@@ -837,6 +840,9 @@
     }
   },
   "selector": {
+    "ai_thinking": {
+      "options": {"disabled": "Off (fast)", "low": "Low", "provider": "Provider default"}
+    },
     "idle_widget": {
       "options": {
         "slideshow": "Slideshow",

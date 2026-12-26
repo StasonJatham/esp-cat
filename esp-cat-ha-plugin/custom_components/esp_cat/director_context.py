@@ -264,7 +264,10 @@ def build_system_prompt(
             "beat count. Give each beat an action, emotion and duration_ms. Keep recurring "
             "clothing consistent by repeating it in each look. Build anticipation, action "
             f"and recovery. Limit beats to {MAX_STEP_MS} ms and the story to {MAX_STORY_MS} ms. "
-            "No nested stories or no_reaction beats. Otherwise use a single state."
+            "No nested stories or no_reaction beats. Otherwise use a single state. "
+            "For a sequence, keep each step minimal: action, emotion, duration_ms and only "
+            "explicitly requested look fields. Omit all other fields. Do not output defaults "
+            "or any tracks."
         )
     if pairs := caps.get("motion_pairs"):
         lines.append(

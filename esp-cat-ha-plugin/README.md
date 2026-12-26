@@ -735,3 +735,8 @@ The response includes the plan in `state.sequence` and individual confirmations 
 A successful response confirms the last step started. It does not certify its full duration.
 A meeting, panel rejection, hidden frame, unload or superseding reaction stops continuation.
 Connection errors fail the service. Paul’s panel history records individual API actions.
+
+For `deepseek-v4.1-flash`, the AI options offer **Thinking mode**. Off (fast) is the default.
+Low requests reduced reasoning effort. Provider default omits both parameters. Other model IDs
+always use their provider defaults. Story prompts request compact steps and leave defaults to HA.
+No additional token cap is imposed.

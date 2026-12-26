@@ -76,12 +76,14 @@ class AiClient:
         system_prompt: str,
         temperature: float = DEFAULT_AI_TEMPERATURE,
         max_tokens: int = DEFAULT_MAX_TOKENS,
+        thinking: str = "disabled",
         json_schema_supported: bool = True,
         response_schema: Mapping[str, object] | None = None,
     ) -> None:
         self._session = session
         self._url = normalize_completions_url(base_url)
         self._model = model
+        self._thinking = thinking
         self._api_key = api_key
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._system_prompt = system_prompt
@@ -150,6 +152,11 @@ class AiClient:
             "messages": messages,
             "temperature": self._temperature,
         }
+        if self._model == "deepseek-v4.1-flash":
+            if self._thinking == "disabled":
+                payload["thinking"] = {"type": "disabled"}
+            elif self._thinking == "low":
+                payload["reasoning_effort"] = "low"
         if self._max_tokens:
             payload["max_tokens"] = self._max_tokens
         use_schema = bool(self._json_schema_supported and self._response_schema is not None)

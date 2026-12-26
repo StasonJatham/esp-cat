@@ -292,6 +292,8 @@ def validate_ai_settings(config: Mapping[str, object]) -> dict[str, str]:
                 token_number = int(text)
         if token_number is None or token_number < 0:
             errors["ai_max_tokens"] = "invalid_ai_max_tokens"
+    if config.get("ai_thinking", "disabled") not in ("disabled", "low", "provider"):
+        errors["ai_thinking"] = "invalid_ai_thinking"
     json_schema = config.get("ai_json_schema")
     if json_schema is not None and not isinstance(json_schema, bool):
         errors["ai_json_schema"] = "invalid_ai_json_schema"

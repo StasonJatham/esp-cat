@@ -333,6 +333,7 @@
           "ai_system_prompt": "Eigener Katzen-System-Prompt",
           "ai_temperature": "KI-Temperatur",
           "ai_max_tokens": "Max. KI-Tokens",
+          "ai_thinking": "Denkmodus",
           "ai_json_schema": "JSON-Schema-Ausgabe verwenden"
         },
         "data_description": {
@@ -343,6 +344,7 @@
           "ai_system_prompt": "Optionaler System-Prompt; leer nutzt den eingebauten Katzen-Reaktions-Prompt.",
           "ai_temperature": "Sampling-Temperatur 0,0-2,0 (Standard 0,4).",
           "ai_max_tokens": "Bei 0 gilt der Standard des Anbieters. Eine positive Zahl setzt dein eigenes Antwortlimit, ggf. einschließlich Denk-Tokens.",
+          "ai_thinking": "Nur für DeepSeek V4.1 Flash. Andere Modelle behalten ihre eigenen Vorgaben.",
           "ai_json_schema": "Strukturierte JSON-Schema-Ausgabe bevorzugen, wenn der Anbieter sie unterstützt; sonst validiertes JSON-Parsing mit Fallback."
         }
       },
@@ -577,6 +579,7 @@
       "invalid_coffee_states": "Gib mindestens einen kommagetrennten Kaffeeprogramm-Zustand ein.",
       "invalid_ai_temperature": "Gib eine KI-Temperatur zwischen 0,0 und 2,0 ein.",
       "invalid_ai_max_tokens": "Gib 0 für den Anbieterstandard oder eine positive ganze Zahl ein.",
+      "invalid_ai_thinking": "Wähle eine gültige Denkstufe.",
       "invalid_ai_json_schema": "JSON-Schema-Ausgabe muss wahr oder falsch sein.",
       "invalid_widget_type": "Wähle einen gültigen Widget-Typ.",
       "invalid_widget_enabled": "Aktiviert muss true oder false sein.",
@@ -837,6 +840,9 @@
     }
   },
   "selector": {
+    "ai_thinking": {
+      "options": {"disabled": "Aus (schnell)", "low": "Niedrig", "provider": "Anbietervorgabe"}
+    },
     "idle_widget": {
       "options": {
         "slideshow": "Slideshow",

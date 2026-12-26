@@ -274,3 +274,41 @@ async def test_story_repair_previews_five_steps_without_dispatch(
     push.assert_not_awaited()
     state.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "mode", "expected"),
+    [
+        ("deepseek-v4.1-flash", None, {"thinking": {"type": "disabled"}}),
+        ("deepseek-v4.1-flash", "low", {"reasoning_effort": "low"}),
+        ("deepseek-v4.1-flash", "provider", {}),
+        ("other-model", "disabled", {}),
+    ],
+)
+async def test_story_thinking_settings(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    mode: str | None,
+    expected: dict[str, object],
+) -> None:
+    options = _flat_options(ai_base_url="http://localhost:11434/v1", ai_model=model)
+    if mode is not None:
+        options["ai_thinking"] = mode
+    entry = await _add_entry(hass, options=options)
+    await _setup_with_caps(hass, entry, monkeypatch, _caps_payload())
+    post = AsyncMock(return_value=_reply('{"action":"wave"}'))
+    with patch.object(AiClient, "_post", post):
+        await hass.services.async_call(
+            DOMAIN,
+            "react",
+            {"input": "Hello!", "preview": True},
+            blocking=True,
+            return_response=True,
+        )
+    assert post.await_args is not None
+    payload = post.await_args.args[0]
+    assert {k: payload[k] for k in ("thinking", "reasoning_effort") if k in payload} == expected
+    assert "keep each step minimal" in payload["messages"][0]["content"]
+    assert await hass.config_entries.async_unload(entry.entry_id)

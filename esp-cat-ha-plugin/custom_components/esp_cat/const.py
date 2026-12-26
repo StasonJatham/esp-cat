@@ -13,7 +13,7 @@ from .protocol import (
 
 DOMAIN = "esp_cat"
 NAME = "ESP Cat Panel"
-VERSION = "2.28.0"
+VERSION = "2.28.1"
 CONFIG_ENTRY_VERSION = 2
 
 PLATFORMS: list[Platform] = [
@@ -59,6 +59,7 @@ CONF_AI_TIMEOUT_SECONDS = "ai_timeout_seconds"
 CONF_AI_SYSTEM_PROMPT = "ai_system_prompt"
 CONF_AI_TEMPERATURE = "ai_temperature"
 CONF_AI_MAX_TOKENS = "ai_max_tokens"
+CONF_AI_THINKING = "ai_thinking"
 CONF_AI_JSON_SCHEMA = "ai_json_schema"
 CONF_REACTION_RULES = "reaction_rules"
 CONF_PANEL_WIDGETS = "panel_widgets"
@@ -87,6 +88,7 @@ AI_FIELDS = (
     CONF_AI_TEMPERATURE,
     CONF_AI_MAX_TOKENS,
     CONF_AI_JSON_SCHEMA,
+    CONF_AI_THINKING,
 )
 
 
@@ -170,6 +172,7 @@ __all__ = [
     "CONF_AI_MODEL",
     "CONF_AI_SYSTEM_PROMPT",
     "CONF_AI_TEMPERATURE",
+    "CONF_AI_THINKING",
     "CONF_AI_TIMEOUT_SECONDS",
     "CONF_API_KEY",
     "CONF_BONUS_SECONDS",

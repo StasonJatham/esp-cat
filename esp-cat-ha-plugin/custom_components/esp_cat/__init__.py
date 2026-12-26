@@ -334,7 +334,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             binding_values = collect_binding_values(context["entities"])
             caps = coordinator.capabilities
             provider_key = (
-                f"{settings['base_url']}|{settings['model']}|"
+                f"{settings['base_url']}|{settings['model']}|{settings['thinking']}|"
                 f"caps:{','.join(caps.get('animations', ()))}"
                 if settings is not None
                 else f"fallback|caps:{','.join(caps.get('animations', ()))}"
@@ -382,6 +382,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                         system_prompt=system_prompt,
                         temperature=float(settings["temperature"]),
                         max_tokens=int(settings["max_tokens"]),
+                        thinking=str(settings["thinking"]),
                         json_schema_supported=bool(settings["json_schema"]),
                         response_schema=response_schema,
                     )

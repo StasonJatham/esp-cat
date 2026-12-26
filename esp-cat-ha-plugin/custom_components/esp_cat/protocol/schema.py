@@ -185,6 +185,7 @@ DEFAULTS: dict[str, Any] = {
     "ai_temperature": 0.4,
     "ai_max_tokens": 0,
     "ai_json_schema": True,
+    "ai_thinking": "disabled",
     "reaction_rules": [],
     "panel_widgets": {},
 }
