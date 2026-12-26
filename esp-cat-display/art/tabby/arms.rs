@@ -20,7 +20,9 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose) {
     for s in [-1, 1] {
         let (x, y) = pose.paw_anchor(s);
         let lift = pose.paw_lift(s);
-        if pose.look.arms == Arms::Hold {
+        if s > 0 && pose.swat != 0 {
+            continue;
+        } else if pose.look.arms == Arms::Hold {
             p.stamp(x - 3, y, 1, PAW);
         } else if s > 0 && pose.prop == Prop::Butterfly && lift > 0 {
             swat(p, lift, x - 3, y);
@@ -117,4 +119,17 @@ fn swat(p: &mut Painter, lift: i32, x: i32, y: i32) {
         "..####..", ".#wwww#.", "#wpwwpw#", "#wwwwww#", "#wwppww#", ".#tyyt#.", "..####..",
     ];
     p.stamp(x, y, 1, if matches!(lift, 3 | 4) { pads } else { PAW });
+}
+
+pub(super) fn bat(p: &mut Painter, phase: u8) {
+    let (x, y) = [(26, 27), (28, 24), (29, 21), (31, 30)][usize::from(phase - 1)];
+    p.stamp(
+        25,
+        26,
+        1,
+        &[
+            ".######", "#ygoorr#", "#yggoor#", "#ygoorr#", ".#gorr#", "..####",
+        ],
+    );
+    p.stamp(x, y, 1, PAW);
 }

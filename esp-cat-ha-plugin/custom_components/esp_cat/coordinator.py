@@ -579,11 +579,8 @@ class ESPCatCoordinator:
                 start = parse_float(attrs.get("last_meeting_start"))
                 end = parse_float(attrs.get("last_meeting_end"))
                 ts = now.timestamp()
-                if (
-                    start is not None
-                    and end is not None
-                    and ts - LAST_SESSION_MAX_AGE <= start < end <= ts
-                ):
+                earliest = ts - LAST_SESSION_MAX_AGE
+                if start is not None and end is not None and earliest <= start < end <= ts:
                     self.timers.last_session = {"start": start, "end": end}
         await self.async_evolve_personality(now, pet_facts(self.config, snapshot, now, self.timers))
         features = self.capabilities.get("features", ()) if self.capabilities_negotiated else ()
@@ -612,6 +609,7 @@ class ESPCatCoordinator:
             quote_labels="quote_label_v1" in features,
             quote_precision="quote_pct_v2" in features,
             office_presence="office_presence_v1" in features,
+            vacuum="vacuum_v1" in features,
             needs=self.personality.idle_needs() if "pet_needs_v1" in features else None,
             normalized=True,
         )

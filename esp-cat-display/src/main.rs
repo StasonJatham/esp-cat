@@ -262,6 +262,10 @@ async fn main(spawner: Spawner) -> ! {
         if !showing && !view.active && view.room.is_some_and(|room| room.animated()) {
             wait = wait.min(200 - now % 200);
         }
+        if !showing && esp_cat::environment::enabled(&view) {
+            let step = esp_cat::environment::STEP_MS;
+            wait = wait.min(step - now % step);
+        }
         if engine.v2.is_some() && !showing {
             wait = wait.min(100);
         }

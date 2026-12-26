@@ -212,6 +212,7 @@
               "weather_warning_entity": "Wetterwarnstufe",
               "pollen_entity": "Pollenflug",
               "rain_entity": "Wetter oder Regensensor",
+              "vacuum_entity": "Saugroboter",
               "parcel_entity": "Paket-Entität"
             },
             "data_description": {
@@ -227,6 +228,7 @@
               "weather_warning_entity": "Optionaler Sensor oder Helfer. 0 = aus, 1 = Vorwarnung, 2 = Unwetter, 3 oder 4 = Extremwetter. Keine Anzahl von Warnungen verwenden.",
               "pollen_entity": "Optionaler Sensor für die Pollenbelastung von 0 bis 3, auch in halben Stufen, oder gering, mittel, hoch. Keine Pollenzahl pro m³ wählen.",
               "rain_entity": "Wetter-Entität, Sensor für Wetterzustände oder binärer Regensensor. Die Katze zeigt gelegentlich passende Kleidung.",
+              "vacuum_entity": "Paul beobachtet den Roboter und schlägt gelegentlich nach ihm, solange er reinigt.",
               "parcel_entity": "Entität, deren truthy-Zustand ein angekommenes Paket bedeutet."
             }
           },

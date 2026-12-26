@@ -347,6 +347,7 @@ class PackagingTests(unittest.TestCase):
             "ups_runtime_entity",
             "ups_charge_entity",
             "ups_load_entity",
+            "vacuum_entity",
             "parcel_entity",
             "stock_0_entity",
             "stock_1_entity",
@@ -439,4 +440,4 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((COMPONENT_DIR / "brand" / "icon.png").is_file())
         self.assertTrue((COMPONENT_DIR / "brand" / "logo.png").is_file())
         self.assertTrue((COMPONENT_DIR / "icons.json").is_file())
-        self.assertEqual(manifest["version"], "2.28.2")
+        self.assertEqual(manifest["version"], "2.29.0")

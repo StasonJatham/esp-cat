@@ -212,6 +212,7 @@
               "weather_warning_entity": "Weather warning level",
               "pollen_entity": "Pollen level",
               "rain_entity": "Weather or rain sensor",
+              "vacuum_entity": "Robot vacuum",
               "parcel_entity": "Parcel entity"
             },
             "data_description": {
@@ -227,6 +228,7 @@
               "weather_warning_entity": "Optional sensor or helper. 0 = off, 1 = advisory, 2 = severe, 3 or 4 = extreme. Do not select a warning count.",
               "pollen_entity": "Optional pollen risk sensor from 0 to 3, including half steps, or low, moderate, high. Do not select a raw pollen count per m³.",
               "rain_entity": "Weather entity, condition sensor or binary rain sensor. The cat occasionally wears a matching outfit.",
+              "vacuum_entity": "Paul watches and occasionally swats at the vacuum while it is cleaning.",
               "parcel_entity": "Any entity whose truthy state means a parcel arrived."
             }
           },

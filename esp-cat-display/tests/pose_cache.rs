@@ -78,3 +78,35 @@ fn repeated_local_pose_cost() {
         assert_eq!(dirty.columns(), 0);
     }
 }
+
+#[test]
+fn vacuum_moves_without_replacing_work_or_guard_and_clears_on_stop() {
+    let (mut v, _) = setup();
+    for id in [Id::Work, Id::Guard, Id::Sleep] {
+        v.frame = id.rest();
+        v.data.signals |= Context::VACUUM;
+        let mut pet = LivePet::EMPTY;
+        let mut actual = vec![0; FRAME_BYTES / 2];
+        let mut expected = actual.clone();
+        for tick in [0, 1, 15, 44, 49, 50, 51, 56, 64, 77, 95, 117, 128, 178, 200] {
+            if tick == 200 {
+                v.data.signals &= !Context::VACUUM;
+            }
+            let mut dirty = if tick == 0 {
+                DirtyColumns::all()
+            } else {
+                DirtyColumns::EMPTY
+            };
+            pet.prepare_at(&v, None, &mut dirty, tick * 100);
+            if tick == 1 {
+                assert!((72..100).contains(&dirty.columns()));
+            }
+            pet.update_room(&v, dirty, &mut actual, &mut [0; 320], false);
+            let mut fresh = LivePet::EMPTY;
+            fresh.prepare_at(&v, None, &mut DirtyColumns::all(), tick * 100);
+            fresh.update_room(&v, DirtyColumns::all(), &mut expected, &mut [0; 320], false);
+            assert!(actual == expected, "{id:?} tick {tick}");
+            assert_eq!(v.frame.id, id);
+        }
+    }
+}

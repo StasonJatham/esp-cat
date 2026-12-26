@@ -95,6 +95,9 @@ fn paint_layer(painter: &mut Painter, pose: &Pose, f: usize, layer: Layer) {
         Layer::Effects => {
             effects::draw(painter, pose, f);
             paint_custom(painter, pose, f);
+            if pose.swat != 0 && pose.prop != Prop::Laptop {
+                arms::bat(painter, pose.swat);
+            }
         }
         Layer::Bubble => {}
     }

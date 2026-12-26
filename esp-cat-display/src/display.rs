@@ -298,6 +298,7 @@ impl Panel {
             state.invalidate();
         }
         if overlay.message.is_some() {
+            next.data.signals &= !crate::pet::Context::VACUUM;
             next.frame = crate::pet::Id::ReactWave.rest();
             next.data.room = None;
             next.data.accessories = [0; 3];
@@ -336,10 +337,11 @@ impl Panel {
         };
         let progress_changed = state.progress != self.progress;
         state.progress = self.progress;
-        let composed = self.pet.prepare(
+        let composed = self.pet.prepare_at(
             &next,
             composition.filter(|_| overlay.message.is_none()),
             &mut dirty,
+            now.as_millis(),
         );
         if !progress_changed && dirty == crate::screen::DirtyColumns::EMPTY {
             #[cfg(feature = "debug-api")]

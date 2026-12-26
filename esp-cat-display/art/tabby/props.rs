@@ -18,6 +18,10 @@ pub(super) fn draw(p: &mut Painter, pose: &Pose, f: usize, work: bool, meal: boo
             ],
         );
         for s in [-1, 1] {
+            if s > 0 && pose.swat != 0 {
+                super::arms::bat(p, pose.swat);
+                continue;
+            }
             let (ax, ay) = pose.paw_anchor(s);
             p.stamp(ax - 3, ay, 1, PAW);
         }

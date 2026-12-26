@@ -315,6 +315,7 @@ pub struct Pose {
     pub ear_r: i32,
     pub paw_l: i32,
     pub paw_r: i32,
+    pub swat: u8,
     pub leg_l: i32,
     pub leg_r: i32,
     pub breath: i32,

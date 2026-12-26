@@ -119,6 +119,17 @@ fn main() -> Result<(), String> {
     let overlay = inbox.update(0, scene == "badge");
     let mut img = vec![0u8; 960 * 320 * 3];
     for day in [false, true] {
+        panel.day = day;
+        let mut pet = screen::LivePet::EMPTY;
+        if let Ok(ms) = std::env::var("ESP_CAT_VACUUM_MS") {
+            panel.data.signals |= esp_cat::pet::Context::VACUUM;
+            pet.prepare_at(
+                &panel,
+                None,
+                &mut screen::DirtyColumns::all(),
+                ms.parse().map_err(|_| "Invalid environment time")?,
+            );
+        }
         for x in 0..480 {
             let mut col = [0u16; 320];
             screen::column_widgets(
@@ -130,6 +141,7 @@ fn main() -> Result<(), String> {
                 panel.frame,
                 &panel.widgets,
             );
+            pet.column(&panel, x, &mut col, &mut [usize::MAX; 12]);
             if let Some(video) = video {
                 panel.video_layout().column(
                     video,

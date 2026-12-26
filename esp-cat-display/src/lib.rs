@@ -5,6 +5,7 @@
 )]
 
 pub mod animation;
+pub mod environment;
 #[path = "../art/tabby/live.rs"]
 pub mod live;
 pub mod logbuf;

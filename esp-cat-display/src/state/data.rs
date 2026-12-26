@@ -11,7 +11,7 @@ pub struct Data {
     pub active: bool,
     pub elapsed: u32,
     pub mood: Mood,
-    pub signals: u16,
+    pub signals: u32,
     pub range: [u8; 11],
     pub total: [u8; 5],
     pub last_date: [u8; 6],

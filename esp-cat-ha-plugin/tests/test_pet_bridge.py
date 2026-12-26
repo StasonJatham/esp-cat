@@ -91,3 +91,19 @@ async def test_multiple_heartbeats_pending_before_observation() -> None:
             await client.async_push("/21/off")
     assert client.take_pet_events() == (3, 1, 1)
     assert client.take_pet_events() is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["cleaning", "paused", "returning", "docked", "idle", "error", "unknown", "unavailable"],
+)
+def test_vacuum_requires_active_cleaning_and_capability(value: str) -> None:
+    from custom_components.esp_cat.idle_history import watched
+
+    cfg = _flat_options(vacuum_entity="vacuum.robot")
+    assert watched(cfg, "vacuum_entity")
+    now = dt_util.now()
+    snapshot = {"vacuum.robot": value}
+    legacy = build_panel_url(cfg, snapshot, now, PanelTimers())
+    current = build_panel_url(cfg, snapshot, now, PanelTimers(), vacuum=True)
+    assert current == (legacy.replace("//", "/v/") if value == "cleaning" else legacy)

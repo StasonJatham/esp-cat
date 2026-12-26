@@ -37,6 +37,7 @@ pub fn sitting(f: usize) -> Pose {
         ear_r: 0,
         paw_l: 0,
         paw_r: 0,
+        swat: 0,
         leg_l: 0,
         leg_r: 0,
         breath: 0,

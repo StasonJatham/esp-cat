@@ -174,6 +174,8 @@ def entities_schema(values: Mapping[str, Any]) -> vol.Schema:
             if field == "room_weather_entity"
             else OptionalEntitySelector(selector.EntitySelectorConfig(domain="binary_sensor"))
             if field in ("visitor_entity", "visitor_property_entity", "doorbell_entity")
+            else OptionalEntitySelector(selector.EntitySelectorConfig(domain="vacuum"))
+            if field == "vacuum_entity"
             else _entity_selector(),
         )
 

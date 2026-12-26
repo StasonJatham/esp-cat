@@ -500,6 +500,7 @@ def build_panel_url(
     quote_labels: bool = False,
     quote_precision: bool = False,
     office_presence: bool = False,
+    vacuum: bool = False,
     needs: tuple[int, int, int, int, int] | None = None,
     normalized: bool = False,
 ) -> str:
@@ -545,6 +546,14 @@ def build_panel_url(
             if office_presence
             and not active
             and present(snapshot_state(snapshot, cfg["office_presence_entity"]))
+            else ""
+        )
+        + (
+            "v"
+            if vacuum
+            and not active
+            and cfg["vacuum_entity"]
+            and snapshot_state(snapshot, cfg["vacuum_entity"]) == "cleaning"
             else ""
         )
         + _signals(cfg, snapshot, now, timers),

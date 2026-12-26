@@ -15,12 +15,14 @@ struct LocalPose {
     frame: Frame,
     room: Option<Room>,
     month: [u8; 2],
-    signals: u16,
+    signals: u32,
     hat: u8,
+    swat: u8,
 }
 
 pub struct LivePet {
     last: Option<LocalPose>,
+    actor: Option<crate::environment::Actor>,
     painter: Painter,
     bubble: BubbleState,
     lift: u8,
@@ -40,6 +42,7 @@ pub(super) fn sprite_area(rect: SlotRect) -> (usize, usize, usize) {
 impl LivePet {
     pub const EMPTY: Self = Self {
         last: None,
+        actor: None,
         painter: Painter::EMPTY,
         bubble: BubbleState::none(),
         lift: 0,
@@ -121,8 +124,38 @@ impl LivePet {
         composition: Option<&Composition>,
         dirty: &mut DirtyColumns,
     ) -> bool {
+        self.prepare_at(view, composition, dirty, 0)
+    }
+
+    pub fn prepare_at(
+        &mut self,
+        view: &ViewState,
+        composition: Option<&Composition>,
+        dirty: &mut DirtyColumns,
+        now: u64,
+    ) -> bool {
         let room = view.displayed_room();
-        let current = composition.filter(|_| {
+        let slot = &view.widgets.slots[3];
+        let actor = if slot.enabled
+            && slot.kind == WidgetKind::Pet
+            && !view.frame.id.is_visitor()
+            && room.is_none_or(|r| r.warning == 0)
+        {
+            let rect = room.map_or(SLOT_RECTS[3], |r| room::pet_rect(r, view.frame));
+            crate::environment::sample(&view.data, rect, now)
+        } else {
+            None
+        };
+        if self.actor != actor {
+            for item in [self.actor, actor].into_iter().flatten() {
+                item.mark(dirty);
+            }
+            self.actor = actor;
+        }
+        let ordinary = composition.is_none();
+        let base =
+            (ordinary && actor.is_some() && !view.frame.id.compact()).then(Composition::base);
+        let current = composition.or(base.as_ref()).filter(|_| {
             view.data.online
                 && !view.data.active
                 && !view.frame.id.is_visitor()
@@ -132,7 +165,7 @@ impl LivePet {
             Some(c) => {
                 let full = !self.active || self.bubble != c.bubble || self.day != view.day;
                 let hat = seasonal_hat(&view.data);
-                let local = ((c.idle_scene.is_some() || c.gesture.is_some())
+                let local = ((ordinary || c.idle_scene.is_some() || c.gesture.is_some())
                     && c.effect_count == 0
                     && c.channel_mask == 0)
                     .then(|| LocalPose {
@@ -143,6 +176,7 @@ impl LivePet {
                         month: [view.data.date[3], view.data.date[4]],
                         signals: view.data.signals,
                         hat,
+                        swat: actor.map_or(0, |item| item.swat),
                     });
                 if !full && local.is_some() && self.last == local {
                     return false;
@@ -150,7 +184,7 @@ impl LivePet {
                 self.last = local;
                 let previous_lift = self.lift;
                 let previous_lamp = self.pendant;
-                let mask = self.paint(view, c, room, hat);
+                let mask = self.paint(view, c, room, hat, actor, ordinary);
                 if full || previous_lift != self.lift || previous_lamp != self.pendant {
                     u64::MAX
                 } else {
@@ -207,7 +241,15 @@ impl LivePet {
         }
     }
 
-    fn paint(&mut self, view: &ViewState, c: &Composition, room: Option<Room>, hat: u8) -> u64 {
+    fn paint(
+        &mut self,
+        view: &ViewState,
+        c: &Composition,
+        room: Option<Room>,
+        hat: u8,
+        actor: Option<crate::environment::Actor>,
+        ordinary: bool,
+    ) -> u64 {
         self.day = view.day;
         self.bubble = c.bubble;
         let mut pose = if let Some(scene) = c.idle_scene {
@@ -218,6 +260,10 @@ impl LivePet {
             let mut pose = view.frame.id.pose(usize::from(view.frame.index));
             if view.frame.id == Id::Lunch {
                 Dish::daily(&view.data.date).serve(&mut pose, usize::from(view.frame.index));
+            } else if ordinary {
+                if let Some(item) = actor {
+                    item.interact(view.frame, &mut pose);
+                }
             } else {
                 c.apply_pose(&mut pose);
             }
@@ -255,7 +301,7 @@ impl LivePet {
         pose.head_dy += missing - lift;
         self.lift = lift as u8;
         let tick = c.elapsed_ms.saturating_mul(u32::from(c.speed_pct)) / 100;
-        let f = if c.idle_scene.is_some() || c.gesture.is_some() {
+        let f = if ordinary || c.idle_scene.is_some() || c.gesture.is_some() {
             usize::from(view.frame.index)
         } else {
             (tick / 120) as usize
@@ -276,7 +322,7 @@ impl LivePet {
     }
 
     pub fn column(&self, view: &ViewState, x: usize, out: &mut [u16], cache: &mut [usize; 12]) {
-        if self.active {
+        if self.active || self.actor.is_some() {
             self.overlay(view, x, out, cache, view.displayed_room(), false);
         }
     }
@@ -291,8 +337,12 @@ impl LivePet {
         prepared: bool,
     ) {
         if !self.active {
+            if let Some(item) = self.actor {
+                item.column(x, out);
+            }
             return;
         }
+        let mut painted = false;
         for (i, s) in view.widgets.slots.iter().enumerate() {
             if !s.enabled || s.kind != WidgetKind::Pet {
                 continue;
@@ -335,9 +385,19 @@ impl LivePet {
                     room::background(room, &view.data, view.frame, x, out);
                 }
             }
+            let behind = self
+                .actor
+                .filter(|item| item.depth == crate::environment::Depth::Behind);
+            painted = true;
             let u = (x - left) * 240 / w;
             let top = rect.y + (rect.h - h) / 2;
             let bg = if self.day { DAY_SOFT } else { NIGHT_SOFT };
+            if let Some(item) = behind {
+                if scene.is_none() {
+                    out[320 - top - h..320 - top].fill(bg);
+                }
+                item.column(x, out);
+            }
             let compact = self.bubble != BubbleState::none();
             let (scale, ox, oy) = if compact {
                 (4, 24, 64)
@@ -356,11 +416,20 @@ impl LivePet {
                 } else {
                     bg
                 };
-                if scene.is_none() || i != 3 || pixel != bg {
+                if (scene.is_none() && behind.is_none()) || i != 3 || pixel != bg {
                     out[319 - top - j] = pixel;
                 }
             }
+            if let Some(item) = self
+                .actor
+                .filter(|item| item.depth == crate::environment::Depth::Foreground)
+            {
+                item.column(x, out);
+            }
             cache.fill(usize::MAX);
+        }
+        if !painted && let Some(item) = self.actor {
+            item.column(x, out);
         }
     }
 

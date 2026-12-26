@@ -61,6 +61,7 @@ ENTITY_ROLES: tuple[EntityRole, ...] = (
     EntityRole("ups_runtime_entity", "idle"),
     EntityRole("ups_charge_entity", "idle"),
     EntityRole("ups_load_entity", "idle"),
+    EntityRole("vacuum_entity", "weather"),
     EntityRole("parcel_entity", "weather"),
     EntityRole("stock_0_entity", "stocks"),
     EntityRole("stock_slot_entity", "stocks"),

@@ -152,7 +152,7 @@ pub fn parse(req: &str, key: impl Into<super::PanelKey>) -> Option<(Data, bool)>
             prefix -= 1;
         }
     }
-    let mut signals = 0u16;
+    let mut signals = 0u32;
     let mut needs = None;
     let bonus_seconds = if prefix == 3 {
         prefix -= 1;
@@ -380,7 +380,7 @@ pub fn parse_v2_state(req: &str, key: impl Into<super::PanelKey>) -> Result<V2St
     parse_pipe_state(body).map_err(map_v2_err)
 }
 
-fn parse_signals(s: &str) -> Option<u16> {
+fn parse_signals(s: &str) -> Option<u32> {
     let mut bits = 0;
     for c in s.chars() {
         let signal = crate::pet::Context::signal_from_char(c)?;
@@ -395,6 +395,7 @@ fn parse_signals(s: &str) -> Option<u16> {
 #[test]
 fn holiday_signal() {
     assert_eq!(parse_signals("rCk"), Some(0x3011));
+    assert_eq!(parse_signals("viC"), Some(0x13008));
     assert_eq!(parse_signals("AB"), None);
     assert_eq!(parse_signals("M"), None);
 }

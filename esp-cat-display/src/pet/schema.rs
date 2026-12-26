@@ -11,21 +11,22 @@ pub struct Context {
     pub loss: bool,
     pub hour: u8,
     pub minute: u8,
-    pub signals: u16,
+    pub signals: u32,
 }
 impl Context {
-    pub const RAIN: u16 = 1;
-    pub const HOT: u16 = 2;
-    pub const PARCEL: u16 = 4;
-    pub const PRESENT: u16 = 8;
-    pub const COFFEE: u16 = 16;
-    pub const ESPRESSO: u16 = 32;
-    pub const LATTE: u16 = 64;
-    pub const SNOW: u16 = 1 << 7;
-    pub const SUN: u16 = 1 << 8;
-    pub const OVERCAST: u16 = 1 << 9;
-    pub const WARM: u16 = 1 << 10;
-    pub const FROST: u16 = 1 << 11;
+    pub const VACUUM: u32 = 1 << 16;
+    pub const RAIN: u32 = 1;
+    pub const HOT: u32 = 2;
+    pub const PARCEL: u32 = 4;
+    pub const PRESENT: u32 = 8;
+    pub const COFFEE: u32 = 16;
+    pub const ESPRESSO: u32 = 32;
+    pub const LATTE: u32 = 64;
+    pub const SNOW: u32 = 1 << 7;
+    pub const SUN: u32 = 1 << 8;
+    pub const OVERCAST: u32 = 1 << 9;
+    pub const WARM: u32 = 1 << 10;
+    pub const FROST: u32 = 1 << 11;
     pub fn is_night(self) -> bool {
         self.hour < 6 || self.hour >= 21
     }
@@ -42,19 +43,20 @@ impl Context {
         Self::signal_from_char(code) == Some(self.signals & 0xf000)
     }
 
-    pub(super) fn summer_outfit(self, signal: u16) -> bool {
+    pub(super) fn summer_outfit(self, signal: u32) -> bool {
         self.has(signal)
             && !self.has(Self::SNOW | Self::FROST)
             && (signal == Self::HOT || !self.has(Self::RAIN | Self::OVERCAST))
     }
 
-    pub fn has(self, signal: u16) -> bool {
+    pub fn has(self, signal: u32) -> bool {
         self.signals & signal != 0
     }
 
-    pub fn signal_from_char(c: char) -> Option<u16> {
+    pub fn signal_from_char(c: char) -> Option<u32> {
         match c {
-            'A'..='L' => Some((c as u16 - 'A' as u16 + 1) << 12),
+            'v' => Some(Self::VACUUM),
+            'A'..='L' => Some((c as u32 - 'A' as u32 + 1) << 12),
             'i' => Some(Self::PRESENT),
             'r' => Some(Self::RAIN),
             's' => Some(Self::SNOW),

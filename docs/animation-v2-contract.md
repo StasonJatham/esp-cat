@@ -204,3 +204,13 @@ in HA local time, Paul starts with 90 seconds of laptop work and spends
 90–150 seconds at the laptop between interludes. Meetings, guard duty,
 lunch and explicit reactions retain their priority. The eight patrol
 sequences are shuffled separately from civilian actions.
+
+## Robot vacuum
+
+In Home Assistant, open ESP Cat options → sensor assignments → Robot vacuum and select a
+`vacuum.*` entity. With `vacuum_v1`, HA sends the `v` flag while the state is `cleaning`.
+Meetings take precedence. Pausing, returning, docking, a missing state or clearing the
+selection removes the flag. The environment layer moves the robot independently of the current clip, in front of
+and behind Paul. A passing robot occasionally invites a paw strike during work or a
+morning idle pose. Video, urgent warnings, notices and meetings take precedence. No commands are
+sent to the appliance and no model call is required.
